@@ -1,7 +1,7 @@
 # T-xxx: <Titel>
 
 - **Status:** geplant | in-arbeit | review | freigegeben | gemerged
-- **Owner:** Person A | Person B
+- **Owner:** Patrick | Fabian
 - **Branch:** feature/T-xxx-kurzname
 - **Abhängig von:** T-yyy, …
 - **GDD-Abschnitt:** docs/design/GDD.md#…

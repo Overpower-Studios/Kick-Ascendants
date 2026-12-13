@@ -35,10 +35,10 @@ Subagents können keine weiteren Subagents starten – orchestriert wird immer a
 5. **Ownership respektieren** (siehe unten). Fremde Bereiche nur ändern, wenn der Task es ausdrücklich sagt.
 
 ## Ownership
-- `src/server/Movement/`, `src/client/Movement/`, `src/server/Combat/`, `src/client/Combat/`, `src/client/Camera/` → **Person A** (Movement/Combat)
-- `src/server/Match/`, `src/server/Modes/`, `src/client/UI/`, `src/server/Guardians/` → **Person B** (Match/Modus)
+- `src/server/Movement/`, `src/client/Movement/`, `src/server/Combat/`, `src/client/Combat/`, `src/client/Camera/` → **Patrick** (Movement/Combat)
+- `src/server/Match/`, `src/server/Modes/`, `src/client/UI/`, `src/server/Guardians/` → **Fabian** (Match/Modus)
 - `src/shared/` → gemeinsam; Änderungen im PR-Text erwähnen
-<!-- Namen eintragen, sobald entschieden -->
+- PRs von Patrick reviewt und merged Fabian, und umgekehrt.
 
 ## Architektur
 - Rojo-Projekt: `src/server` → ServerScriptService, `src/client` → StarterPlayerScripts, `src/shared` → ReplicatedStorage.Shared
