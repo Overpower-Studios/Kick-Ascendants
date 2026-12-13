@@ -1,0 +1,58 @@
+# Workflow – Menschen und Agents
+
+## Übersicht
+
+```
+          ┌────────────┐
+ /feature │ researcher │  Web → docs/research/
+          └─────┬──────┘
+          ┌─────▼──────┐
+          │  planner   │  → GDD, docs/tasks/, docs/assets/briefs/
+          └─────┬──────┘
+        ⏸ STOPP 1: Mensch gibt Plan frei
+          ┌─────▼──────┐      ┌──────────┐
+          │implementer │ ───► │ reviewer │  max. 3 Runden
+          └────────────┘ ◄─── └────┬─────┘
+                                   │ FREIGEGEBEN
+                              Pull Request
+        ⏸ STOPP 2: Mensch (idealerweise der andere) merged
+
+ /asset   brief ─► asset-designer ─► ip-checker ─► ⏸ Mensch gibt frei ─► Mensch lädt hoch
+          (Clean Room: kein Web,     (sieht Original,
+           kein Research-Zugriff)     bewertet Ähnlichkeit)
+```
+
+## Was ihr Menschen tun müsst
+1. `/feature <thema>` starten (oder `/status` für den nächsten Vorschlag)
+2. Plan freigeben (STOPP 1) – 2 Minuten lesen
+3. PRs des anderen reviewen und mergen (STOPP 2)
+4. Assets ansehen und freigeben, dann **selbst** unter der Gruppe hochladen
+5. Offene Design-Entscheidungen im GDD treffen
+
+Alles andere machen die Agents.
+
+## Warum diese Stopps nicht wegfallen
+- **Plan-Freigabe:** Ein falsch geschnittener Plan erzeugt drei Tasks voll falschem Code. Billigster Punkt zum Korrigieren.
+- **Merge:** Zwei Claude-Konten, zwei Menschen – ohne Merge-Gate überschreiben sich eure Agents gegenseitig.
+- **Asset-Upload:** Automatisch hochgeladene, ungeprüfte KI-Bilder führen zu Moderations-Strikes bis zum
+  permanenten Ban – das ist schon einmal passiert. Und ein Ban trifft jetzt die Gruppe.
+
+## Einmalige Einrichtung (beide)
+1. Dieses Paket ins Repo-Root kopieren, committen, pushen (einer), pullen (anderer).
+2. GitHub CLI installieren (`winget install GitHub.cli`, dann `gh auth login`) – damit die Agents PRs öffnen können.
+3. Studio-MCP in Studio aktivieren und mit Claude Code verbinden (Assistant → … → Manage MCP Servers).
+4. Optional, nur wer Assets generiert: LocalForge-MCP in Claude Code einbinden.
+5. In `CLAUDE.md` bei „Ownership“ eintragen, wer Person A und wer Person B ist.
+6. `docs/design/STYLE.md` gemeinsam ausfüllen – das ist eure wichtigste Design-Entscheidung für die Assets.
+
+## Kosten / Limits
+Jeder Subagent-Lauf verbraucht Kontingent des Kontos, auf dem er läuft. Ein kompletter `/feature`-Durchlauf
+mit Recherche, Planung und 2–3 Review-Runden ist deutlich teurer als normales Arbeiten. Mit Pro-Plänen stösst
+man damit schnell ans Limit – dann lieber `/research` und `/feature` an verschiedenen Tagen laufen lassen.
+`planner` und `reviewer` laufen auf Opus (Qualität zählt dort), der Rest auf Sonnet.
+
+## Erster Durchlauf (Empfehlung)
+1. `/research flugsteuerung`
+2. `/feature flugsteuerung` – noch ohne Assets, Platzhalter-Parts reichen
+3. Wenn Fliegen sich gut anfühlt: `/feature kick-kampf`
+4. Erst danach Charaktere und Assets
