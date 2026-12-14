@@ -1,6 +1,6 @@
 # T-003: Flugkamera (Schulterkamera, Maussteuerung)
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-003-flugkamera
 - **Abhängig von:** T-002
@@ -257,3 +257,55 @@ landet laut Build-Ausgabe korrekt an StarterPlayer (Property-Name stimmt).
   MOUSE_SETTLE_FRAMES Frames nach dem Sperren“).
 - R2-5 – src/client/Camera/FlightCamera.luau:66 – `FindFirstChildOfClass` läuft jedes Frame. Unkritisch, könnte
   aber einmal in `setup` zwischengespeichert werden.
+
+### Runde 3 (2026-12-14, Commits 2b96b4f, b58ab4d)
+Urteil: FREIGEGEBEN – **unter Auflage:** Vor dem Merge muss ein Mensch die manuelle Prüfanleitung (Schritte 1-9)
+in Studio durchspielen und das Ergebnis pro Kriterium unter „Ergebnis pro Kriterium“ eintragen. Der Reviewer hatte
+in keiner Runde Studio-Zugriff; alle 8 Kriterien sind nur statisch geprüft (Code und Mathematik), `rojo build` ok.
+Schlägt ein Schritt fehl, geht der Task zurück auf `in-arbeit`.
+
+#### Status der Mängel aus Runde 2
+- R2-1 – behoben. FlightCamera.luau:135-147: `clearance` startet beim Wunschabstand und wird nur verkleinert.
+  Die Kamera liegt nie weiter als ein Treffer. `MinDistance` steuert nur noch das Ausblenden (Zeile 149).
+- R2-2 – behoben für den realistischen Fall. Zusätzlicher `Raycast` (Zeile 143-146) mit
+  `max(ray.Distance - CollisionPadding, 0)`. Schneidet die Kugel die Wand am Start, liegt der Wurzelmittelpunkt
+  aber ausserhalb, meldet der Strahl die Wand und die Kamera bleibt davor. Durchgerechnet: Wand 0,3 hinter der
+  Wurzel → Abstand 0, Kamera in der Wurzel, Blick von der Wand weg, Charakter ausgeblendet.
+- R2-3 – behoben (Prüfschritt 4(f) korrigiert, 4(g) Rückwärtsflug gegen die Wand neu).
+- R2-4 – behoben (toter Zweig entfernt).
+- R2-5 – behoben (`ChatInputBarConfiguration` in `setup` zwischengespeichert).
+
+#### Geprüft auf neue Fehler
+- Transparenz-Reset: `cleanup` ruft als Erstes `setCharacterHidden(current, false)` auf (Zeile 161). Das deckt
+  Died, AncestryChanged, CharacterRemoving und den neuen `setup` ab. Ein neuer Charakter startet mit
+  `hiddenParts = nil`. Das Standard-CameraModule schreibt bei Scriptable keine `LocalTransparencyModifier` (sein
+  TransparencyController läuft nur mit aktivem Kamera-Controller), überschreibt das Ausblenden also nicht. In
+  Ordnung.
+- Typen: `type Session` mit `hiddenParts: { BasePart }?` und `chatInput: ChatInputBarConfiguration?`. Die
+  Verfeinerung in `setCharacterHidden` (Cast in Zeile 85, `elseif current.hiddenParts` in Zeile 88) ist gültiges
+  strict-Luau. `addLook(active, …)` passt zu `Session?`. `ChatInputBarConfiguration.IsFocused` existiert. Eine
+  Typprüfung mit luau-lsp lief nicht (nicht installiert).
+- Keine neuen Magic Numbers, `--!strict`, keine Leaks gefunden.
+
+#### Bewertung der Restrisiken (kein Merge-Blocker, als bekannte Einschränkung tragbar)
+- **Strahl-Ursprung im Teil:** Dafür müsste der Wurzelmittelpunkt mehr als ca. 0,5 Studs in eine kollidierende
+  Wand eindringen. Das verhindert die Physik im Normalfall; passieren kann es nur bei Teleport oder Exploit. Tragbar.
+  Folge-Task optional: `GetPartBoundsInRadius` am Ursprung, bei Treffer Abstand 0.
+- **hiddenParts nur einmal gesammelt:** Die Liste wird bei jedem neuen Ausblenden frisch gesammelt und beim
+  Einblenden verworfen. Nur Teile, die *während* des Ausblendens hinzukommen, bleiben sichtbar, und das nur für
+  diese Zeit. Rein optisch. Tragbar.
+- **Chat-Fokus (K7):** Zwei Erkennungswege (`GetFocusedTextBox` + `IsFocused`), Prüfschritt 7 vorhanden. Bestätigt
+  wird das nur im Playtest. Ohne Erkennung dreht schlimmstenfalls die Kamera beim Tippen, der Chat bleibt aber
+  benutzbar, weil „/“ und Enter ohne Maus funktionieren. Kein Blocker.
+
+#### Verbleibende Mängel
+**Kritisch:** keine. **Wichtig:** keine (ausser der Playtest-Auflage oben).
+
+**Klein**
+- R3-1 – src/client/Camera/FlightCamera.luau:149 – Kein Abstandsbereich zwischen Aus- und Einblenden: Pendelt
+  `clearance` um 1,5 (Charakter schwebt an der Wand), wechselt die Sichtbarkeit jedes Frame. Bei jedem neuen
+  Ausblenden läuft `GetDescendants`. Möglich sind Flackern und unnötige Arbeit. **Vorschlag (Folge-Task oder vor
+  dem Merge):** zwei Schwellen, z. B. ausblenden unter `MinDistance` und einblenden erst über
+  `MinDistance + CollisionPadding`. Eine zusätzliche Schwelle gehört in `CameraConfig`.
+- R3-2 – PR-Text muss die Änderungen an gemeinsamen bzw. projektweiten Dateien nennen (`CameraConfig.luau`,
+  `default.project.json`). Nicht prüfbar, weil `gh` nicht installiert ist.
