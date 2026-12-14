@@ -1,0 +1,67 @@
+--!strict
+-- Eingabebelegung (GDD, Tabelle "Steuerung pro Plattform", Entscheidung F4: Vorschlag).
+-- Reserviert fuer Kampf und hier NICHT belegt: Maustasten links/rechts, E, F (Tastatur);
+-- ButtonX, ButtonY, ButtonR3 (Controller).
+-- Maus-Kamera und Maus-Zeigersperre sind keine KeyCodes und werden im Kamera-Modul behandelt.
+
+export type KeyboardBindings = {
+	Ascend: Enum.KeyCode,
+	Descend: Enum.KeyCode,
+	Boost: Enum.KeyCode,
+	Dash: Enum.KeyCode,
+	Brake: Enum.KeyCode,
+	Turn: Enum.KeyCode,
+	MoveForward: Enum.KeyCode,
+	MoveBackward: Enum.KeyCode,
+	MoveLeft: Enum.KeyCode,
+	MoveRight: Enum.KeyCode,
+}
+
+export type GamepadBindings = {
+	Ascend: Enum.KeyCode,
+	Descend: Enum.KeyCode,
+	Boost: Enum.KeyCode,
+	Dash: Enum.KeyCode,
+	Brake: Enum.KeyCode,
+	Turn: Enum.KeyCode,
+	MoveStick: Enum.KeyCode,
+	CameraStick: Enum.KeyCode,
+}
+
+export type InputConfig = {
+	Keyboard: KeyboardBindings,
+	Gamepad: GamepadBindings,
+	StickDeadzone: number,
+	TouchJoystickRadius: number,
+}
+
+local config: InputConfig = {
+	Keyboard = table.freeze({
+		MoveForward = Enum.KeyCode.W,
+		MoveBackward = Enum.KeyCode.S,
+		MoveLeft = Enum.KeyCode.A,
+		MoveRight = Enum.KeyCode.D,
+		Ascend = Enum.KeyCode.Space, -- Steigen
+		Descend = Enum.KeyCode.LeftControl, -- Sinken
+		Boost = Enum.KeyCode.LeftShift, -- Schub
+		Dash = Enum.KeyCode.Q, -- Haken
+		Brake = Enum.KeyCode.X, -- Vollbremsung
+		Turn = Enum.KeyCode.R, -- Kehre
+	}),
+
+	Gamepad = table.freeze({
+		MoveStick = Enum.KeyCode.Thumbstick1, -- linker Stick
+		CameraStick = Enum.KeyCode.Thumbstick2, -- rechter Stick
+		Ascend = Enum.KeyCode.ButtonA, -- A / Kreuz
+		Descend = Enum.KeyCode.ButtonB, -- B / Kreis
+		Boost = Enum.KeyCode.ButtonR2, -- R2 / RT
+		Dash = Enum.KeyCode.ButtonR1, -- R1 / RB
+		Brake = Enum.KeyCode.ButtonL2, -- L2 / LT
+		Turn = Enum.KeyCode.ButtonL1, -- L1 / LB
+	}),
+
+	StickDeadzone = 0.15, -- Anteil 0..1 des Stick-Ausschlags -- Tuning (P)
+	TouchJoystickRadius = 60, -- Pixel -- Tuning (P)
+}
+
+return table.freeze(config)
