@@ -1,6 +1,6 @@
 # T-017: Match-Grundgerüst (Teams, Phasen, Timer)
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-017-match-grundgeruest
 - **Abhängig von:** T-015, T-016
@@ -77,3 +77,60 @@ In `src/shared/Data/Match.luau`:
 
 ## Review
 <!-- reviewer -->
+
+## Review (2026-12-14)
+Urteil: FREIGEGEBEN
+
+Geprüft: Commit f5a766f (MatchService.luau neu, init.server.luau, Data/Match.luau). Studio hatte den
+Dateistand bereits (MatchService-Quelle byte-gleich mit der Datei, 7217 Bytes), daher kein `rojo serve` nötig.
+Eigener Playtest mit 1 Spieler, Server-Kontext per `execute_luau`; keine Datendateien geändert.
+
+### Akzeptanzkriterien
+- **4 Spieler, je 2 pro Team, Spawn am Team-Spawn – erfüllt (Logik), Mehrspieler manuell offen.**
+  Real: 1 Spieler -> Team „Rot“, Charakter bei (-150, 103, 0) = Rot-Spawn. Teams „Rot“ (Tr. Red) / „Blau“
+  (Royal blue), `AutoAssignable = false`. Zuteilungslogik (`pickTeam`/`assignTeam`/`fillFreeSlots`)
+  wortgleich isoliert mit Fake-Teams nachgestellt: 4 Spieler -> Rot 2 / Blau 2 (abwechselnd).
+  Spawn erfolgt pro Spieler über denselben `CharacterAdded`-Pfad, daher für Spieler 2–4 gleich.
+  Offen für menschliche Abnahme: Studio „Local Server“ mit 4 Clients.
+- **Spieler über 2 × TeamSize bleibt Zuschauer – erfüllt (Logik), manuell offen.** Simulation: 9 Spieler bei
+  TeamSize 4 -> Spieler 9 ohne Team; 3 Spieler bei TeamSize 1 -> Spieler 3 ohne Team. Geht ein Teamspieler,
+  rückt der Zuschauer nach (simuliert: Spieler 9 -> Rot).
+- **MatchPhase-Wechsel – erfüllt.** Gemessen: Countdown -> Running (3,41 s) -> Ended (183,42 s) -> nach 10,02 s
+  neuer Zyklus (Countdown 193,44 s) -> Running (198,45 s). `Waiting` wird im Zyklus nur für 0 Frames gesetzt
+  und ist für Attribut-Beobachter nicht sichtbar (Signal liest bereits `Countdown`); sichtbar ist es nur, solange
+  `MinPlayersToStart` nicht erreicht ist. Im Task so dokumentiert, `PhaseChanged` feuert korrekt mit Argumenten.
+- **MatchTimeLeft 180 -> 0, Dauer 180 s ± 1 s – erfüllt.** Volle Messung: 180 bei 3,41 s, 1 bei 182,42 s,
+  Ended bei 183,42 s = 180,01 s. Ticks exakt im 1-s-Raster (Zwischenstände 150/120/90/60/30 bei 33,43 / 63,43 /
+  93,43 / 123,42 / 153,42 s), kein Drift. Siehe kleiner Mangel zum Wert 0.
+- **MatchDuration = 30 -> Running 30 s – erfüllt (Code + Messung).** Nicht selbst mit 30 nachgemessen; die Dauer
+  wird pro Zyklus direkt aus `MatchData.MatchDuration` gelesen (Z. 197), und die 180-s-Messung belegt, dass der
+  Datenwert verwendet wird. Implementer-Messung mit 30 s liegt vor.
+- **Beitritt während Running -> kleineres Team – erfüllt (Logik), manuell offen.** `PlayerAdded` -> `assignTeam`
+  ist phasenunabhängig; Simulation Rot 2 / Blau 1 -> nächster Spieler Blau.
+- **Keine Errors/Warnings – erfüllt.** Console: nur 3× `ContentId rbxassetid://203785492 failed`, ID kommt in
+  `src/` nicht vor (Studio-/Avatar-Altlast, nicht T-017).
+
+Zusätzlich geprüft:
+- Charakter-Tod während Running: Respawn landet über `CharacterAdded` wieder am Rot-Spawn (getestet, Charakter
+  vorher nach (50, 150, 50) versetzt). Kein Error.
+- Spieler verlässt: `characterConnections` wird getrennt, Platzvergabe per `task.defer` nach dem Abgang (Team
+  zählt den Gehenden dann nicht mehr). Countdown bricht bei Unterschreitung von `MinPlayersToStart` nach
+  Waiting ab; Running läuft auch ohne Spieler zu Ende (für Prototyp ok).
+- `--!strict`, Services oben, nur `task.*`, Schleifen alle an `runId` gebunden, `stop()` trennt alle
+  Verbindungen und zerstört Teams. Keine Remotes, kein Client-Input -> keine Exploit-Fläche.
+- Ownership: nur `src/server/Match/` (Fabian) und `src/shared/Data/Match.luau` (gemeinsam, im Task vermerkt;
+  im PR-Text erwähnen). Scope eingehalten. IP: keine Original-Namen/-Inhalte.
+
+### Mängel (nach Schwere: kritisch / wichtig / klein)
+Kritisch: keine. Wichtig: keine.
+- klein – `src/server/Match/MatchService.luau:99` – Arena-Mitte als `Vector3.new(0, position.Y, 0)` hart codiert,
+  obwohl `ArenaConfig.Center` existiert (Magic Number). Vorschlag: `Vector3.new(ArenaConfig.Center.X, position.Y,
+  ArenaConfig.Center.Z)`.
+- klein – `src/server/Match/MatchService.luau:165` – `MatchTimeLeft = 0` wird im selben Frame von
+  `setPhase("Ended", EndScreenDuration)` überschrieben; Clients/Listener sehen nie 0, sondern 1 -> Phase Ended.
+  Für UI unkritisch (Phasenwechsel ist das Signal). Falls 0 sichtbar sein soll: Wert 0 bis zum Phasenwechsel
+  stehen lassen ist nicht möglich ohne Verzögerung; besser im UI-Task festhalten, dass Ende = Phasenwechsel.
+- klein – `src/server/Match/MatchService.luau:192` – `Waiting` ist im Zyklus nicht beobachtbar (siehe oben).
+  Akzeptiert, da dokumentiert; Hinweis für UI-Tasks, nicht auf `Waiting` zwischen Zyklen zu warten.
+- Hinweis Planner (kein Mangel dieses Tasks): Beim neuen Zyklus werden Spieler weder zurück an den Team-Spawn
+  gesetzt noch Teams neu ausgeglichen (z. B. nach Abgängen 4v2). Gehört zu T-018/T-027 oder einem Rundenstart-Task.
