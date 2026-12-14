@@ -1,6 +1,6 @@
 # T-003: Flugkamera (Schulterkamera, Maussteuerung)
 
-- **Status:** in-arbeit
+- **Status:** review
 - **Owner:** Patrick
 - **Branch:** feature/T-003-flugkamera
 - **Abhängig von:** T-002
