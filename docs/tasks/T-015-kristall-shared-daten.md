@@ -1,8 +1,8 @@
-# T-001: Shared-Grundlage Kristall-Modus (Daten + Remotes)
+# T-015: Shared-Grundlage Kristall-Modus (Daten + Remotes)
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Fabian (Bereich `src/shared/` ist gemeinsam – im PR-Text erwähnen, Patrick reviewt)
-- **Branch:** feature/T-001-kristall-shared-daten
+- **Branch:** feature/T-015-kristall-shared-daten
 - **Abhängig von:** –
 - **GDD-Abschnitt:** docs/design/GDD.md#kristall-modus
 
@@ -16,9 +16,9 @@ und es gibt ein zentrales Remotes-Modul, über das alle späteren Tasks ihre Rem
 - `src/shared/Data/CrystalMode.luau`: alle Kristall-/Hort-Werte aus der Tabelle unten.
 - Reine Hilfsfunktion `CrystalMode.getSpeedMultiplier(carried: number): number`
   = `math.max(MinSpeedMultiplier, 1 - SlowdownPerCrystal * carried)` (kein Tragelimit, GDD K-5) – damit
-  Movement (T-006) und Server-Plausibilität dieselbe Formel nutzen.
+  Movement (T-020) und Server-Plausibilität dieselbe Formel nutzen.
 - Reine Hilfsfunktion `CrystalMode.getVaultHealth(stored: number, pendingDamage: number): number`
-  = `stored * VaultHealthPerCrystal - pendingDamage`, min. 0 (GDD K-6) – genutzt von T-007/T-011.
+  = `stored * VaultHealthPerCrystal - pendingDamage`, min. 0 (GDD K-6) – genutzt von T-021/T-025.
 - `src/shared/Remotes.luau`: legt beim ersten Require auf dem Server den Ordner `ReplicatedStorage.Remotes`
   an und erzeugt alle registrierten Remotes; auf dem Client wartet es auf den Ordner. Zugriff typisiert
   über Namen (z. B. `Remotes.MatchEnded`). Startliste:
@@ -85,7 +85,7 @@ In `src/shared/Data/CrystalMode.luau`:
 **Testvorgehen:** Studio-MCP stand in dieser Session NICHT zur Verfügung, daher kein Playtest und keine Command-Bar-Prüfung. Durchgeführt: `rojo build` (erfolgreich, Projekt baut). `selene` ist nicht installiert, kein Luau-Analyzer verfügbar. Formelwerte nur von Hand nachgerechnet.
 
 **Ergebnis pro Kriterium:**
-- [ ] `ReplicatedStorage.Remotes` mit 3 RemoteEvents – NICHT im Playtest geprüft. Hinweis: der Ordner entsteht erst, wenn ein Server-Script `Remotes` requiret; `init.server.luau` tut das noch nicht (Aufgabe für T-003).
+- [ ] `ReplicatedStorage.Remotes` mit 3 RemoteEvents – NICHT im Playtest geprüft. Hinweis: der Ordner entsteht erst, wenn ein Server-Script `Remotes` requiret; `init.server.luau` tut das noch nicht (Aufgabe für T-017).
 - [ ] Gleiche Instanzen auf Client / 2 Spieler – NICHT geprüft (Code: Server nutzt `FindFirstChild` vor Anlegen, Client `WaitForChild`).
 - [ ] `getSpeedMultiplier` 0/5/10/17/30 -> 1.0/0.85/0.7/0.5/0.5 – nur rechnerisch hergeleitet, nicht in Studio ausgeführt.
 - [ ] `getVaultHealth` 180/130/0 – nur rechnerisch hergeleitet.
@@ -95,8 +95,8 @@ In `src/shared/Data/CrystalMode.luau`:
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->
-- `Remotes` muss früh von einem Server-Script requiret werden (Ordner entsteht beim ersten Require); in T-003 `init.server.luau` einplanen.
-- Playtest-Kriterien von T-001 müssen nachgeholt werden (Studio-MCP war nicht verbunden).
+- `Remotes` muss früh von einem Server-Script requiret werden (Ordner entsteht beim ersten Require); in T-017 `init.server.luau` einplanen.
+- Playtest-Kriterien von T-015 müssen nachgeholt werden (Studio-MCP war nicht verbunden).
 
 ## Review
 <!-- reviewer -->
@@ -113,7 +113,7 @@ kein Script-Analysis-Fenster. `selene`/`luau-lsp` nicht installiert (selene nich
 - [ ] `ReplicatedStorage.Remotes` mit genau 3 RemoteEvents im Playtest – **nicht erfüllt (statisch belegt)**.
   Das Modul erzeugt die drei Events korrekt, aber kein Server-Script requiret `Remotes`
   (`src/server/init.server.luau` enthält nur `print`). Im Playtest existiert der Ordner daher nicht.
-  Die Notiz „für T-003 einplanen“ steht nur in diesem Task; T-003 erwähnt `Remotes` weder im Umfang noch
+  Die Notiz „für T-017 einplanen“ steht nur in diesem Task; T-017 erwähnt `Remotes` weder im Umfang noch
   in den betroffenen Dateien – die Verschiebung ist also nicht abgesichert.
 - [ ] Client erhält dieselben Instanzen, 2 Spieler – **nicht prüfbar** (kein Studio). Code-Logik plausibel:
   Server `FindFirstChild` vor Anlegen, Ordner wird erst nach Befüllen geparentet, Client `WaitForChild`.
@@ -139,16 +139,16 @@ Bilanz: 1 erfüllt, 1 nicht erfüllt, 5 ohne Playtest (davon 2 rechnerisch beleg
   zwar `FireServer` darauf aufrufen, das bleibt aber ohne Wirkung. Spätere Tasks dürfen an diese Events keinen
   `OnServerEvent` hängen.
 - Scope: Umsetzung bleibt im Umfang. Hinweis: Der Branch enthält auch den Plan-Commit c9a5908 (GDD, Recherche,
-  T-001–T-016, Briefs). Das ist kein Umsetzungsmangel, im PR aber explizit nennen oder getrennt einreichen.
+  T-015–T-030, Briefs). Das ist kein Umsetzungsmangel, im PR aber explizit nennen oder getrennt einreichen.
 - IP: keine Original-Namen oder -Inhalte in `src/`.
 
 ### Mängel
 **wichtig**
 - `src/server/init.server.luau:1` (bzw. fehlender Aufruf) – Kriterium 1 ist im Playtest nicht erfüllbar, weil
-  niemand `Remotes` auf dem Server requiret. Clients, die das Modul nutzen (ab T-005/T-014), würden unendlich in
-  `WaitForChild` hängen. – Lösung: in T-001 eine Zeile `require(game:GetService("ReplicatedStorage").Shared.Remotes)`
+  niemand `Remotes` auf dem Server requiret. Clients, die das Modul nutzen (ab T-019/T-028), würden unendlich in
+  `WaitForChild` hängen. – Lösung: in T-015 eine Zeile `require(game:GetService("ReplicatedStorage").Shared.Remotes)`
   am Anfang von `init.server.luau` ergänzen (gehört zum Zweck dieses Tasks: „Remotes, über das alle späteren
-  Tasks ihre Remotes beziehen“). Alternative nur, wenn der Planner T-003 ausdrücklich um diesen Punkt
+  Tasks ihre Remotes beziehen“). Alternative nur, wenn der Planner T-017 ausdrücklich um diesen Punkt
   (Umfang + Akzeptanzkriterium) erweitert; dann muss Kriterium 1 hier umformuliert werden
   (Prüfung per Server-Command-Bar-`require`). Die reine Notiz in diesem Task reicht nicht.
 - Playtest-Kriterien 1–4, 6, 7 – nicht verifiziert. – Lösung: sobald das Studio-MCP verbunden ist, Playtest mit
@@ -176,3 +176,71 @@ Bilanz: 1 erfüllt, 1 nicht erfüllt, 5 ohne Playtest (davon 2 rechnerisch beleg
 - `src/shared/Data/CrystalMode.luau`: `getSpeedMultiplier` nutzt `math.max(0, carried)`.
 
 **Test:** Studio-MCP weiterhin NICHT verfügbar. Nur `rojo build` (siehe Commit-Meldung/Rückgabe). Playtest-Kriterien 1–4, 6, 7 bleiben UNGEPRÜFT und müssen mit Studio nachgeholt werden. Kein Analyzer verfügbar; Typfehlerfreiheit nicht geprüft.
+
+## Review Runde 2 (2026-12-14)
+Urteil: ÄNDERUNGEN NÖTIG – am Code ist nichts zu ändern. Es fehlt nur der echte Playtest auf synchronisiertem Stand (Rojo-Sync in Studio veraltet, siehe unten).
+
+Geprüft: `git diff origin/main...HEAD` (Code: `src/shared/Remotes.luau`, `src/shared/Data/CrystalMode.luau`,
+`src/shared/Data/Match.luau`, `src/server/init.server.luau`), Studio-MCP (Place „Kick-Entwickler Fabian“, Edit + Playtest Server/Client).
+
+**Sync-Befund (blockiert die formale Abnahme):** `rojo serve` (7.7.1, Port 34872) läuft und ist mit Studio verbunden,
+der Stand in Studio ist aber **veraltet**. `ServerScriptService.Server` enthält bereits die neue Version (mit `require(...Remotes)`),
+in `ReplicatedStorage.Shared` fehlen jedoch `Remotes`, `Data.CrystalMode` und `Data.Match` (nur `ArenaConfig`, `CameraConfig`,
+`FlightConfig`, `InputConfig`). Auch die `sourcemap.json` des `rojo sourcemap --watch` enthält diese drei Module nicht. Vermutlich hat
+der File-Watcher die beim Rebase (22:10) neu angelegten Dateien verpasst; `rojo serve` läuft seit 21:20. In Studio wurde nichts geändert.
+Folge im Playtest: Console-Error `Remotes is not a valid member of Folder "ReplicatedStorage.Shared"` (Script `ServerScriptService.Server`, Zeile 5).
+
+**Ersatzprüfung:** Der Quelltext von `Remotes.luau` und `CrystalMode.luau` wurde 1:1 per `execute_luau` im laufenden Playtest
+(Server- bzw. Client-DataModel) ausgeführt. Nur das `return` wurde durch Ausgaben ersetzt; nichts gespeichert, mit Stop verworfen.
+
+### Akzeptanzkriterien
+- [ ] `ReplicatedStorage.Remotes` mit genau 3 RemoteEvents im Playtest – **Logik erfüllt (Ersatzprüfung), formal offen**.
+  Server: Ordner mit genau `CrystalFeedback`, `MatchEnded` und `VaultAlert` (alle `RemoteEvent`). Ein zweites Laden legt nichts doppelt an
+  (gleiche Instanzen). Bei einem unvollständigen Ordner (`VaultAlert` gelöscht) wird nur das fehlende Remote ergänzt (wieder 3). Tabelle ist gefroren.
+  Über das echte Rojo-Modul war es nicht prüfbar, weil Studio veraltet ist.
+- [ ] Client erhält dieselben Instanzen, kein doppeltes Anlegen – **auf Client erfüllt (Ersatzprüfung), 2-Spieler-Test nicht prüfbar**.
+  Client: genau 1 `Remotes`-Ordner, alle 3 Remotes gefunden, der Client-Pfad legt nie etwas an. Timeout-Pfad: Fehlermeldung
+  „Remotes: Ordner '…' fehlt - hat der Server das Remotes-Modul nicht geladen?“ wird korrekt geworfen. Einen lokalen Server mit 2 Spielern
+  kann das MCP nicht starten.
+- [x] `getSpeedMultiplier` 0/5/10/17/30 → 1 / 0.85 / 0.7 / 0.5 / 0.5 – **erfüllt (in Studio ausgeführt, Ersatzprüfung)**. `==0.85` und `==0.7`
+  sind true. Zusätzlich: −3 → 1 (Clamp wirkt), 1e6 → 0.5.
+- [x] `getVaultHealth(3,0)=180`, `(3,50)=130`, `(0,0)=0` – **erfüllt (in Studio ausgeführt)**. Zusätzlich `(1,100)=0`.
+- [x] Kein Tragelimit, kein fixer Hort-HP-Pool, keine Inaktivitäts-/Regenerationswerte – **erfüllt** (Code-Durchsicht, unverändert seit Runde 1).
+- [ ] `--!strict` + keine Typfehler – `--!strict` in allen drei Modulen und in `init.server.luau` **erfüllt**. Typfehlerfreiheit **nicht prüfbar**:
+  Das MCP bietet keinen Zugriff auf Script Analysis. `luau-analyze`/`luau-lsp` sind nicht installiert, `selene` steht nicht in `rokit.toml`.
+  Beim Lesen sind keine Typfehler erkennbar. Achtung: `init.server.luau:5` (`ReplicatedStorage.Shared.Remotes`) ist im Strict-Modus nur typfehlerfrei,
+  wenn Studio bzw. die Sourcemap das Modul kennt. Das ist derzeit nicht der Fall (siehe Sync-Befund).
+- [ ] Keine Errors/Warnings in der Console – **nicht erfüllt im aktuellen Studio-Stand**. Ursache ist der veraltete Sync, nicht der Code:
+  `Remotes is not a valid member…`. Die Meldung `ContentId: rbxassetid://203785492 failed due to: Asset type does not match requested type` (3×)
+  stammt weder aus dem Repo noch aus Workspace/Lighting/ReplicatedStorage/StarterGui/StarterPlayer/SoundService. Wahrscheinlich ein Studio- oder
+  Default-Asset, kein Mangel dieses Tasks; beim Nachtest trotzdem beobachten.
+
+### Fixes aus Runde 1
+- Server-Require fehlt → **behoben** (`init.server.luau:5`, Kommentar und `--!strict`).
+- Namen doppelt → **behoben**: Namen stehen nur noch im Typ `RemotesMap` und im typisierten Literal. Abweichungen meldet der Typecheck.
+- Unvollständiger Ordner → **behoben und in Studio verifiziert** (fehlendes Remote wird einzeln ergänzt).
+- Client-Timeout → **behoben**: benannte Konstante `CLIENT_WAIT_TIMEOUT` und klare Fehlermeldung, verifiziert.
+- Negatives `carried` → **behoben**, verifiziert.
+
+### Regeln / Sicherheit / Scope / IP
+- CLAUDE.md: `--!strict`, `GetService`, keine deprecated APIs, keine Magic Numbers (Timeout benannt), Remotes zentral, PascalCase – ok.
+  `src/server/init.server.luau` liegt in keinem Owner-Bereich; die Änderung im PR-Text erwähnen (wie in Umsetzung Runde 2 vermerkt).
+  `Hello.luau` wurde auf main gelöscht, das Kriterium ist gegenstandslos.
+- Sicherheit: Alle drei Remotes laufen nur Server → Client, es gibt keinen `OnServerEvent`. `FireServer` eines Exploiters bleibt ohne Wirkung.
+- Robustheit: keine Connections, keine Leaks. Der Client yieldet beim Require bis zu 10 s und wirft dann einen klaren Fehler.
+- Scope: Der Code bleibt im Umfang. Plan- und Umnummerierungs-Commit stehen auf dem Branch, laut Auftrag im PR-Text genannt.
+- IP: keine Original-Namen oder -Inhalte in `src/`.
+
+### Mängel
+**wichtig (blockiert Freigabe, keine Code-Änderung)**
+- Studio-Sync – Studio hat `Remotes`, `Data.CrystalMode` und `Data.Match` nicht, deshalb schlägt der Playtest mit einem Console-Error fehl.
+  Lösung: `rojo serve` und `rojo sourcemap --watch` neu starten und das Rojo-Plugin in Studio neu verbinden. Prüfen, dass die drei Module unter
+  `ReplicatedStorage.Shared` erscheinen. Danach den Playtest wiederholen: Console ohne Errors, `ReplicatedStorage.Remotes` mit 3 Events,
+  Command-Bar-`require` von `CrystalMode`, Script-Analysis-Fenster für die vier Dateien ohne Typfehler. Wenn das grün ist, kann ohne
+  weitere Code-Runde freigegeben werden.
+
+**klein (optional)**
+- `src/shared/Remotes.luau:28` und `:44` – `existing :: Folder` / `existing :: RemoteEvent` casten ohne Klassenprüfung. Liegt eine gleichnamige
+  Instanz anderer Klasse vor (z. B. ein `RemoteFunction` namens `MatchEnded`), stimmt der Typ nicht und der Fehler tritt erst spät auf.
+  Lösung: `if existing and existing:IsA("RemoteEvent") then … elseif existing then error(...) end` (analog für den Ordner).
+- 2-Spieler-Test (Kriterium 2) ist per MCP nicht machbar. Bei der menschlichen Abnahme einmal per Test → Clients & Servers → 2 Spieler prüfen.
