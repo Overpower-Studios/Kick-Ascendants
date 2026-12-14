@@ -10,6 +10,8 @@ local Match = {
 	SpawnProtection = 2,
 	FinalCountdownWarning = 20,
 	SuddenDeathMax = 60,
+	MinPlayersToStart = 1, -- Prototyp: Match startet mit dem ersten Spieler
+	EndScreenDuration = 10,
 }
 
 return table.freeze(Match)
