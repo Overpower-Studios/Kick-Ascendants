@@ -80,7 +80,7 @@ end
 
 -- Setzt den Charakter an den Team-Spawn (Spawns sind Parts in der Luft, daher PivotTo statt SpawnLocation:
 -- unabhaengig von TeamColor-Abgleich und Roblox-Spawnlogik, und von T-018 wiederverwendbar).
-local function moveToSpawn(player: Player, character: Model)
+function MatchService.moveToSpawn(player: Player, character: Model)
 	local team = player.Team
 	if not team then
 		return
@@ -125,7 +125,7 @@ local function assignTeam(player: Player)
 		player.Team = team
 		local character = player.Character
 		if character then
-			task.spawn(moveToSpawn, player, character)
+			task.spawn(MatchService.moveToSpawn, player, character)
 		end
 	end
 end
@@ -139,7 +139,7 @@ end
 
 local function onPlayerAdded(player: Player)
 	characterConnections[player] = player.CharacterAdded:Connect(function(character)
-		task.spawn(moveToSpawn, player, character)
+		task.spawn(MatchService.moveToSpawn, player, character)
 	end)
 	assignTeam(player)
 end
