@@ -24,21 +24,25 @@ local FlightCamera = {}
 
 local player = Players.LocalPlayer
 
-local active: {
+type Session = {
 	character: Model,
 	root: BasePart,
 	yaw: number, -- Radiant, um die Hochachse
 	pitch: number, -- Radiant, positiv = nach oben
 	settleFrames: number, -- verbleibende Frames, in denen das Mausdelta verworfen wird
+	chatInput: ChatInputBarConfiguration?,
+	hiddenParts: { BasePart }?, -- lokal ausgeblendete Charakterteile (nil = Charakter sichtbar)
 	raycastParams: RaycastParams,
 	connections: { RBXScriptConnection },
-}? = nil
+}
+
+local active: Session? = nil
 
 local function maxPitch(): number
 	return math.rad(CameraConfig.MaxPitchDegrees)
 end
 
-local function addLook(current: typeof(active), yawDegrees: number, pitchDegrees: number)
+local function addLook(current: Session?, yawDegrees: number, pitchDegrees: number)
 	if current == nil then
 		return
 	end
@@ -58,13 +62,35 @@ local function setMouseFree(free: boolean)
 end
 
 -- Roblox-Menue (Escape) oder Texteingabe (Chat) offen: Zeiger muss frei sein.
-local function isMouseNeededByUi(): boolean
+local function isMouseNeededByUi(chatInput: ChatInputBarConfiguration?): boolean
 	if GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() ~= nil then
 		return true
 	end
 	-- Chat-Eingabe des neuen TextChatService (liefert GetFocusedTextBox evtl. nicht).
-	local chatInput = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration")
 	return chatInput ~= nil and chatInput.IsFocused
+end
+
+-- Blendet den eigenen Charakter lokal aus/ein (LocalTransparencyModifier, nur fuer diesen Client).
+local function setCharacterHidden(current: Session, hidden: boolean)
+	if hidden then
+		if current.hiddenParts == nil then
+			local parts: { BasePart } = {}
+			for _, descendant in current.character:GetDescendants() do
+				if descendant:IsA("BasePart") then
+					table.insert(parts, descendant)
+				end
+			end
+			current.hiddenParts = parts
+		end
+		for _, part in current.hiddenParts :: { BasePart } do
+			part.LocalTransparencyModifier = 1
+		end
+	elseif current.hiddenParts then
+		for _, part in current.hiddenParts do
+			part.LocalTransparencyModifier = 0
+		end
+		current.hiddenParts = nil
+	end
 end
 
 local function update(_dt: number)
@@ -80,15 +106,13 @@ local function update(_dt: number)
 	end
 
 	-- Roblox-Menue (Escape) oder Textfeld (Chat) offen: Zeiger freigeben, nicht drehen.
-	if isMouseNeededByUi() then
+	if isMouseNeededByUi(current.chatInput) then
 		setMouseFree(true)
 		current.settleFrames = MOUSE_SETTLE_FRAMES
 	else
 		setMouseFree(false)
-		-- Nach dem Sperren: Deltas verwerfen, bis die Maus wirklich LockCenter ist plus einige Frames (Zeigersprung).
-		if UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
-			current.settleFrames = MOUSE_SETTLE_FRAMES
-		elseif current.settleFrames > 0 then
+		-- Nach dem Sperren (Menue/Chat zu): einige Frames Deltas verwerfen (Zeigersprung zur Mitte).
+		if current.settleFrames > 0 then
 			current.settleFrames -= 1
 		else
 			local delta = UserInputService:GetMouseDelta()
@@ -103,18 +127,26 @@ local function update(_dt: number)
 	local offset = Vector3.new(-CameraConfig.ShoulderOffsetRight, CameraConfig.ShoulderOffsetUp, CameraConfig.Distance)
 	local desired = origin + rotation:VectorToWorldSpace(offset)
 
-	-- Hindernis zwischen Charakter und Kamera: Kamera davor setzen.
+	-- Hindernis zwischen Charakter und Kamera: Kamera davor setzen, nie weiter als der Treffer.
 	local toCamera = desired - origin
 	local distance = toCamera.Magnitude
 	local position = desired
 	if distance > DIRECTION_EPSILON then
+		local clearance = distance
 		-- Kugel statt Strahl: Bildecken (Near-Plane) ragen so nicht in Waende.
-		local result = workspace:Spherecast(origin, CameraConfig.CollisionPadding, toCamera, current.raycastParams)
-		if result then
-			-- Mindestabstand: Kamera nie im eigenen Koerper.
-			local clearance = math.max(result.Distance, CameraConfig.MinDistance)
-			position = origin + toCamera.Unit * clearance
+		local sphere = workspace:Spherecast(origin, CameraConfig.CollisionPadding, toCamera, current.raycastParams)
+		if sphere then
+			clearance = math.min(clearance, sphere.Distance)
 		end
+		-- Die Kugel meldet Teile nicht, die sie schon am Start schneidet (Rueckenkontakt/Wand am Charakter):
+		-- der duenne Strahl faengt das ab; Padding wird hier ebenfalls abgezogen.
+		local ray = workspace:Raycast(origin, toCamera, current.raycastParams)
+		if ray then
+			clearance = math.min(clearance, math.max(ray.Distance - CameraConfig.CollisionPadding, 0))
+		end
+		position = origin + toCamera.Unit * clearance
+		-- Kamera sehr nah am Charakter: eigenen Charakter lokal ausblenden (statt Kamera in die Wand zu schieben).
+		setCharacterHidden(current, clearance < CameraConfig.MinDistance)
 	end
 
 	camera.CFrame = CFrame.new(position) * rotation
@@ -126,6 +158,7 @@ local function cleanup()
 		return
 	end
 	active = nil
+	setCharacterHidden(current, false)
 	RunService:UnbindFromRenderStep(BINDING_NAME)
 	for _, connection in current.connections do
 		connection:Disconnect()
@@ -165,6 +198,8 @@ local function setup(character: Model)
 		yaw = math.atan2(-look.X, -look.Z),
 		pitch = 0,
 		settleFrames = MOUSE_SETTLE_FRAMES,
+		chatInput = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration"),
+		hiddenParts = nil,
 		raycastParams = raycastParams,
 		connections = connections,
 	}
