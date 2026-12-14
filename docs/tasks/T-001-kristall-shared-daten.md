@@ -1,6 +1,6 @@
 # T-001: Shared-Grundlage Kristall-Modus (Daten + Remotes)
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Fabian (Bereich `src/shared/` ist gemeinsam – im PR-Text erwähnen, Patrick reviewt)
 - **Branch:** feature/T-001-kristall-shared-daten
 - **Abhängig von:** –
@@ -76,9 +76,27 @@ In `src/shared/Data/CrystalMode.luau`:
 ---
 ## Umsetzung
 <!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien (alle in `src/shared/` – gemeinsamer Bereich, im PR-Text erwähnen, Patrick reviewt):**
+- `src/shared/Data/Match.luau` (neu)
+- `src/shared/Data/CrystalMode.luau` (neu, inkl. `getSpeedMultiplier`, `getVaultHealth`)
+- `src/shared/Remotes.luau` (neu; Server legt `ReplicatedStorage.Remotes` mit `MatchEnded`, `CrystalFeedback`, `VaultAlert` an, Client wartet; Tabelle ist gefroren und über `RemotesMap` typisiert)
+- `Hello.luau` unverändert.
+
+**Testvorgehen:** Studio-MCP stand in dieser Session NICHT zur Verfügung, daher kein Playtest und keine Command-Bar-Prüfung. Durchgeführt: `rojo build` (erfolgreich, Projekt baut). `selene` ist nicht installiert, kein Luau-Analyzer verfügbar. Formelwerte nur von Hand nachgerechnet.
+
+**Ergebnis pro Kriterium:**
+- [ ] `ReplicatedStorage.Remotes` mit 3 RemoteEvents – NICHT im Playtest geprüft. Hinweis: der Ordner entsteht erst, wenn ein Server-Script `Remotes` requiret; `init.server.luau` tut das noch nicht (Aufgabe für T-003).
+- [ ] Gleiche Instanzen auf Client / 2 Spieler – NICHT geprüft (Code: Server nutzt `FindFirstChild` vor Anlegen, Client `WaitForChild`).
+- [ ] `getSpeedMultiplier` 0/5/10/17/30 -> 1.0/0.85/0.7/0.5/0.5 – nur rechnerisch hergeleitet, nicht in Studio ausgeführt.
+- [ ] `getVaultHealth` 180/130/0 – nur rechnerisch hergeleitet.
+- [x] Kein Tragelimit, kein fixer Hort-HP-Pool, keine Inaktivitäts-/Regenerationswerte in den Daten (per Code-Durchsicht).
+- [ ] `--!strict` ist in allen drei Modulen gesetzt (geprüft); Typfehler im Script-Analysis-Fenster NICHT geprüft.
+- [ ] Console ohne Errors/Warnings – NICHT geprüft.
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->
+- `Remotes` muss früh von einem Server-Script requiret werden (Ordner entsteht beim ersten Require); in T-003 `init.server.luau` einplanen.
+- Playtest-Kriterien von T-001 müssen nachgeholt werden (Studio-MCP war nicht verbunden).
 
 ## Review
 <!-- reviewer -->
