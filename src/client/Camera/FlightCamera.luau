@@ -11,6 +11,7 @@ local TextChatService = game:GetService("TextChatService")
 local UserInputService = game:GetService("UserInputService")
 
 local CameraConfig = require(game:GetService("ReplicatedStorage").Shared.Data.CameraConfig)
+local InputConfig = require(game:GetService("ReplicatedStorage").Shared.Data.InputConfig)
 
 local BINDING_NAME = "KickAscendantsFlightCamera"
 -- Numerische Schwelle (kein Balancing-Wert)
@@ -30,6 +31,7 @@ type Session = {
 	yaw: number, -- Radiant, um die Hochachse
 	pitch: number, -- Radiant, positiv = nach oben
 	settleFrames: number, -- verbleibende Frames, in denen das Mausdelta verworfen wird
+	freeMouse: boolean, -- Alt-Toggle: Zeiger frei, Kamera dreht nicht
 	chatInput: ChatInputBarConfiguration?,
 	hiddenParts: { BasePart }?, -- lokal ausgeblendete Charakterteile (nil = Charakter sichtbar)
 	raycastParams: RaycastParams,
@@ -106,7 +108,7 @@ local function update(_dt: number)
 	end
 
 	-- Roblox-Menue (Escape) oder Textfeld (Chat) offen: Zeiger freigeben, nicht drehen.
-	if isMouseNeededByUi(current.chatInput) then
+	if current.freeMouse or isMouseNeededByUi(current.chatInput) then
 		setMouseFree(true)
 		current.settleFrames = MOUSE_SETTLE_FRAMES
 	else
@@ -123,8 +125,8 @@ local function update(_dt: number)
 
 	local rotation = CFrame.fromEulerAnglesYXZ(current.pitch, current.yaw, 0)
 	local origin = current.root.Position
-	-- Charakter erscheint rechts-unterhalb der Bildmitte: Kamera sitzt links-oberhalb, Blick parallel zur Zielrichtung.
-	local offset = Vector3.new(-CameraConfig.ShoulderOffsetRight, CameraConfig.ShoulderOffsetUp, CameraConfig.Distance)
+	-- Kamera ueber der rechten Schulter: Kamera sitzt rechts-oberhalb, Charakter erscheint links-unterhalb der Bildmitte, Blick parallel zur Zielrichtung.
+	local offset = Vector3.new(CameraConfig.ShoulderOffsetRight, CameraConfig.ShoulderOffsetUp, CameraConfig.Distance)
 	local desired = origin + rotation:VectorToWorldSpace(offset)
 
 	-- Hindernis zwischen Charakter und Kamera: Kamera davor setzen, nie weiter als der Treffer.
@@ -198,6 +200,7 @@ local function setup(character: Model)
 		yaw = math.atan2(-look.X, -look.Z),
 		pitch = 0,
 		settleFrames = MOUSE_SETTLE_FRAMES,
+		freeMouse = false, -- Respawn setzt auf gesperrt zurueck (neue Sitzung)
 		chatInput = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration"),
 		hiddenParts = nil,
 		raycastParams = raycastParams,
@@ -207,6 +210,19 @@ local function setup(character: Model)
 	-- Eindeutiger Name; cleanup() loest die Bindung, setup() ruft zuerst cleanup() auf (keine Doppelbindung).
 	RunService:BindToRenderStep(BINDING_NAME, RENDER_PRIORITY, update)
 	table.insert(connections, humanoid.Died:Connect(cleanup))
+	table.insert(
+		connections,
+		UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+			if gameProcessed or input.KeyCode ~= InputConfig.Keyboard.FreeMouse then
+				return
+			end
+			local session = active
+			if session then
+				session.freeMouse = not session.freeMouse
+				session.settleFrames = MOUSE_SETTLE_FRAMES
+			end
+		end)
+	)
 	table.insert(
 		connections,
 		character.AncestryChanged:Connect(function()
