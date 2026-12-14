@@ -1,6 +1,6 @@
 # T-018: Respawn mit Wartezeit und Spawnschutz
 
-- **Status:** geplant
+- **Status:** in-arbeit
 - **Owner:** Fabian
 - **Branch:** feature/T-018-respawn-spawnschutz
 - **Abhängig von:** T-017
@@ -42,6 +42,32 @@ In `src/shared/Data/Match.luau` (aus T-015):
 ---
 ## Umsetzung
 <!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Stand: Code fertig, Playtest NICHT durchgefuehrt (Status bleibt `in-arbeit`).**
+Der Studio-Dev-Place hatte den Dateistand nicht (kein RespawnService unter ServerScriptService.Server.Match). `rojo serve` lief nicht;
+ich habe es gestartet (Port 34872), das Rojo-Studio-Plugin hat sich aber nicht verbunden (Plugin-GUI nicht per MCP bedienbar). Den von mir gestarteten
+`rojo serve` habe ich wieder beendet. Kein Kriterium ist geprueft. Naechster Schritt: Mensch verbindet Rojo mit dem Dev-Place, dann Playtest der Kriterien.
+
+Geaenderte Dateien:
+- `src/server/Match/RespawnService.luau` (neu): `CharacterAutoLoads = false`; laedt fuer jeden Spieler den ersten Charakter (auch Waiting, Beitritt mitten im Match, Zuschauer ohne Team);
+  `Humanoid.Died` -> Signal `RespawnService.Died(player, deathPosition)`, Attribut `RespawnAt` (`workspace:GetServerTimeNow() + RespawnDelay`), Respawn per `LoadCharacter` nach `RespawnDelay`
+  (nicht in Phase `Ended`; ausstehende Respawns verfallen beim Wechsel nach `Ended`, Token pro Spieler). Beim Wechsel in `Countdown` werden alle Spieler mit Team neu gespawnt.
+  Spawnschutz: `ForceField` (Name `SpawnProtection`) fuer `MatchData.SpawnProtection` s bei jedem Spawn. Verbindungen pro Spieler werden bei Tod/PlayerRemoving/`stop()` aufgeraeumt.
+- `src/server/Match/MatchService.luau`: `moveToSpawn` ist jetzt oeffentlich (`MatchService.moveToSpawn`), Logik unveraendert; Platzierung am Team-Spawn laeuft weiter ueber dessen CharacterAdded.
+- `src/server/init.server.luau`: `RespawnService.start()` nach `MatchService.start()`.
+
+Entscheidungen: In `Waiting` wird ebenfalls respawnt (nur `Ended` ist gesperrt), damit niemand ohne Charakter haengt. Zuschauer ohne Team werden beim Zyklusstart nicht neu gespawnt.
+Fluggeraet: FlightController/FlightCamera haengen sich per Code-Lesung an `CharacterAdded` (+ bestehender Character) -> Neuspawn sollte wieder fliegen; im Playtest NICHT geprueft.
+
+Kriterien (alle ungeprueft):
+- [ ] Respawn nach 5 s ± 0,2 s – ungeprueft
+- [ ] Spawnschutz 2 s – ungeprueft
+- [ ] `RespawnAt` waehrend Wartezeit – ungeprueft
+- [ ] `RespawnDelay` = 1 – ungeprueft
+- [ ] `Ended` kein Respawn / neuer Zyklus spawnt alle neu – ungeprueft
+- [ ] Console ohne Errors/Warnings – ungeprueft
+
+PR-Hinweis fuer Patrick: Spaetere Schadensquellen muessen `Humanoid:TakeDamage` nutzen (ForceField wirkt nur dann).
+
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->

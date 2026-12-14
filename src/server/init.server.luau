@@ -6,7 +6,9 @@ require(ReplicatedStorage.Shared.Remotes)
 
 local ArenaBuilder = require(script.Match.ArenaBuilder)
 local MatchService = require(script.Match.MatchService)
+local RespawnService = require(script.Match.RespawnService)
 
 print("Hello world, from server!")
 ArenaBuilder.build()
 MatchService.start()
+RespawnService.start()
