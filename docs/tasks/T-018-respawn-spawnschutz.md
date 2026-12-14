@@ -1,9 +1,9 @@
-# T-004: Respawn mit Wartezeit und Spawnschutz
+# T-018: Respawn mit Wartezeit und Spawnschutz
 
 - **Status:** geplant
 - **Owner:** Fabian
-- **Branch:** feature/T-004-respawn-spawnschutz
-- **Abhängig von:** T-003
+- **Branch:** feature/T-018-respawn-spawnschutz
+- **Abhängig von:** T-017
 - **GDD-Abschnitt:** docs/design/GDD.md#offene-entscheidungen-kristall-modus (K-8)
 
 ## Ziel
@@ -17,7 +17,7 @@ vor Schaden geschützt.
   (`Humanoid:TakeDamage` respektiert ForceField automatisch – spätere Schadensquellen müssen
   `TakeDamage` nutzen; im PR-Text für Patrick erwähnen).
 - Attribut `RespawnAt` (Server-Zeit) am Player, damit die UI später einen Countdown zeigen kann.
-- Server-Signal `RespawnService.Died(player, deathPosition)` für T-009.
+- Server-Signal `RespawnService.Died(player, deathPosition)` für T-023.
 - **Nicht** Teil dieses Tasks: Respawn-UI, vorzeitiges Ende des Schutzes beim Angreifen (kommt mit Kick-Kampf).
 
 ## Betroffene Dateien (geplant)
@@ -33,7 +33,7 @@ vor Schaden geschützt.
 - [ ] Keine Errors/Warnings in der Console
 
 ## Balancing-Startwerte
-In `src/shared/Data/Match.luau` (aus T-001):
+In `src/shared/Data/Match.luau` (aus T-015):
 | Wert | Start | Quelle |
 |---|---|---|
 | RespawnDelay | 5 s | Vorschlag (GDD K-8) |

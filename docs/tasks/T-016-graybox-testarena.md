@@ -1,9 +1,9 @@
-# T-002: Graybox-Testarena für den Kristall-Modus
+# T-016: Graybox-Testarena für den Kristall-Modus
 
 - **Status:** geplant
 - **Owner:** Fabian
-- **Branch:** feature/T-002-graybox-testarena
-- **Abhängig von:** T-001
+- **Branch:** feature/T-016-graybox-testarena
+- **Abhängig von:** T-015
 - **GDD-Abschnitt:** docs/design/GDD.md#kristall-modus
 
 ## Ziel
@@ -16,7 +16,7 @@ Kristall-Fundorten, die aus Daten erzeugt wird – damit alle Modus-Tasks ohne f
   z. B. `MirrorPlane = "X"`, d. h. x → -x). Keine separat gepflegten Positionen für Team B.
 - Arena-Layout als Daten: `src/shared/Data/Arenas/TestArena.luau` mit (für Hälfte A):
   1 Team-Spawn, 1 Hort-Position **nahe am Team-Spawn** (`VaultsPerTeam` = 1), Kristall-Fundorte und
-  Arena-Grenzen (`Bounds` als Min/Max-Vektor, symmetrisch zur Mittelebene; gebraucht von T-009 und T-016).
+  Arena-Grenzen (`Bounds` als Min/Max-Vektor, symmetrisch zur Mittelebene; gebraucht von T-023 und T-030).
 - Fundorte: 25 pro Hälfte, gespiegelt → genau `CrystalsInCirculation` (50). Kein Fundort direkt auf der
   Mittelebene (sonst Doppelung). Mindestens 2 **Reihen** pro Hälfte (5+ Fundorte auf einer Linie, Abstand ca. 6 Studs).
 - Server-Modul `src/server/Match/ArenaBuilder.luau` baut beim Serverstart unter `Workspace.Arena`

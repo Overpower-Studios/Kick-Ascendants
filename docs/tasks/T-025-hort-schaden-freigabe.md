@@ -1,9 +1,9 @@
-# T-011: Hort-Schaden setzt Kristalle frei (Server-API)
+# T-025: Hort-Schaden setzt Kristalle frei (Server-API)
 
 - **Status:** geplant
 - **Owner:** Fabian
-- **Branch:** feature/T-011-hort-schaden-freigabe
-- **Abhängig von:** T-007, T-009
+- **Branch:** feature/T-025-hort-schaden-freigabe
+- **Abhängig von:** T-021, T-023
 - **GDD-Abschnitt:** docs/design/GDD.md#offene-entscheidungen-kristall-modus (K-6, entschieden)
 
 ## Ziel
@@ -11,20 +11,20 @@ Ein Hort kann Schaden nehmen. Seine HP sind an den Bestand gekoppelt (Kristalle 
 fällt genau ein eingelagerter Kristall als einsammelbarer Kristall neben dem Hort heraus.
 
 ## Umfang
-- `VaultService.applyDamage(vault, amount, attacker: Player?)` (Server-API, wird später vom Kick-Kampf aufgerufen – T-012):
+- `VaultService.applyDamage(vault, amount, attacker: Player?)` (Server-API, wird später vom Kick-Kampf aufgerufen – T-026):
   - Kein Schaden von Spielern des Hort-Teams.
   - Leerer Hort (`Stored = 0`, also 0 HP) nimmt keinen Schaden; Aufruf wird ignoriert (kein Alert).
   - `PendingDamage += amount`; solange `PendingDamage ≥ VaultHealthPerCrystal` und `Stored > 0`:
-    1 Kristall aus `Stored` entfernen, als Drop (Mechanik aus T-009, `DropLifetime`) neben dem Hort spawnen,
+    1 Kristall aus `Stored` entfernen, als Drop (Mechanik aus T-023, `DropLifetime`) neben dem Hort spawnen,
     `PendingDamage -= VaultHealthPerCrystal`. Wird `Stored` dabei 0, verfällt der Restschaden (`PendingDamage = 0`).
   - `Health` wird nur über `CrystalMode.getVaultHealth(Stored, PendingDamage)` abgeleitet.
   - Angefangener Schaden (< 60) bleibt bestehen; es gibt **keine Regeneration**.
-  - Einlagern (T-008) setzt `PendingDamage` nicht zurück.
+  - Einlagern (T-022) setzt `PendingDamage` nicht zurück.
   - `VaultAlert` an alle Spieler des Hort-Teams (gedrosselt: höchstens 1× pro `VaultAlertCooldown` pro Hort).
 - Debug-Zugang nur in Studio (`RunService:IsStudio()`): Server-Funktion oder Chat-Befehl `/vaultdmg <n>` auf
   den gegnerischen Hort – damit testbar, bevor es Kicks gibt.
 - **Gestrichen (GDD K-6 entschieden):** fixer HP-Pool, „0 HP → 20 s inaktiv“, Regeneration.
-- **Nicht** Teil dieses Tasks: Kick-Treffer auf Horte (T-012), Treffer-Optik am Modell.
+- **Nicht** Teil dieses Tasks: Kick-Treffer auf Horte (T-026), Treffer-Optik am Modell.
 
 ## Betroffene Dateien (geplant)
 - `src/server/Modes/CrystalMode/VaultService.luau`
@@ -44,7 +44,7 @@ fällt genau ein eingelagerter Kristall als einsammelbarer Kristall neben dem Ho
 - [ ] Keine Errors/Warnings in der Console
 
 ## Balancing-Startwerte
-In `src/shared/Data/CrystalMode.luau` (aus T-001):
+In `src/shared/Data/CrystalMode.luau` (aus T-015):
 | Wert | Start | Quelle |
 |---|---|---|
 | VaultHealthPerCrystal | 60 | entschieden (GDD K-6) |

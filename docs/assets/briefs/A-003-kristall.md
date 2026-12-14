@@ -1,7 +1,7 @@
-# A-001: Kristall (sammelbares Objekt)
+# A-003: Kristall (sammelbares Objekt)
 
 - **Status:** Brief fertig, Konzept offen
-- **Verwendet in:** T-005, T-009, T-011 (ersetzt dort den Platzhalter-Part)
+- **Verwendet in:** T-019, T-023, T-025 (ersetzt dort den Platzhalter-Part)
 
 ## Spielfunktion
 Der Kristall ist das zentrale Sammelobjekt des Modus „Kristallhatz“. Er schwebt frei in einer

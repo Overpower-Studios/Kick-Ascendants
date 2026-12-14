@@ -1,9 +1,9 @@
-# T-008: Kristalle im Hort einlagern (Halte-Interaktion)
+# T-022: Kristalle im Hort einlagern (Halte-Interaktion)
 
 - **Status:** geplant
 - **Owner:** Fabian
-- **Branch:** feature/T-008-einlagern
-- **Abhängig von:** T-005, T-007
+- **Branch:** feature/T-022-einlagern
+- **Abhängig von:** T-019, T-021
 - **GDD-Abschnitt:** docs/design/GDD.md#kristall-modus
 
 ## Ziel
@@ -38,7 +38,7 @@ Kristalle einlagern; Schaden oder Verlassen der Zone bricht den Vorgang ab.
 - [ ] Keine Errors/Warnings in der Console
 
 ## Balancing-Startwerte
-In `src/shared/Data/CrystalMode.luau` (aus T-001):
+In `src/shared/Data/CrystalMode.luau` (aus T-015):
 | Wert | Start | Quelle |
 |---|---|---|
 | DepositHoldTime | 1.5 s | Vorschlag Recherche |

@@ -1,9 +1,9 @@
-# T-016: Minimap mit Kristallen, Horten und Top-Träger
+# T-030: Minimap mit Kristallen, Horten und Top-Träger
 
 - **Status:** geplant
 - **Owner:** Fabian
-- **Branch:** feature/T-016-minimap
-- **Abhängig von:** T-002, T-005, T-007
+- **Branch:** feature/T-030-minimap
+- **Abhängig von:** T-016, T-019, T-021
 - **GDD-Abschnitt:** docs/design/GDD.md#ui--feedback
 
 ## Ziel
@@ -12,8 +12,8 @@ mit den meisten Kristallen hervor – damit Teams Wege planen und Träger jagen 
 
 ## Umfang
 - `src/client/UI/Minimap.luau`: 2D-Draufsicht (X/Z) als Frame in einer Ecke, nach Spieler-Blickrichtung
-  rotiert oder nordfest (Entscheidung des Implementers, im PR begründen); Kartenausschnitt aus Arena-Bounds (T-002).
-- Marker (Platzhalter-Formen bis A-003):
+  rotiert oder nordfest (Entscheidung des Implementers, im PR begründen); Kartenausschnitt aus Arena-Bounds (T-016).
+- Marker (Platzhalter-Formen bis A-005):
   - Kristalle im Feld (inkl. Drops) – klein, neutral
   - eigene Teamkameraden – Teamfarbe; eigener Spieler hervorgehoben
   - die beiden Horte (einer je Team, nahe am jeweiligen Spawn) – Teamfarbe; Bestand (`Stored`) als kleine Zahl
@@ -35,7 +35,7 @@ mit den meisten Kristallen hervor – damit Teams Wege planen und Träger jagen 
 - [ ] Beide Horte sind in Teamfarbe sichtbar; der Bestand am Marker ändert sich innerhalb von 0,5 s nach Einlagern bzw. Hort-Schaden; ein leerer Hort ist blasser.
 - [ ] Wegen der gespiegelten Karte liegen die Marker beider Team-Hälften sichtbar symmetrisch (Plausibilitätscheck der Koordinaten-Umrechnung).
 - [ ] Die Client-FPS sinken durch die Minimap um höchstens 5 % (MicroProfiler oder Stats-Overlay vorher/nachher).
-- [ ] Im Device-Emulator (Phone) überdeckt die Minimap kein HUD-Element aus T-014.
+- [ ] Im Device-Emulator (Phone) überdeckt die Minimap kein HUD-Element aus T-028.
 - [ ] Keine Errors/Warnings in der Console
 
 ## Balancing-Startwerte

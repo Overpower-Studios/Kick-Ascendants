@@ -1,9 +1,9 @@
-# T-007: Hort (Team-Lager) und Teamscore
+# T-021: Hort (Team-Lager) und Teamscore
 
 - **Status:** geplant
 - **Owner:** Fabian
-- **Branch:** feature/T-007-horte-teamscore
-- **Abhängig von:** T-001, T-002, T-003
+- **Branch:** feature/T-021-horte-teamscore
+- **Abhängig von:** T-015, T-016, T-017
 - **GDD-Abschnitt:** docs/design/GDD.md#kristall-modus
 
 ## Ziel
@@ -11,7 +11,7 @@ Jedes Team hat genau einen Hort mit Kristallbestand; seine Lebenspunkte ergeben 
 (Kristalle × 60). Der Teamscore ist der Bestand des Team-Horts und für alle Clients sichtbar.
 
 ## Umfang
-- `src/server/Modes/CrystalMode/VaultService.luau`: findet die Horte mit Tag `Vault` (aus T-002, einer pro Team)
+- `src/server/Modes/CrystalMode/VaultService.luau`: findet die Horte mit Tag `Vault` (aus T-016, einer pro Team)
   und verwaltet pro Hort: `Team`, `Stored` (Anzahl), `PendingDamage` (angefangener Schaden < 60, intern
   oder als Attribut), `Health` (abgeleitet über `CrystalMode.getVaultHealth`, nie separat gespeichert).
   - `Stored` und `Health` als Attribute am Hort-Objekt (repliziert).
@@ -23,7 +23,7 @@ Jedes Team hat genau einen Hort mit Kristallbestand; seine Lebenspunkte ergeben 
     `VaultService.getTeamScore(team)`, `VaultService.getVaultForTeam(team)`, Signal `ScoreChanged`.
   - Reset bei neuem Match-Zyklus (Stored = 0, PendingDamage = 0).
 - Es gibt **keinen** fixen HP-Pool, keinen Inaktiv-Zustand und keine Regeneration (GDD K-6, entschieden).
-- **Nicht** Teil dieses Tasks: Einlagern (T-008), Abwehr (T-010), Schaden (T-011), Anzeige (T-014).
+- **Nicht** Teil dieses Tasks: Einlagern (T-022), Abwehr (T-024), Schaden (T-025), Anzeige (T-028).
 
 ## Betroffene Dateien (geplant)
 - `src/server/Modes/CrystalMode/VaultService.luau` (neu)
@@ -39,7 +39,7 @@ Jedes Team hat genau einen Hort mit Kristallbestand; seine Lebenspunkte ergeben 
 - [ ] Keine Errors/Warnings in der Console
 
 ## Balancing-Startwerte
-In `src/shared/Data/CrystalMode.luau` (aus T-001):
+In `src/shared/Data/CrystalMode.luau` (aus T-015):
 | Wert | Start | Quelle |
 |---|---|---|
 | VaultsPerTeam | 1 | entschieden (GDD K-11) |

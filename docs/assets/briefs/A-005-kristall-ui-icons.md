@@ -1,7 +1,7 @@
-# A-003: UI-Icons Kristall-Modus
+# A-005: UI-Icons Kristall-Modus
 
 - **Status:** Brief fertig, Konzept offen
-- **Verwendet in:** T-014 (HUD), T-015 (Anzeige über Spielern), T-016 (Minimap)
+- **Verwendet in:** T-028 (HUD), T-029 (Anzeige über Spielern), T-030 (Minimap)
 
 ## Spielfunktion
 Kleine 2D-Icons für die Oberfläche des Modus „Kristallhatz“:
@@ -13,7 +13,7 @@ Kleine 2D-Icons für die Oberfläche des Modus „Kristallhatz“:
 
 ## Lesbarkeit im Spiel
 - Müssen bei **24×24 px** (Minimap) und **48×48 px** (HUD) eindeutig unterscheidbar sein.
-- Kristall-Icon muss zur Form des 3D-Kristalls (A-001) passen, sobald dieser freigegeben ist.
+- Kristall-Icon muss zur Form des 3D-Kristalls (A-003) passen, sobald dieser freigegeben ist.
 - Einfärbbare Icons (Hort, Spieler-Marker) weiss/graustufig anlegen, damit `ImageColor3` die Teamfarbe setzt.
 - Gute Lesbarkeit vor hellem Himmel und dunklen Flächen: Kontur oder Schatten einplanen.
 

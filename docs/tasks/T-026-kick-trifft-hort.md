@@ -1,14 +1,14 @@
-# T-012: Kick-Treffer verursachen Hort-Schaden
+# T-026: Kick-Treffer verursachen Hort-Schaden
 
 - **Status:** geplant (blockiert, bis das Kick-Kampf-Feature geplant und umgesetzt ist)
 - **Owner:** Patrick
-- **Branch:** feature/T-012-kick-trifft-hort
-- **Abhängig von:** T-011, Kick-Kampf-Feature (noch kein Task – `/feature kick-kampf`)
+- **Branch:** feature/T-026-kick-trifft-hort
+- **Abhängig von:** T-025, Kick-Kampf-Feature (noch kein Task – `/feature kick-kampf`)
 - **GDD-Abschnitt:** docs/design/GDD.md#kristall-modus
 
 ## Ziel
 Spieler können einen gegnerischen Hort mit ihren Kicks angreifen; jeder gültige Treffer reduziert
-dessen HP über die Server-API aus T-011.
+dessen HP über die Server-API aus T-025.
 
 ## Umfang
 - Client-Treffererkennung erkennt Horte (Tag `Vault`) als gültiges Ziel.
@@ -17,7 +17,7 @@ dessen HP über die Server-API aus T-011.
 - Kein Knockback auf den Hort.
 - Schadenswert pro Kick kommt aus den Kick-Daten in `src/shared/Data/`; ggf. eigener Multiplikator
   `VaultDamageMultiplier` in `CrystalMode.luau`.
-- **Nicht** Teil dieses Tasks: Hort-Logik selbst (T-011), Effekte.
+- **Nicht** Teil dieses Tasks: Hort-Logik selbst (T-025), Effekte.
 
 ## Betroffene Dateien (geplant)
 - `src/client/Combat/…` (Treffererkennung, je nach Kick-Feature)

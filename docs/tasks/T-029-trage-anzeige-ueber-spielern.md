@@ -1,9 +1,9 @@
-# T-015: Trage-Anzeige über Spielern
+# T-029: Trage-Anzeige über Spielern
 
 - **Status:** geplant
 - **Owner:** Fabian
-- **Branch:** feature/T-015-trage-anzeige-ueber-spielern
-- **Abhängig von:** T-005
+- **Branch:** feature/T-029-trage-anzeige-ueber-spielern
+- **Abhängig von:** T-019
 - **GDD-Abschnitt:** docs/design/GDD.md#ui--feedback
 
 ## Ziel
@@ -11,7 +11,7 @@ Jeder sieht über anderen Spielern, wie viele Kristalle sie tragen – Träger w
 
 ## Umfang
 - `src/client/UI/CarryOverhead.luau`: pro anderem Spieler ein clientseitiges BillboardGui über dem Kopf,
-  sichtbar nur wenn `CarriedCrystals > 0`; zeigt Kristall-Symbol (Platzhalter bis A-003) + Zahl.
+  sichtbar nur wenn `CarriedCrystals > 0`; zeigt Kristall-Symbol (Platzhalter bis A-005) + Zahl.
 - Rahmenfarbe = Teamfarbe des Trägers.
 - Reine Zahl ohne Maximum (kein Tragelimit, GDD K-5); ab `HeavyCarryThreshold` hervorgehoben (z. B. grösser/pulsierend).
 - `AlwaysOnTop = true`, `MaxDistance` als Datenwert; Grösse in Offset+Scale so, dass auf Distanz lesbar.
@@ -36,7 +36,7 @@ In `src/shared/Data/CrystalMode.luau`:
 | Wert | Start | Quelle |
 |---|---|---|
 | OverheadMaxDistance | 300 Studs | Vorschlag Planner |
-| HeavyCarryThreshold | 10 (aus T-001) | Vorschlag Planner |
+| HeavyCarryThreshold | 10 (aus T-015) | Vorschlag Planner |
 
 ---
 ## Umsetzung

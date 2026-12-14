@@ -1,9 +1,9 @@
-# T-006: Trage-Slowdown (langsamer mit Kristallen)
+# T-020: Trage-Slowdown (langsamer mit Kristallen)
 
 - **Status:** geplant
 - **Owner:** Patrick
-- **Branch:** feature/T-006-trage-slowdown
-- **Abhängig von:** T-001, T-005
+- **Branch:** feature/T-020-trage-slowdown
+- **Abhängig von:** T-015, T-019
 - **GDD-Abschnitt:** docs/design/GDD.md#kristall-modus
 
 ## Ziel
@@ -15,7 +15,7 @@ aber nie langsamer als die Mindestgeschwindigkeit (GDD K-5, entschieden).
   (Name → Faktor), Ergebnis = Produkt aller Faktoren. Der künftige Flug-Controller liest
   `SpeedModifiers.get()` und multipliziert seine Max-Speed damit.
 - Modifier `CrystalCarry`: hört auf `LocalPlayer:GetAttribute("CarriedCrystals")` und setzt den Faktor über
-  `CrystalMode.getSpeedMultiplier()` (T-001: `max(MinSpeedMultiplier, 1 - SlowdownPerCrystal × n)`) –
+  `CrystalMode.getSpeedMultiplier()` (T-015: `max(MinSpeedMultiplier, 1 - SlowdownPerCrystal × n)`) –
   keine eigene Formel.
 - Übergangslösung, solange es noch keinen Flug-Controller gibt: Faktor auf `Humanoid.WalkSpeed`
   (Basis = Standardwert, nicht kumulativ) anwenden. Sobald der Flug-Task existiert, wird dort derselbe
@@ -40,7 +40,7 @@ aber nie langsamer als die Mindestgeschwindigkeit (GDD K-5, entschieden).
 - [ ] Keine Errors/Warnings in der Console
 
 ## Balancing-Startwerte
-In `src/shared/Data/CrystalMode.luau` (aus T-001):
+In `src/shared/Data/CrystalMode.luau` (aus T-015):
 | Wert | Start | Quelle |
 |---|---|---|
 | SlowdownPerCrystal | 0.03 | entschieden: linear ohne Limit (GDD K-5); Wert Vorschlag |

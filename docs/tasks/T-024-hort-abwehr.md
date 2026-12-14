@@ -1,9 +1,9 @@
-# T-010: Hort-Abwehr beschiesst Gegner in der Nähe
+# T-024: Hort-Abwehr beschiesst Gegner in der Nähe
 
 - **Status:** geplant
 - **Owner:** Fabian
-- **Branch:** feature/T-010-hort-abwehr
-- **Abhängig von:** T-004, T-007
+- **Branch:** feature/T-024-hort-abwehr
+- **Abhängig von:** T-018, T-021
 - **GDD-Abschnitt:** docs/design/GDD.md#offene-entscheidungen-kristall-modus (K-7)
 
 ## Ziel
@@ -13,10 +13,10 @@ angreift, überlebt nur wenige Sekunden.
 ## Umfang
 - `src/server/Modes/CrystalMode/VaultDefense.luau`: pro Hort (einer je Team) alle `VaultDefenseInterval` Sekunden
   jeden lebenden Gegner (anderes Team) innerhalb `VaultDefenseRange` mit `VaultDefenseDamage` treffen.
-- Schaden ausschliesslich über `Humanoid:TakeDamage` (respektiert Spawnschutz-ForceField aus T-004).
+- Schaden ausschliesslich über `Humanoid:TakeDamage` (respektiert Spawnschutz-ForceField aus T-018).
 - Die Abwehr feuert immer, auch wenn der Hort leer ist (kein Inaktiv-Zustand, GDD K-6/K-7).
 - Sichtbares Platzhalter-Feedback: kurzer Strahl (Beam oder dünnes Part, 0,15 s) vom Hort zum Ziel.
-- Schaden durch die Abwehr zählt als „Schaden“ für den Einlager-Abbruch (T-008) – betrifft aber nur Gegner,
+- Schaden durch die Abwehr zählt als „Schaden“ für den Einlager-Abbruch (T-022) – betrifft aber nur Gegner,
   also kein Konflikt.
 - **Nicht** Teil dieses Tasks: finale Effekte/Sounds, Zielpriorisierung, Line-of-Sight-Prüfung.
 
@@ -35,7 +35,7 @@ angreift, überlebt nur wenige Sekunden.
 - [ ] Keine Errors/Warnings in der Console
 
 ## Balancing-Startwerte
-In `src/shared/Data/CrystalMode.luau` (aus T-001):
+In `src/shared/Data/CrystalMode.luau` (aus T-015):
 | Wert | Start | Quelle |
 |---|---|---|
 | VaultDefenseRange | 25 Studs | Vorschlag (GDD K-7) |

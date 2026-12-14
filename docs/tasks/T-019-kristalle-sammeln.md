@@ -1,9 +1,9 @@
-# T-005: Kristalle erscheinen und werden eingesammelt
+# T-019: Kristalle erscheinen und werden eingesammelt
 
 - **Status:** geplant
 - **Owner:** Fabian
-- **Branch:** feature/T-005-kristalle-sammeln
-- **Abhängig von:** T-001, T-002, T-003
+- **Branch:** feature/T-019-kristalle-sammeln
+- **Abhängig von:** T-015, T-016, T-017
 - **GDD-Abschnitt:** docs/design/GDD.md#kristall-modus
 
 ## Ziel
@@ -19,12 +19,12 @@ Vorbeiflug/-lauf ein und tragen sie – ohne Obergrenze (GDD K-5).
     statt `Touched`, damit schnelle Durchflüge nicht durchrutschen.
   - Getragene Menge als Attribut `CarriedCrystals` am Player (repliziert, wird von UI/Movement gelesen).
   - Kein Tragelimit: Jeder berührte Kristall wird aufgesammelt, egal wie viele man schon trägt.
-  - API für andere Module: `CrystalField.spawnAt(position, homeSpawn)` (für Drops, T-009/T-011),
+  - API für andere Module: `CrystalField.spawnAt(position, homeSpawn)` (für Drops, T-023/T-025),
     `CrystalField.returnHome(crystal)`, `CrystalField.clearAll()`.
   - `CrystalFeedback` (Pickup) an den Sammler feuern.
   - Phase `Ended`/neuer Zyklus: alle Kristalle entfernen, `CarriedCrystals` = 0.
 - Erhaltungsregel (GDD K-4): keine neuen Kristalle über die 50 hinaus.
-- **Nicht** Teil dieses Tasks: Slowdown (T-006), Einlagern (T-008), Tod (T-009), Anzeige (T-014/T-015).
+- **Nicht** Teil dieses Tasks: Slowdown (T-020), Einlagern (T-022), Tod (T-023), Anzeige (T-028/T-029).
 
 ## Betroffene Dateien (geplant)
 - `src/server/Modes/CrystalMode/CrystalField.luau` (neu)
@@ -40,7 +40,7 @@ Vorbeiflug/-lauf ein und tragen sie – ohne Obergrenze (GDD K-5).
 - [ ] Keine Errors/Warnings in der Console
 
 ## Balancing-Startwerte
-In `src/shared/Data/CrystalMode.luau` (aus T-001):
+In `src/shared/Data/CrystalMode.luau` (aus T-015):
 | Wert | Start | Quelle |
 |---|---|---|
 | CrystalsInCirculation | 50 | Recherche (GDD K-4) |

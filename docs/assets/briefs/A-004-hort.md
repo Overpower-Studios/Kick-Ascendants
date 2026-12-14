@@ -1,7 +1,7 @@
-# A-002: Hort (Team-Lager für Kristalle)
+# A-004: Hort (Team-Lager für Kristalle)
 
 - **Status:** Brief fertig, Konzept offen
-- **Verwendet in:** T-007, T-008, T-010, T-011 (ersetzt dort den Platzhalter)
+- **Verwendet in:** T-021, T-022, T-024, T-025 (ersetzt dort den Platzhalter)
 
 ## Spielfunktion
 Der Hort ist ein stationäres Bauwerk, das einem Team gehört. **Jedes Team hat genau einen Hort**, er steht
@@ -33,7 +33,7 @@ Im Spiel: **Hort**. Assetname: `Vault`.
 
 ## Stil-Rahmen
 Siehe `docs/design/STYLE.md`: stilisiert, Cel-Shading-artig, klare Formen, wenige grosse Farbflächen.
-Form frei – eigener Entwurf, der zur Formsprache der Kristalle (A-001) passt.
+Form frei – eigener Entwurf, der zur Formsprache der Kristalle (A-003) passt.
 
 ## Technische Vorgaben
 - Grösse im Spiel: ca. **16 Studs Durchmesser, 20 Studs Höhe** (ohne Einlagerzone); Einlagerzone als
@@ -41,5 +41,5 @@ Form frei – eigener Entwurf, der zur Formsprache der Kristalle (A-001) passt.
 - Tri-Budget: **≤ 5'000 Tris** gesamt.
 - Texturen 512×512 (max. 1024).
 - Modell mit benannten Teilen: `TeamAccent`, `FillIndicator`, `HitFlash`, `DefensePoint` (Attachment), `DepositZone`.
-- Kollision: einfache Hülle für Kick-Treffer (später T-012), Einlagerzone ohne Kollision.
+- Kollision: einfache Hülle für Kick-Treffer (später T-026), Einlagerzone ohne Kollision.
 - Keine Schrift, keine Symbole mit Bedeutung.

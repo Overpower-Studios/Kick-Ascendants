@@ -1,9 +1,9 @@
-# T-013: Siegbedingung, Gleichstand und Match-Ergebnis
+# T-027: Siegbedingung, Gleichstand und Match-Ergebnis
 
 - **Status:** geplant
 - **Owner:** Fabian
-- **Branch:** feature/T-013-siegbedingung-gleichstand
-- **Abhängig von:** T-003, T-007, T-008
+- **Branch:** feature/T-027-siegbedingung-gleichstand
+- **Abhängig von:** T-017, T-021, T-022
 - **GDD-Abschnitt:** docs/design/GDD.md#offene-entscheidungen-kristall-modus (K-2, K-3)
 
 ## Ziel
@@ -21,7 +21,7 @@ ein Sudden Death, danach notfalls ein Unentschieden. Alle Clients erhalten das E
     Die erste Score-Änderung (`ScoreChanged`) entscheidet sofort. Nach Ablauf ohne Änderung → Unentschieden.
   - `Remotes.MatchEnded:FireAllClients({ winner = TeamName | nil, scores = {...}, reason = "Time" | "SuddenDeath" | "Draw" })`.
 - In der Phase `Ended` keine Einlagerungen, kein Aufsammeln, keine Hort-Abwehr mehr.
-- **Nicht** Teil dieses Tasks: Ergebnis-Bildschirm-Optik (T-014 zeigt einfache Anzeige), Belohnungen.
+- **Nicht** Teil dieses Tasks: Ergebnis-Bildschirm-Optik (T-028 zeigt einfache Anzeige), Belohnungen.
 
 ## Betroffene Dateien (geplant)
 - `src/server/Modes/CrystalMode/CrystalOutcome.luau` (neu)
@@ -37,7 +37,7 @@ ein Sudden Death, danach notfalls ein Unentschieden. Alle Clients erhalten das E
 - [ ] Keine Errors/Warnings in der Console
 
 ## Balancing-Startwerte
-In `src/shared/Data/Match.luau` / `CrystalMode.luau` (aus T-001):
+In `src/shared/Data/Match.luau` / `CrystalMode.luau` (aus T-015):
 | Wert | Start | Quelle |
 |---|---|---|
 | SuddenDeathMax | 60 s | Vorschlag (GDD K-2) |
