@@ -1,0 +1,40 @@
+--!strict
+-- Balancing-Werte des Kristall-Modus (Startwerte, siehe GDD K-1 bis K-11).
+-- Distanzen in Studs, Zeiten in Sekunden.
+
+local CrystalMode = {
+	CrystalsInCirculation = 50,
+
+	-- Tragen: kein Limit (K-5), linearer Slowdown mit Untergrenze
+	SlowdownPerCrystal = 0.03,
+	MinSpeedMultiplier = 0.5,
+	HeavyCarryThreshold = 10, -- nur UI-Hervorhebung, kein Limit
+
+	PickupRadius = 4,
+	DepositHoldTime = 1.5,
+	DepositZoneRadius = 12,
+
+	-- Hort (K-6, K-7, K-11): HP ergibt sich aus dem Bestand
+	VaultsPerTeam = 1,
+	VaultHealthPerCrystal = 60,
+	VaultDefenseRange = 25,
+	VaultDefenseDamage = 25,
+	VaultDefenseInterval = 1.0,
+
+	-- Drop bei Tod (K-1, K-3)
+	DropScatterRadius = 6,
+	DropLifetime = 15,
+	CountsCarriedAtEnd = false,
+}
+
+-- Geschwindigkeits-Multiplikator für `carried` getragene Kristalle.
+function CrystalMode.getSpeedMultiplier(carried: number): number
+	return math.max(CrystalMode.MinSpeedMultiplier, 1 - CrystalMode.SlowdownPerCrystal * math.max(0, carried))
+end
+
+-- Aktuelle Hort-HP: Bestand * HP pro Kristall minus offenem Schaden, min. 0.
+function CrystalMode.getVaultHealth(stored: number, pendingDamage: number): number
+	return math.max(0, stored * CrystalMode.VaultHealthPerCrystal - pendingDamage)
+end
+
+return table.freeze(CrystalMode)
