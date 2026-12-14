@@ -1,6 +1,6 @@
 # T-016: Graybox-Testarena für den Kristall-Modus
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-016-graybox-testarena
 - **Abhängig von:** T-015
@@ -81,3 +81,67 @@ In `src/shared/Data/Arenas/TestArena.luau`:
 
 ## Review
 <!-- reviewer -->
+
+## Review (2026-12-14)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff 476cd89..HEAD` (Commits 7891714, a28cc52), alle drei Code-Dateien vollständig gelesen;
+Studio-Sync verifiziert (Quelltextlängen in Studio = Dateigrössen); Playtest über Studio-MCP mit eigenem
+Prüfskript (Server- und Client-Datamodel); Kriterium 8 echt getestet (siehe unten). Playtest gestoppt,
+Teständerung zurückgesetzt (`git diff` für TestArena.luau leer, Studio wieder auf Originalstand).
+
+### Akzeptanzkriterien
+1. Arena-Inhalt – **erfüllt.** `Workspace.Arena` existiert (auch auf dem Client repliziert, 70 Nachfahren),
+   2 Spawns, 2 Horte (Rot 200/60/60, Blau 60/100/210 = Teamfarbe), 50 Parts mit Tag `CrystalSpawn`, 2 mit Tag `Vault`.
+2. Spiegelung – **erfüllt.** Für alle 54 Objekte (Spawns, Horte, Fundorte) existiert ein Gegenstück bei (-x, y, z)
+   mit Abweichung < 0,01; kein Objekt auf x = 0; 25/25 Fundorte pro Hälfte. Team B hat keine eigenen Positionsdaten.
+3. Hort-Abstand – **erfüllt.** Je Hort: eigener Spawn 30, fremder Spawn 318,9; 30 > `DepositZoneRadius` (12).
+4. Reihen – **erfüllt (per Skript).** 6 kollineare Ketten mit ≥ 5 Fundorten im Abstand 6 (3 pro Hälfte, à 6).
+   Optisch nicht sichtbar, da die Marker laut Umfang unsichtbar sein sollen; im Explorer nur über die
+   Reihenfolge der Namen erkennbar (siehe Mangel K3).
+5. Bounds – **erfüllt.** 0 Objekte ausserhalb `TestArena.Bounds`; Bounds symmetrisch in X (±260).
+6. Attribut `Team` – **erfüllt.** `Vault_Rot`→"Rot", `Vault_Blau`→"Blau" (Spawns tragen es ebenfalls).
+7. Spawn-Abstand – **erfüllt.** 300 Studs.
+8. Datenänderung → Neustart – **erfüllt (echt getestet).** Einzel-Fundort in TestArena.luau von (-200,140,60) auf
+   (-210,140,60) geändert, Rojo-Sync abgewartet, Playtest neu gestartet: `CrystalSpawn_A_25` = (-210,140,60) und
+   gespiegelt `CrystalSpawn_B_25` = (210,140,60). Datei danach per `git checkout` zurückgesetzt.
+9. Console – **erfüllt.** Nur "Hello world", Studio-eigene ContentId-Warnungen (rbxassetid://203785492) und ein
+   Fehler meines eigenen Prüfskripts; nichts aus Task-Code.
+
+Zusatzprüfung Flug-Grenzen (`ArenaConfig`): grösster horizontaler Abstand eines Arena-Parts inkl. halber
+Ausdehnung 213,6; Bounds-Ecke 305,3 – beides < Radius − SoftZoneWidth = 360. Y-Spanne aller Parts 58 … 150,5,
+Bounds-Y 50 … 250, innerhalb MinHeight + SoftZone (50) … MaxHeight − SoftZone (260). Bounds.Min.Y = 50 liegt genau
+auf der Randzonen-Grenze – zulässig, aber ohne Puffer.
+
+Regeln: `--!strict` in beiden neuen Modulen, Services via `GetService`, keine deprecated APIs, keine `wait/spawn/delay`,
+keine Schleifen/Connections (kein Leak-Risiko), keine Remotes (keine Angriffsfläche). Ownership: `src/server/Match/`
+(Fabian) passt zum Owner; `src/shared/Data/Arenas/` ist gemeinsam → im PR-Text erwähnen; `ArenaConfig.luau`
+(Patrick-Daten) unverändert. Scope eingehalten (keine Kristall-/Hort-Logik). IP: eigenes Layout, generische
+Platzhalter-Namen ("Rot"/"Blau", "Arena", "Vault"), keine Original-Inhalte.
+
+### Mängel (nach Schwere: kritisch / wichtig / klein)
+Kritisch: keine. Wichtig: keine.
+
+Klein (kein Merge-Hindernis, gern in einem Folge-Task):
+- K1 `src/server/Match/ArenaBuilder.luau:69-91` – `validate()` prüft weder die Symmetrie der Bounds (Umfang verlangt
+  „symmetrisch zur Mittelebene“) noch, dass die Bounds innerhalb der Flug-Grenzen aus `ArenaConfig` liegen
+  (heute nur per Kommentar in TestArena.luau:49 belegt). – Assert ergänzen: `Bounds.Min.X == -Bounds.Max.X` (bzw. Z je
+  nach MirrorPlane) und horizontale Bounds-Ecke ≤ `Radius - SoftZoneWidth`, Y innerhalb `MinHeight + SoftZoneWidth`
+  … `MaxHeight - SoftZoneWidth`. Spätere Map-Änderungen würden sonst still ausserhalb der Flugzone landen.
+- K2 `src/server/Match/ArenaBuilder.luau:87-90` / `:79` – Mittelebenen-Check über exakte Vector3-Gleichheit; ein Fundort
+  bei x = 0,001 passiert und erzeugt praktisch eine Doppelung. Inseln werden gar nicht geprüft (eine Insel über x = 0
+  würde mit ihrem Spiegelbild überlappen). – Abstand zur Ebene mit Toleranz prüfen (z. B. `math.abs(p.X) > CrystalMarkerSize.X`),
+  für Inseln `abs(x) - Size.X/2 >= 0`.
+- K3 `src/server/Match/ArenaBuilder.luau:150-152` – Fundort-Namen `CrystalSpawn_A_<n>` verraten die Reihen nicht; im
+  Explorer (Kriterium 4) nur indirekt erkennbar. – Namen wie `CrystalSpawn_A_Row1_3` / `CrystalSpawn_A_Single_2`
+  vergeben oder Attribut `Row` setzen.
+- K4 `src/shared/Data/Arenas/TestArena.luau:23` – `MirrorPlane: string` statt Literal-Union `"X" | "Z"`; Tippfehler
+  fallen erst zur Laufzeit im `error()` auf. – Typ auf `"X" | "Z"` einschränken.
+- K5 `src/server/Match/ArenaBuilder.luau:17` – `ISLAND_COLOR` ist ein Layout-/Optikwert im Builder; Arena-spezifische
+  Werte gehören laut Architektur in die Daten. – Nach `TestArena` (z. B. `IslandColor`) verschieben.
+
+Hinweise (keine Mängel):
+- Im Arbeitsverzeichnis liegen unabhängige, uncommittete Änderungen (`.claude/skills/feature/SKILL.md`,
+  `.claude/skills/task/`). Sie gehören nicht zu T-016 und dürfen nicht versehentlich in diesen PR.
+- PR-Text muss die neue Datei in `src/shared/` erwähnen (CLAUDE.md, Ownership).
+- Spieler spawnen derzeit noch am Baseplate-Ursprung, nicht an den Team-Spawns – laut Notizen Sache von T-017.
