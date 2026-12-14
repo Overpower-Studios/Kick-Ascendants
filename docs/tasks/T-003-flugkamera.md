@@ -194,3 +194,64 @@ implementer. Vor der Freigabe muss ein Mensch die Prüfanleitung durchspielen (n
   flachen Winkel/Kante, Decke, Blick steil nach oben nahe am Boden, Chat-Fokus (K7), Shift-Lock-Einstellung (K1).
 - K9 – src/client/Camera/FlightCamera.luau:174-180 – `GetLookVector()` nicht verlangt und ungenutzt
   (Scope). **Vorschlag:** entfernen oder als Teil der Schnittstelle im Task begründen.
+
+### Runde 2 (2026-12-14, Commit f122ce9)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Wieder **kein Playtest** (kein Studio-MCP). Statisch geprüft, `rojo build` ok; `EnableMouseLockOption=false`
+landet laut Build-Ausgabe korrekt an StarterPlayer (Property-Name stimmt).
+
+#### Status der Mängel aus Runde 1
+- W1 (Kollision nur Strahl) – **nicht behoben, Regression** (siehe R2-1, R2-2).
+- W2 (Prüfanleitung Schritt 5) – behoben.
+- W3 (kein Playtest) – offen.
+- K1 (Shift-Lock) – behoben (`EnableMouseLockOption = false`; default.project.json ist projektweit → im PR erwähnen).
+- K2 (Render-Priorität) – behoben (`RENDER_PRIORITY = Camera + 1`).
+- K3 (Kamera im Körper) – „behoben“ auf falsche Weise, erzeugt R2-1.
+- K4 (überlappendes setup) – behoben (Character-Check + `cleanup()` nach den `WaitForChild`).
+- K5 (Config-Kommentar) – behoben.
+- K6 (erstes Delta) – behoben (2 Settle-Frames).
+- K7 (Chat-Fokus) – behoben, soweit statisch prüfbar (`ChatInputBarConfiguration.IsFocused`), Playtest-Schritt 7 vorhanden.
+- K8 (Prüfanleitung) – behoben, bis auf 4(f) (siehe R2-3).
+- K9 (`GetLookVector`) – behoben (entfernt).
+
+#### Neue / verbleibende Mängel
+**Kritisch**
+- R2-1 – src/client/Camera/FlightCamera.luau:115 – `clearance = math.max(result.Distance, CameraConfig.MinDistance)`
+  lässt den Mindestabstand die Kollision **überstimmen**. Steht der Charakter mit dem Rücken nah an der Wand
+  (Treffer-Distanz < 1,5), wird die Kamera trotzdem 1,5 Studs entlang des Strahls gesetzt, also bis zu ~1,5 Studs
+  **hinter** die Wandoberfläche: in die Wand oder auf ihre Rückseite. Das ist genau Prüfschritt 4(a) und verfehlt
+  Kriterium 4. In Runde 1 (`max(d - padding, 0)`) war das nicht möglich, also eine Regression.
+  **Vorschlag:** Die Kamera nie weiter als die Kollision setzen: `clearance = result.Distance`. Den Fall „Kamera im
+  Körper“ (K3) anders lösen: unterhalb von `MinDistance` die Teile des eigenen Charakters per
+  `LocalTransparencyModifier` ausblenden, wie es die Standardkamera tut. Alternativ zuerst das Minimum anwenden
+  und danach erneut durch die Kollision begrenzen, also `math.min(math.max(d, MinDistance), d)`. Das ist aber nur
+  `d`, deshalb die Lösung über die Transparenz.
+- R2-2 – src/client/Camera/FlightCamera.luau:112-117 – Loch beim Start-Overlap: `Spherecast` meldet laut Doku
+  Teile, die die Kugel **schon am Startpunkt** schneiden, **nicht**. Das Ergebnis ist dann `nil` und nicht
+  Distanz 0. Der Code fällt damit auf `position = desired` zurück, also volle 14 Studs **durch die Wand**. Wann
+  passiert das? Die Kugel (r = 0,5) sitzt am Mittelpunkt des HumanoidRootPart. Der Torso ist ca. 1 Stud tief, also
+  liegt der Mittelpunkt bei Rückenkontakt nur ca. 0,5 Studs von der Wand entfernt. Schon minimale Eindringtiefe
+  (Rückwärtsflug mit 60 Studs/s gegen hohe `LinearVelocity.MaxForce`) oder Schrägstellung lässt die Kugel die
+  Wand am Start schneiden. Dann springt die Kamera hinter die Wand. Die Annahme „dann Distanz 0“ in der Umsetzung
+  ist falsch. Startpunkt und Radius fangen das nicht ab.
+  **Vorschlag:** Zusätzlich einen `workspace:Raycast(origin, toCamera, params)` ausführen. Ein Strahl vom
+  Wurzelmittelpunkt trifft die Wandoberfläche, solange der Mittelpunkt selbst ausserhalb der Wand liegt. Dann gilt
+  `clearance = min(sphere.Distance, ray.Distance - CollisionPadding)`, geklemmt auf ≥ 0, mit dem jeweils
+  vorhandenen Ergebnis. Optional `workspace:GetPartBoundsInRadius(origin, CollisionPadding, overlapParams)`: Ist
+  dort etwas (ausser dem eigenen Charakter), den Abstand aus dem Strahl nehmen statt aus der Kugel. In die
+  Prüfanleitung aufnehmen: Rückwärts (S) mit voller Geschwindigkeit gegen eine Wand fliegen und dort halten.
+
+**Wichtig**
+- R2-3 – docs/tasks/T-003-flugkamera.md, Prüfanleitung 4(f) – erwartet „mindestens 1,5 Studs“ auch bei sehr nahem
+  Hindernis und schreibt damit den Fehler R2-1 als Soll fest. **Vorschlag:** ersetzen durch „Kamera nie hinter/in
+  der Wand; ist sie sehr nah am Charakter, wird der Charakter ausgeblendet bzw. die Sicht ist nicht von innen“.
+- W3 – weiterhin kein Playtest eines Kriteriums.
+
+**Klein**
+- R2-4 – src/client/Camera/FlightCamera.luau:89-90 – Der Zweig `MouseBehavior ~= LockCenter` ist praktisch tot:
+  Die Property wurde zwei Zeilen vorher gesetzt, und das Auslesen liefert sofort `LockCenter`. Harmlos, weil die
+  2 Settle-Frames ohnehin greifen. **Vorschlag:** entfernen oder den Kommentar anpassen („verwerfe
+  MOUSE_SETTLE_FRAMES Frames nach dem Sperren“).
+- R2-5 – src/client/Camera/FlightCamera.luau:66 – `FindFirstChildOfClass` läuft jedes Frame. Unkritisch, könnte
+  aber einmal in `setup` zwischengespeichert werden.
