@@ -1,6 +1,6 @@
 # T-003: Flugkamera (Schulterkamera, Maussteuerung)
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-003-flugkamera
 - **Abhängig von:** T-002
@@ -90,3 +90,103 @@ Alle 8 Kriterien: **nicht geprüft** (kein Studio-Zugriff). Nur Build ok.
 
 ## Review
 <!-- reviewer -->
+
+## Review (2026-12-14)
+Urteil: ÄNDERUNGEN NÖTIG
+
+**Kein Playtest möglich:** Dem Reviewer stand kein Studio-MCP zur Verfügung. Geprüft wurde statisch
+(Diff `main...HEAD`, Mathematik von Hand nachgerechnet, Integration mit `FlightController`/`FlightInput`)
+und `rojo build default.project.json` (erfolgreich). Kein Kriterium ist im Spiel bestätigt, auch nicht vom
+implementer. Vor der Freigabe muss ein Mensch die Prüfanleitung durchspielen (nach den Korrekturen unten).
+
+### Akzeptanzkriterien
+- **Maus dreht ohne Taste, Zeiger unsichtbar/zentriert** – nicht prüfbar (statisch plausibel). `LockCenter` +
+  `MouseIconEnabled=false` jedes Frame (FlightCamera.luau:50-51, 73). Vorzeichen nachgerechnet:
+  `fromEulerAnglesYXZ(p, y, 0)` → LookVector = (-sin y·cos p, sin p, -cos y·cos p); Maus rechts (ΔX>0) →
+  yaw sinkt → Blick nach rechts; Maus hoch (ΔY<0) → pitch steigt → Blick nach oben. Korrekt.
+  Startwert `atan2(-look.X, -look.Z)` ist die exakte Umkehrung (Zeile 140).
+- **360° Yaw, Pitch stoppt bei ±80°** – nicht prüfbar (statisch korrekt). Yaw ungeklemmt, Pitch auf
+  ±MaxPitchDegrees geklemmt (Zeile 42). Yaw/Pitch getrennt gespeichert, Pitch < 90° → kein Gimbal-Problem,
+  kein Überschlag. `asin(LookVector.Y)` liefert genau den Pitch, der Command-Bar-Test in Schritt 2 stimmt.
+- **Abstand 14 ±0,5, Charakter rechts-unterhalb** – nicht prüfbar (statisch korrekt). Offset (-2, 2, 14) im
+  Kamera-Raum → |offset| = 14,28; Charakter liegt im Kamera-Raum bei (+2, -2, -14) = rechts-unterhalb.
+- **Kamera vor der Wand, nie Wandinneres** – nicht prüfbar, **statisch nur teilweise erfüllt**: einzelner
+  dünner Strahl + Padding entlang des Strahls; bei flachem Winkel zur Wand und an Kanten kann die
+  Near-Plane/Frustum-Ecke in die Wand ragen (siehe Mangel W1).
+- **W fliegt in Fadenkreuz-Richtung (4 Richtungen)** – nicht prüfbar (statisch erfüllt). Kamera-CFrame wird
+  im Render-Schritt gesetzt, `FlightController.step` liest ihn in Heartbeat desselben Frames
+  (PreRender → … → PostSimulation). LookVector = Fadenkreuz-Richtung, Offset ist parallel zum Blick.
+  Achtung: Flug ist **parallel** zum Fadenkreuz-Strahl (2 Studs rechts, 2 unten versetzt), nicht auf den
+  Bildmittelpunkt zu – die Prüfanleitung erwartet Letzteres (Mangel W2).
+- **Escape → Menü mit Zeiger, danach wieder gesperrt** – nicht prüfbar (statisch plausibel), `GuiService.MenuIsOpen`
+  (Zeile 68), erstes Delta nach Rückkehr wird verworfen (Zeilen 74-80).
+- **Respawn sofort, keine doppelte Bindung** – nicht prüfbar (statisch weitgehend erfüllt). Eindeutiger Name,
+  `cleanup` bei Died/AncestryChanged/CharacterRemoving und am Anfang von `setup`, Scriptable wird pro Frame
+  erzwungen. Restrisiko bei überlappenden `setup`-Aufrufen (Mangel K4).
+- **Keine Errors/Warnings** – nicht prüfbar. Build ok; kein luau-lsp/selene im Repo, Typprüfung nicht gelaufen.
+
+### Regeln (CLAUDE.md)
+- `--!strict`, `task.*`, keine deprecated APIs, Services oben: erfüllt (ReplicatedStorage inline per
+  `GetService` im `require`, gleiches Muster wie FlightController – ok).
+- Keine Magic Numbers: erfüllt (alle Tuning-Werte in `CameraConfig`, nur numerisches Epsilon lokal).
+- Ownership: `src/client/Camera/` (Patrick) ok; `src/shared/Data/CameraConfig.luau` ist gemeinsam →
+  **muss im PR-Text erwähnt werden** (konnte nicht geprüft werden, `gh` nicht verfügbar).
+- Sicherheit: keine Remotes, kein Server-Code → nicht betroffen.
+- Scope: `GetLookVector()` ist nicht verlangt und ungenutzt (klein, toleriert). Chat-Freigabe ist sinnvoll.
+- IP: keine Original-Namen/-Inhalte gefunden.
+
+### Mängel (nach Schwere: kritisch / wichtig / klein)
+**Kritisch:** keine.
+
+**Wichtig**
+- W1 – src/client/Camera/FlightCamera.luau:94-98 – Kollision nur per einzelnem `Raycast`, Padding wird entlang
+  des Strahls abgezogen. Bei flachem Winkel zur Wand ist der senkrechte Abstand nur 0,5·sin(Winkel) Studs; die
+  Near-Plane-Ecken (FOV 70°, 16:9 ≈ ±0,13 Studs bei 0,1 Studs Abstand) ragen dann in die Wand, ebenso an
+  Kanten, an denen der Mittelstrahl knapp vorbeigeht. Damit ist „zeigt nie das Innere einer Wand“ nicht
+  gesichert. **Vorschlag:** `workspace:Spherecast(origin, CameraConfig.CollisionPadding, toCamera, params)`
+  verwenden und die Kamera auf `result.Distance` (Kugelmittelpunkt) setzen; oder zusätzlich die vier
+  Near-Plane-Ecken casten (wie das Standard-Popper-Modul).
+- W2 – docs/tasks/T-003-flugkamera.md, Prüfanleitung Schritt 5 – Erwartung „fliegt auf den Punkt der Bildmitte
+  zu“ ist mit dem gewählten parallelen Schulter-Versatz falsch; der Charakter bleibt rechts-unterhalb auf dem
+  Bildschirm und fliegt parallel zum Fadenkreuz-Strahl. Ein Tester würde das Kriterium fälschlich als
+  verfehlt werten. **Vorschlag:** Erwartung umformulieren („Charakter bleibt beim Halten von W an derselben
+  Bildschirmposition, kein Abdriften nach unten/seitlich“) oder den Flug auf einen Zielpunkt entlang des
+  Fadenkreuz-Strahls ausrichten (dann FlightController betroffen).
+- W3 – Prozess – Kein einziges Kriterium wurde im Playtest geprüft. **Vorschlag:** nach Behebung von W1/W2
+  Prüfanleitung durch einen Menschen durchspielen lassen und das Ergebnis pro Kriterium in „Umsetzung“ eintragen.
+
+**Klein**
+- K1 – docs/tasks/T-003-flugkamera.md (Design, Shift-Lock; Prüfanleitung Schritt 6) – Aussage „LeftShift löst
+  keine Kameraaktion aus“ ist nicht gesichert: Der `MouseLockController` des Standard-PlayerModule bleibt aktiv
+  (`StarterPlayer.EnableMouseLock` = true) und bindet LeftShift/RightShift, sobald der Spieler in den Roblox-
+  Einstellungen „Shift Lock Switch“ aktiviert. Folge: Nach dem Tod (CameraType Custom) kann die Standardkamera im
+  Shift-Lock-Zustand sein, und Shift (= Schub laut GDD) wird per CAS gesunken. **Vorschlag:** in
+  `default.project.json` `StarterPlayer.EnableMouseLock = false` setzen (eigener kleiner Task oder hier mit
+  Zustimmung des Planners) und Schritt 6 um „mit aktiviertem Shift-Lock-Schalter in den Einstellungen“ ergänzen.
+- K2 – src/client/Camera/FlightCamera.luau:148 – Bindung auf exakt `RenderPriority.Camera.Value`, dieselbe
+  Priorität wie das Standard-`CameraModule`; Reihenfolge bei gleicher Priorität ist undefiniert. Heute harmlos,
+  weil das CameraModule bei Scriptable keinen Controller hat, aber im Frame des Umschaltens (Respawn) kann es den
+  CFrame noch nach uns schreiben. **Vorschlag:** `Enum.RenderPriority.Camera.Value + 1` (als benannte Konstante).
+- K3 – src/client/Camera/FlightCamera.luau:96-97 – `clearance` kann 0 werden → Kamera im HumanoidRootPart,
+  Spieler sieht den eigenen Körper von innen. **Vorschlag:** Mindestabstand aus Config oder lokale Teile per
+  `LocalTransparencyModifier` ausblenden, wenn die Kamera näher als ein Schwellwert ist.
+- K4 – src/client/Camera/FlightCamera.luau:121-148 – `setup` ruft `cleanup` vor den yieldenden `WaitForChild`
+  auf; zwei sich überlappende `setup` (CharacterAdded während der Initial-`task.spawn` noch wartet) können
+  beide binden und `active` überschreiben, ohne die Verbindungen des ersten zu trennen. **Vorschlag:** nach
+  den `WaitForChild` zusätzlich `if player.Character ~= character then return end` prüfen und `cleanup()`
+  direkt vor dem Anlegen von `active` erneut aufrufen. (Gleiches Muster in FlightController, dort ggf. Folge-Task.)
+- K5 – src/client/Camera/FlightCamera.luau:86 vs. src/shared/Data/CameraConfig.luau:21 – Config-Kommentar sagt
+  „Schulter-Versatz nach rechts“, der Code setzt die Kamera um diesen Wert nach **links**. **Vorschlag:**
+  Kommentar präzisieren („Charakter erscheint um diesen Wert rechts der Bildmitte; Kamera sitzt links“).
+- K6 – src/client/Camera/FlightCamera.luau:74-80 – Das erste Delta wird im Frame des Sperrens verworfen; der
+  Zeigersprung zur Mitte kann aber erst im Folgeframe in `GetMouseDelta` auftauchen (nicht prüfbar).
+  **Vorschlag:** im Playtest auf Ruck nach Menü-Schliessen achten; falls ja, zwei Frames verwerfen.
+- K7 – src/client/Camera/FlightCamera.luau:68 – Ob `GetFocusedTextBox()` die CoreGui-Chat-Eingabe
+  (TextChatService) liefert, ist nicht gesichert. **Vorschlag:** in die Prüfanleitung aufnehmen („/“ drücken:
+  Zeiger frei, Kamera dreht nicht“); falls nicht, `UserInputService.TextBoxFocused/FocusReleased` verwenden.
+- K8 – docs/tasks/T-003-flugkamera.md, Prüfanleitung – Client/Server-Umschalter liegt im Studio-Reiter
+  „Test“ (Button „Current: Server/Client“), nicht „unten im Output-Fenster“; Begründung in Schritt 7 („Mausdelta
+  aufteilen“) ist widersprüchlich (doppelte Bindung würde die Drehung verdoppeln). Fehlende Prüfungen: Wand im
+  flachen Winkel/Kante, Decke, Blick steil nach oben nahe am Boden, Chat-Fokus (K7), Shift-Lock-Einstellung (K1).
+- K9 – src/client/Camera/FlightCamera.luau:174-180 – `GetLookVector()` nicht verlangt und ungenutzt
+  (Scope). **Vorschlag:** entfernen oder als Teil der Schnittstelle im Task begründen.
