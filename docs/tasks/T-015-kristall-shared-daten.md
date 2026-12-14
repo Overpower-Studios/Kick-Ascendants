@@ -1,6 +1,6 @@
 # T-015: Shared-Grundlage Kristall-Modus (Daten + Remotes)
 
-- **Status:** in-arbeit
+- **Status:** review
 - **Owner:** Fabian (Bereich `src/shared/` ist gemeinsam – im PR-Text erwähnen, Patrick reviewt)
 - **Branch:** feature/T-015-kristall-shared-daten
 - **Abhängig von:** –
@@ -244,3 +244,50 @@ Folge im Playtest: Console-Error `Remotes is not a valid member of Folder "Repli
   Instanz anderer Klasse vor (z. B. ein `RemoteFunction` namens `MatchEnded`), stimmt der Typ nicht und der Fehler tritt erst spät auf.
   Lösung: `if existing and existing:IsA("RemoteEvent") then … elseif existing then error(...) end` (analog für den Ordner).
 - 2-Spieler-Test (Kriterium 2) ist per MCP nicht machbar. Bei der menschlichen Abnahme einmal per Test → Clients & Servers → 2 Spieler prüfen.
+
+## Review Runde 3 (2026-12-14)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff main...HEAD` (Code seit Runde 2 unverändert: `src/shared/Remotes.luau`, `src/shared/Data/CrystalMode.luau`,
+`src/shared/Data/Match.luau`, `src/server/init.server.luau`), Studio-MCP (Place „Kick-Entwickler Fabian“, Edit + Playtest Server/Client).
+In Studio wurde nichts geändert. Der Playtest wurde danach gestoppt, im Edit-DataModel gibt es keinen `Remotes`-Ordner.
+
+**Sync-Befund:** behoben. `ReplicatedStorage.Shared` enthält `Remotes`, `Data.CrystalMode`, `Data.Match` (neben ArenaConfig/CameraConfig/
+FlightConfig/InputConfig). Die Quelltexte in Studio entsprechen den Dateien in `src/` exakt: gleicher Inhalt, und jede Studio-Länge ist die
+Dateigrösse minus CRLF (Remotes 2088 = 2150−62, CrystalMode 1252 = 1292−40, Match 335 = 350−15, Server 247 = 254−7).
+
+### Akzeptanzkriterien
+- [x] `ReplicatedStorage.Remotes` mit genau 3 RemoteEvents – **erfüllt (Playtest, echtes Rojo-Modul)**. Server: genau 1 Ordner mit
+  `MatchEnded`, `CrystalFeedback`, `VaultAlert`, alle `RemoteEvent`. Ein erneutes `require` liefert dieselben Instanzen, danach weiterhin 3 Kinder,
+  die Tabelle ist gefroren.
+- [x] Client erhält dieselben Instanzen – **erfüllt für 1 Client (Playtest)**. Client: genau 1 `Remotes`-Ordner, `require` liefert dieselben
+  Instanzen wie der replizierte Ordner, danach weiterhin 3 Kinder. **Offen für die menschliche Abnahme:** den 2-Spieler-Test (Test → Clients & Servers → 2 Spieler)
+  kann das MCP nicht ausführen. Blockiert nicht, die Logik ist serverseitig idempotent.
+- [x] `getSpeedMultiplier` 0/5/10/17/30 → 1 / 0.85 / 0.7 / 0.5 / 0.5 – **erfüllt** (Server-`require` des echten Moduls; `==0.85` und `==0.7` sind true;
+  auf dem Client ergibt 17 ebenfalls 0.5).
+- [x] `getVaultHealth(3,0)=180`, `(3,50)=130`, `(0,0)=0` – **erfüllt** (Server; auf dem Client ergibt `(3,50)` ebenfalls 130).
+- [x] Kein Tragelimit, kein fixer Hort-HP-Pool, keine Inaktivitäts-/Regenerationswerte – **erfüllt** (unverändert).
+- [~] `--!strict` + keine Typfehler – `--!strict` in allen Modulen **erfüllt**. Das Script-Analysis-Fenster ist per MCP **nicht prüfbar**. Lokal gibt es
+  weder `luau-lsp` noch `luau-analyze`, und `selene` steht nicht im Projekt-Manifest. Beim Lesen sind keine Typfehler erkennbar. Die Voraussetzung aus Runde 2
+  (Studio kennt `ReplicatedStorage.Shared.Remotes` für `init.server.luau:5`) ist jetzt erfüllt. **Bei der menschlichen Abnahme einmal das Script-Analysis-Fenster öffnen.**
+- [x] Keine Errors/Warnings in der Console – **erfüllt für unseren Code**. Die Console zeigt nur `Hello world, from server!`, `Hello world, from client!` und
+  3× `ContentId: rbxassetid://203785492 failed due to: Asset type does not match requested type`.
+  Einordnung der Asset-Meldung: Sie stammt **nicht aus unserem Code oder Place**. Die ID kommt im Repo nicht vor (nur in dieser Task-Datei). Ein Scan aller
+  Instanzen im Server- und Client-DataModel ergab 0 Treffer, geprüft wurden gängige Content-Properties (Image, Texture, MeshId, SoundId, AnimationId, Skybox …) und Script-`Source`.
+  Die Module dieses Tasks laden keine Assets. Wahrscheinlich kommt die Meldung aus Studio, CoreScripts oder dem Standard-Charakter. Kein Mangel dieses Tasks.
+
+### Regeln / Sicherheit / Robustheit / Scope / IP
+- Unverändert gegenüber Runde 2 und in Ordnung: `--!strict`, `GetService`, keine deprecated APIs, keine Magic Numbers, Remotes zentral, PascalCase.
+- Sicherheit: Alle drei Remotes laufen nur Server → Client, es gibt keinen `OnServerEvent`. Keine Angriffsfläche.
+- Robustheit: keine Connections, keine Leaks. Der Client-Timeout gibt eine klare Fehlermeldung.
+- Scope und IP: in Ordnung. Im PR-Text nennen: Änderungen in `src/shared/` (gemeinsam), `src/server/init.server.luau` (ohne Owner-Bereich),
+  die mitgeführten Plan- und Umnummerierungs-Commits und das auf main bereits gelöschte `Hello.luau`.
+
+### Mängel
+**kritisch / wichtig:** keine.
+
+**klein (optional, aus Runde 2 übernommen)**
+- `src/shared/Remotes.luau:28` und `:44` – `existing :: Folder` / `existing :: RemoteEvent` casten ohne `IsA`-Prüfung. Liegt eine gleichnamige
+  Instanz anderer Klasse vor, tritt der Fehler erst spät auf. Lösung: `IsA` prüfen und sonst `error(...)`.
+
+**Offen für die menschliche Abnahme (blockiert nicht):** 2-Spieler-Test (Kriterium 2), Script-Analysis-Fenster (Kriterium 6).
