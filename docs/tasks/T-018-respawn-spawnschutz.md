@@ -1,6 +1,6 @@
 # T-018: Respawn mit Wartezeit und Spawnschutz
 
-- **Status:** in-arbeit
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-018-respawn-spawnschutz
 - **Abhängig von:** T-017
@@ -71,6 +71,7 @@ PR-Hinweis fuer Patrick: Spaetere Schadensquellen muessen `Humanoid:TakeDamage` 
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->
+- Hinweis an Patrick (kein Mangel von T-018): `FlightController.luau:143-144` und `FlightCamera.luau:176-177` nutzen `WaitForChild("HumanoidRootPart")` ohne Timeout; bei schnell ersetzten Charakteren entsteht eine Infinite-yield-Warnung. Ein Timeout + Abbruch waere robuster (eigener Task, Patricks Bereich, hier nicht geaendert).
 
 ## Review
 <!-- reviewer -->
@@ -128,3 +129,30 @@ Zusätzlich geprüft:
   läuft über MatchServices eigenes `CharacterAdded`). Unnötige API-Änderung – wieder lokal machen oder (siehe oben) tatsächlich nutzen.
 - Hinweis an Patrick (kein Mangel dieses Tasks): `FlightController.luau:143-144` und `FlightCamera.luau:176-177` nutzen `WaitForChild` ohne
   Timeout; bei schnell ersetzten Charakteren entsteht die Warnung. Ein Timeout + Abbruch würde das robuster machen (Patricks Bereich, eigener Task).
+
+## Umsetzung Runde 2
+Geaenderte Dateien: nur `src/server/Match/RespawnService.luau` (`MatchService.moveToSpawn` bleibt oeffentlich, weil jetzt genutzt).
+
+Aenderungen:
+1. **Doppeltes Laden behoben.** `loading[player]`-Merker: `loadCharacter` startet nichts, solange ein Ladevorgang laeuft; `respawnAll` ueberspringt ladende Spieler.
+   Zyklusstart (`Countdown`): lebende Spieler mit Team werden NICHT neu geladen, sondern per `MatchService.moveToSpawn` versetzt, Health = MaxHealth, `SpawnProtection` neu (altes ForceField wird ersetzt).
+   Nur tote Spieler / Spieler ohne Charakter werden geladen.
+2. **Respawn-Dauer.** `get_best_practices` (Studio-MCP) kennt keine empfohlene Alternative zu `LoadCharacter` fuer Spawning. Versuch mit `GetHumanoidDescriptionFromUserId` + `LoadCharacterWithHumanoidDescription`:
+   Ladezeit blieb ~0,30 s (Server-Messung, 3 Respawns: 0,312 / 0,294 / 0,304 s; bei plain `LoadCharacter` 0,29-0,31 s), also kein Gewinn -> Cache wieder entfernt (weniger Code, kein verzoegerter erster Spawn).
+   Stattdessen Fallback: Ladevorgang startet um die gemessene Ladedauer frueher (`delay = RespawnDelay - loadDurations[player]`, Annahme 0,3 s bis zur ersten Messung, max. 1 s Vorlauf; die erste, kalte Ladung (~1,15 s) zaehlt nicht).
+   `RespawnAt` bleibt `Tod + RespawnDelay` (Server-Zeit). Messung: Server-Script setzt `Humanoid.Health = 0`, `os.clock()` bis `CharacterAdded` + `HumanoidRootPart` vorhanden.
+3. **Zuschauer** ohne Team, tot oder ohne Charakter, werden beim Zyklusstart geladen (lebende Zuschauer bleiben unberuehrt).
+4. `moveToSpawn` oeffentlich -> wird jetzt von `respawnAll` genutzt.
+5. Patrick-Hinweis unter „Notizen fuer Planner“.
+
+Tests (Studio-MCP, Server-Skripte; Rojo-Stand geprueft: Skriptlaenge in Studio = Dateigroesse):
+- [x] **Respawn 5 s +/- 0,2 s:** Tod -> Charakter mit HRP: 5,047 / 5,014 / 5,148 / 4,931 s (zuvor 5,33-5,35). Position (-150, 103, 0) = Spawn Rot + 3, Team Rot.
+  Hinweis: ohne Messwert (erster Respawn nach Start) greift die Annahme 0,3 s; ohne diese Annahme war der erste Respawn 5,33 s.
+- [x] **Spawnschutz:** `TakeDamage(50)` direkt nach Respawn: HP 100 (4 von 4); ForceField verschwindet nach ~2,02-2,03 s, danach `TakeDamage(10)` -> HP 90.
+- [x] **`RespawnAt`:** 1 s nach Tod Restzeit 4,02 s, nach Respawn nil.
+- [x] **`RespawnDelay = 1`** (temporaer in `src/shared/Data/Match.luau`, zusammen mit `MatchDuration = 15`): 1,005 s. Datei danach per `git checkout --` zurueckgesetzt (MD5 identisch zu HEAD, `git status` ohne Match.luau).
+- [x] **`Ended` ohne Respawn:** Tod in `Ended`, nach 3 s derselbe tote Charakter, `RespawnAt` nil.
+- [x] **Naechster Zyklus:** (a) lebender Spieler (HP auf 50 gesetzt, nach (0,200,0) versetzt) bleibt derselbe Charakter, `CharacterAdded` x0, HP 100, ForceField vorhanden, Position (-150, 103, 0);
+  (b) toter Spieler ohne Team (Zuschauer-Simulation) wird in `Countdown` genau einmal neu geladen und hat HRP.
+- [x] **Console:** 6 Playtest-Starts (Start/Stop wiederholt, teils mit sofortigem `Countdown` durch `MinPlayersToStart = 1`): keine Infinite-yield-Warnungen, keine Errors. Nur die 3 bekannten `ContentId rbxassetid://203785492`-Warnungen (nicht von T-018, siehe T-015 bis T-017).
+- Nicht geprueft: mehr als ein Spieler (Studio-Playtest mit 1 Spieler), echter Zuschauer mit Team-Voll-Situation.
