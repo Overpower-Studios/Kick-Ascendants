@@ -1,6 +1,6 @@
 # T-018: Respawn mit Wartezeit und Spawnschutz
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-018-respawn-spawnschutz
 - **Abhängig von:** T-017
@@ -156,3 +156,56 @@ Tests (Studio-MCP, Server-Skripte; Rojo-Stand geprueft: Skriptlaenge in Studio =
   (b) toter Spieler ohne Team (Zuschauer-Simulation) wird in `Countdown` genau einmal neu geladen und hat HRP.
 - [x] **Console:** 6 Playtest-Starts (Start/Stop wiederholt, teils mit sofortigem `Countdown` durch `MinPlayersToStart = 1`): keine Infinite-yield-Warnungen, keine Errors. Nur die 3 bekannten `ContentId rbxassetid://203785492`-Warnungen (nicht von T-018, siehe T-015 bis T-017).
 - Nicht geprueft: mehr als ein Spieler (Studio-Playtest mit 1 Spieler), echter Zuschauer mit Team-Voll-Situation.
+
+## Review Runde 2 (2026-12-14)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff a142b55..81678a6` (nur `src/server/Match/RespawnService.luau` + Task-Datei), vollständiger Stand von RespawnService und
+`MatchService.moveToSpawn`. Studio-Quelltext = Dateistand (RespawnService 7736, MatchService 7250, Server-Init 485, Match-Daten 434 Zeichen, LF).
+Vier Playtest-Starts über das Studio-MCP. Für `RespawnDelay = 1` / `MatchDuration = 15` wurde `src/shared/Data/Match.luau` temporär geändert,
+danach `git checkout --` (git status ohne Match.luau, Studio-Source wieder 434 Zeichen, `RespawnDelay = 5`, `MatchDuration = 180`).
+
+### Mängel aus Runde 1
+1. Doppeltes `LoadCharacter` beim Start – **behoben.** `loading[player]`-Merker plus: lebende Spieler werden beim Zyklusstart nicht neu geladen.
+   3 Playtest-Starts ohne Aktion: keine Infinite-yield-Warnung, 0 zusätzliche `CharacterAdded` in den ersten 10 s.
+2. Respawn-Dauer – **behoben** (siehe Messungen). Bewertung der Lösung unten.
+3. Zuschauer stirbt in `Ended` – **behoben** (`respawnAll` lädt jeden toten/charakterlosen Spieler, unabhängig vom Team; per Code geprüft,
+   Zuschauer im 1-Spieler-Playtest nicht nachstellbar).
+4. `moveToSpawn` öffentlich – **erledigt**, wird jetzt in `respawnAll` genutzt.
+
+### Akzeptanzkriterien
+- [x] **Respawn nach 5 s ± 0,2 s am Team-Spawn – erfüllt.** Tod → neuer Charakter mit HRP: 5,047 / 5,030 / 5,015 / 5,046 s
+  (erste Messung mit Annahmewert 0,3 s, danach gemessener Vorlauf). Position (-150, 103, 0) = Spawn Rot + 3, Team Rot.
+- [x] **Spawnschutz – erfüllt.** `TakeDamage(50)` direkt nach Respawn: HP 100, ForceField `SpawnProtection` vorhanden.
+  `TakeDamage(1)` alle 0,05 s: erster wirksamer Treffer nach 2,02 s.
+- [x] **`RespawnAt` – erfüllt.** 1 s nach Tod Restzeit 4,00 / 4,02 / 4,00 / 4,02 s, nach Respawn nil.
+- [x] **`RespawnDelay = 1` – erfüllt.** 1,028 / 1,031 / 1,032 s.
+- [x] **`Ended` kein Respawn, nächster Zyklus spawnt alle neu – erfüllt.** Tod 0,5 s nach `Ended`: nach 3 s gleicher toter Charakter, `RespawnAt` nil,
+  0 `CharacterAdded`. Bei `Countdown` genau 1 neuer Charakter, HP 100, am Team-Spawn, ForceField aktiv.
+  Lebender Spieler (HP 50, nach (0, 200, 0) versetzt) bei `Countdown`: gleicher Charakter, 0 `CharacterAdded`, HP 100, Position (-150, 103, 0),
+  ForceField nach 2,5 s wieder weg.
+- [x] **Console – erfüllt.** 4 Starts: nur die 3 bekannten `ContentId rbxassetid://203785492`-Warnungen (nicht von T-018), keine Errors,
+  keine Infinite-yield-Warnungen.
+
+### Bewertung der Respawn-Dauer-Lösung
+- Korrekt: `RespawnAt` bleibt `Tod + RespawnDelay`; Ladestart = `RespawnDelay - lead`, `lead` auf [0, `MAX_LOAD_LEAD`] begrenzt,
+  `math.max(0, …)` schützt bei `RespawnDelay < lead`. Erste (kalte) Ladung zählt nicht. Token-Prüfung bleibt intakt.
+- Konstanten: `ASSUMED_LOAD_TIME = 0.3` und `MAX_LOAD_LEAD = 1` sind benannte, kommentierte Modulkonstanten. Sie sind technische
+  Kompensation, kein Balancing → Modul statt `Data` ist vertretbar.
+- Datenänderung: `RespawnDelay` wird bei jedem Tod frisch gelesen, 1 s funktioniert (gemessen).
+- Schwäche: nur der letzte Messwert wird verwendet (siehe Mangel unten).
+
+### Mängel
+**kritisch:** keine. **wichtig:** keine.
+
+**klein**
+- `src/server/Match/RespawnService.luau:72-77` – Verlässt der Spieler während `LoadCharacter` (~0,3 s), räumt `onPlayerRemoving` die Tabellen auf,
+  danach schreibt der zurückkehrende Thread aber `hasLoaded[player] = true` (und ggf. `loadDurations[player]`) → der Player bleibt als Schlüssel
+  dauerhaft in der Tabelle (kleines Leak pro solchem Leave). Lösung: direkt nach dem `pcall` `if player.Parent ~= Players then return end`
+  (oder `loading[player] == nil`-Prüfung als Abbruch nutzen).
+- `src/server/Match/RespawnService.luau:75` + `:101` – Ein einzelner Ausreißer (z. B. 1 s Avatar-Laden bei Netzproblem) setzt den Vorlauf für den
+  nächsten Respawn auf bis zu 1 s → dieser erscheint ~0,7 s zu früh (4,3 s). Lösung: geglätteten Wert verwenden, z. B.
+  `loadDurations[player] = old * 0.7 + neu * 0.3` (Faktor als benannte Konstante), oder `MAX_LOAD_LEAD` auf ~0,5 s senken.
+- `src/server/Match/RespawnService.luau:66` – `RespawnAt` wird beim (vorgezogenen) Ladestart gelöscht, also ~0,3 s vor dem angezeigten Zeitpunkt.
+  Für die spätere Countdown-UI kosmetisch (Sprung von 0,3 auf weg); erst beim Respawn-UI-Task relevant, dort ggf. erst nach `LoadCharacter` löschen.
+- Nicht geprüft (1-Spieler-Studio): zwei Spieler gleichzeitig, echter Zuschauer bei vollen Teams.
