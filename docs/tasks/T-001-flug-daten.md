@@ -1,6 +1,6 @@
 # T-001: Flug-Balancingdaten anlegen
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Patrick
 - **Branch:** feature/T-001-flug-daten
 - **Abhängig von:** –
@@ -45,10 +45,34 @@ implementer als benannten Wert in `FlightConfig.Physics` fest und dokumentiert s
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+Geänderte Dateien:
+- `src/shared/Data/FlightConfig.luau`, `CameraConfig.luau`, `ArenaConfig.luau`, `InputConfig.luau` (neu)
+- `src/shared/Hello.luau` entfernt (ungenutzt, nur Rojo-Vorlage)
+- `src/shared/` ist gemeinsamer Bereich: im PR-Text erwähnen.
+
+Festgelegte Physik-Grenzwerte (ohne GDD-Zahl, `FlightConfig.Physics`): `LinearMaxForce = 1000000`,
+`AlignMaxTorque = 100000` (bewusst sehr gross, damit sie nie limitieren), `AlignResponsiveness = 25` (GDD).
+Schalter für F5: `FlightConfig.Move.FollowCameraPitch = true`. `Debug.ShowOverlay = RunService:IsStudio()`.
+Typen sind exportiert; Unterabschnitte und Hauptabschnitt per `table.freeze` eingefroren.
+`InputConfig` enthält zusätzlich Bewegungstasten (WASD) und Stick-Belegung (Thumbstick1/2); Kampf-Tasten
+(Maus, E, F, ButtonX/Y/R3) sind nicht belegt.
+
+Getestet:
+- `rojo build` läuft fehlerfrei durch.
+- Werte manuell gegen die GDD-Tabellen abgeglichen.
+- NICHT geprüft: Kein Studio-MCP und kein Luau-Analyzer in dieser Session verfügbar, daher kein Playtest.
+
+Ergebnis pro Kriterium:
+- [ ] Rojo synct nach `ReplicatedStorage.Shared.Data` – nur `rojo build` gelaufen, im Studio-Explorer nicht geprüft.
+- [ ] Command-Bar-Stichproben (110 / 70 / 300) – nicht ausgeführt; Werte im Code stimmen.
+- [ ] Schreibversuch wirft Fehler – nicht ausgeführt; alle Tabellen sind per `table.freeze` eingefroren.
+- [x] Werte/Einheiten entsprechen GDD (manueller Abgleich).
+- [x] Tastenbelegung entspricht GDD-Tabelle, Kampf-Tasten frei (manueller Abgleich).
+- [ ] Console/Script Analysis ohne Fehler – nicht geprüft (kein Studio).
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- Maus-Kamera/Zeigersperre sind keine KeyCodes; der Kamera-Task behandelt sie ohne InputConfig-Eintrag.
+- Kriterien 1–3 und 6 brauchen einen Studio-Playtest durch Reviewer/Mensch.
 
 ## Review
 <!-- reviewer -->
