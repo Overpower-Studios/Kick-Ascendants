@@ -8,6 +8,8 @@ export type CameraConfig = {
 	ShoulderOffsetUp: number,
 	MaxPitchDegrees: number,
 	MouseSensitivity: number,
+	CollisionPadding: number,
+	MinDistance: number,
 	GamepadTurnSpeed: number,
 	TouchSensitivity: number,
 	BaseFov: number,
@@ -17,10 +19,12 @@ export type CameraConfig = {
 
 local config: CameraConfig = {
 	Distance = 14, -- Studs; Abstand Kamera-Charakter -- Tuning (P)
-	ShoulderOffsetRight = 2, -- Studs; Schulter-Versatz nach rechts -- Tuning (P)
-	ShoulderOffsetUp = 2, -- Studs; Schulter-Versatz nach oben -- Tuning (P)
+	ShoulderOffsetRight = 2, -- Studs; Charakter erscheint um diesen Wert rechts der Bildmitte (Kamera sitzt links) -- Tuning (P)
+	ShoulderOffsetUp = 2, -- Studs; Charakter erscheint um diesen Wert unterhalb der Bildmitte (Kamera sitzt oben) -- Tuning (P)
 	MaxPitchDegrees = 80, -- Grad; Neigungsgrenze nach oben und unten -- Tuning (P)
 	MouseSensitivity = 0.3, -- Grad/Pixel -- Tuning (P)
+	CollisionPadding = 0.5, -- Studs; Radius der Kollisions-Kugel / Abstand der Kamera vor Hindernissen -- Tuning (P), ergaenzt in T-003
+	MinDistance = 1.5, -- Studs; unterhalb dieses Kamera-Abstands wird der eigene Charakter lokal ausgeblendet -- Tuning (P), ergaenzt in T-003
 	GamepadTurnSpeed = 180, -- Grad/s bei vollem Stick -- Tuning (P)
 	TouchSensitivity = 0.4, -- Grad/Pixel -- Tuning (P)
 	BaseFov = 70, -- Grad; Grund-FOV -- Tuning (P)
