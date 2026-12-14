@@ -29,7 +29,7 @@ local CrystalMode = {
 
 -- Geschwindigkeits-Multiplikator für `carried` getragene Kristalle.
 function CrystalMode.getSpeedMultiplier(carried: number): number
-	return math.max(CrystalMode.MinSpeedMultiplier, 1 - CrystalMode.SlowdownPerCrystal * carried)
+	return math.max(CrystalMode.MinSpeedMultiplier, 1 - CrystalMode.SlowdownPerCrystal * math.max(0, carried))
 end
 
 -- Aktuelle Hort-HP: Bestand * HP pro Kristall minus offenem Schaden, min. 0.

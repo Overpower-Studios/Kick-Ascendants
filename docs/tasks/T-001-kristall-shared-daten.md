@@ -100,3 +100,79 @@ In `src/shared/Data/CrystalMode.luau`:
 
 ## Review
 <!-- reviewer -->
+
+## Review (2026-12-14)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft: `git diff main...HEAD` (Umsetzung = Commit 3a80803, drei neue Dateien in `src/shared/`), `rojo build`
+(erfolgreich, `Remotes.luau`/`Data/*` landen unter `ReplicatedStorage.Shared`), Formeln per Node nachgerechnet
+(IEEE-754 wie Luau). Studio-MCP war auch beim Review **nicht verfügbar** → kein Playtest, keine Command Bar,
+kein Script-Analysis-Fenster. `selene`/`luau-lsp` nicht installiert (selene nicht in `rokit.toml`).
+
+### Akzeptanzkriterien
+- [ ] `ReplicatedStorage.Remotes` mit genau 3 RemoteEvents im Playtest – **nicht erfüllt (statisch belegt)**.
+  Das Modul erzeugt die drei Events korrekt, aber kein Server-Script requiret `Remotes`
+  (`src/server/init.server.luau` enthält nur `print`). Im Playtest existiert der Ordner daher nicht.
+  Die Notiz „für T-003 einplanen“ steht nur in diesem Task; T-003 erwähnt `Remotes` weder im Umfang noch
+  in den betroffenen Dateien – die Verschiebung ist also nicht abgesichert.
+- [ ] Client erhält dieselben Instanzen, 2 Spieler – **nicht prüfbar** (kein Studio). Code-Logik plausibel:
+  Server `FindFirstChild` vor Anlegen, Ordner wird erst nach Befüllen geparentet, Client `WaitForChild`.
+  Hängt aber an Kriterium 1: ohne Server-Require yieldet der Client unendlich.
+- [ ] `getSpeedMultiplier` 0/5/10/17/30 → 1/0.85/0.7/0.5/0.5 – **nicht in Studio geprüft, rechnerisch erfüllt**
+  (Node: exakt 1, 0.85, 0.7, 0.5, 0.5; `1-0.03*5 == 0.85` und `1-0.03*10 == 0.7` sind auch bitgenau wahr).
+- [ ] `getVaultHealth` 180/130/0 – **nicht in Studio geprüft, rechnerisch erfüllt**.
+- [x] Kein Tragelimit, kein fixer Hort-HP-Pool, keine Inaktivitäts-/Regenerationswerte – **erfüllt** (Code-Durchsicht;
+  `HeavyCarryThreshold` ist laut Kommentar und Task nur UI). Konsistent mit GDD K-5, K-6, K-11 (`VaultsPerTeam = 1`,
+  `VaultHealthPerCrystal = 60`, linearer Slowdown 0.03 mit Untergrenze 0.5).
+- [ ] `--!strict` + keine Typfehler – `--!strict` in allen drei Modulen **erfüllt**; Typfehlerfreiheit **nicht prüfbar**
+  ohne Analyzer. Beim Lesen keine Typfehler erkennbar (Felder am noch unversiegelten Tabellen-Literal ergänzt,
+  `Remotes` per `:: any :: RemotesMap` gecastet).
+- [ ] Keine Errors/Warnings in der Console – **nicht prüfbar**.
+
+Bilanz: 1 erfüllt, 1 nicht erfüllt, 5 ohne Playtest (davon 2 rechnerisch belegt).
+
+### Regeln / Sicherheit / Scope / IP
+- CLAUDE.md: `--!strict` ja, keine deprecated APIs, Services via `GetService`, keine Magic Numbers (alle Werte
+  benannt in `Data/`), Remotes zentral in `src/shared/Remotes.luau`, PascalCase. Ownership: nur `src/shared/`
+  (gemeinsam) – im PR-Text erwähnen. `Hello.luau` unverändert.
+- Sicherheit: Alle drei Remotes sind Server → Client, es gibt keinen `OnServerEvent`-Handler. Ein Exploiter kann
+  zwar `FireServer` darauf aufrufen, das bleibt aber ohne Wirkung. Spätere Tasks dürfen an diese Events keinen
+  `OnServerEvent` hängen.
+- Scope: Umsetzung bleibt im Umfang. Hinweis: Der Branch enthält auch den Plan-Commit c9a5908 (GDD, Recherche,
+  T-001–T-016, Briefs). Das ist kein Umsetzungsmangel, im PR aber explizit nennen oder getrennt einreichen.
+- IP: keine Original-Namen oder -Inhalte in `src/`.
+
+### Mängel
+**wichtig**
+- `src/server/init.server.luau:1` (bzw. fehlender Aufruf) – Kriterium 1 ist im Playtest nicht erfüllbar, weil
+  niemand `Remotes` auf dem Server requiret. Clients, die das Modul nutzen (ab T-005/T-014), würden unendlich in
+  `WaitForChild` hängen. – Lösung: in T-001 eine Zeile `require(game:GetService("ReplicatedStorage").Shared.Remotes)`
+  am Anfang von `init.server.luau` ergänzen (gehört zum Zweck dieses Tasks: „Remotes, über das alle späteren
+  Tasks ihre Remotes beziehen“). Alternative nur, wenn der Planner T-003 ausdrücklich um diesen Punkt
+  (Umfang + Akzeptanzkriterium) erweitert; dann muss Kriterium 1 hier umformuliert werden
+  (Prüfung per Server-Command-Bar-`require`). Die reine Notiz in diesem Task reicht nicht.
+- Playtest-Kriterien 1–4, 6, 7 – nicht verifiziert. – Lösung: sobald das Studio-MCP verbunden ist, Playtest mit
+  2 Spielern (lokaler Server), Command-Bar-Aufrufe und Script Analysis nachholen und hier eintragen. Ohne das keine
+  Freigabe.
+
+**klein**
+- `src/shared/Remotes.luau:13-23` – Remote-Namen stehen doppelt (`REMOTE_NAMES` und `RemotesMap`), Drift-Risiko,
+  wenn z. B. `KickHit` nur an einer Stelle eingetragen wird. – Lösung: Kommentar „beide Listen pflegen“ direkt an
+  beiden Stellen oder eine Laufzeitprüfung, dass jeder Typ-Schlüssel in `REMOTE_NAMES` vorkommt (mindestens Kommentar).
+- `src/shared/Remotes.luau:26-29` – Existiert der Ordner bereits, aber unvollständig (z. B. in der Place-Datei
+  gespeichert oder nach dem Hinzufügen eines neuen Remotes), legt der Server nichts nach. Zeile 50 `WaitForChild`
+  hängt dann auf dem **Server** unendlich. – Lösung: auf dem Server pro Name `FindFirstChild` und fehlende Remotes
+  einzeln anlegen.
+- `src/shared/Remotes.luau:45,50` – Client-`WaitForChild` ohne Timeout. Bei Fehlkonfiguration gibt es nur die
+  generische „Infinite yield“-Warnung. – Lösung: optional Timeout + `error` mit klarer Meldung („Server hat Remotes
+  nicht initialisiert“); erledigt sich weitgehend mit dem wichtigen Mangel oben.
+- `src/shared/Data/CrystalMode.luau:31-33` – `getSpeedMultiplier` liefert bei negativem `carried` Werte > 1. Bei
+  Server-Zählern unkritisch. – Lösung: optional `math.max(0, carried)`; kein Muss.
+
+## Umsetzung Runde 2 (Review-Fixes)
+**Geändert:**
+- `src/server/init.server.luau`: requiret jetzt `ReplicatedStorage.Shared.Remotes` (+ `--!strict`). Datei gehört keinem Owner-Bereich explizit; im PR-Text erwähnen.
+- `src/shared/Remotes.luau`: Namen nur noch an einer Stelle (Typ `RemotesMap` + typgeprüftes Literal, der Strict-Check meldet Abweichungen); Server legt fehlende Remotes einzeln an, auch bei vorhandenem Ordner; Client `WaitForChild` mit benanntem Timeout `CLIENT_WAIT_TIMEOUT` und klarer Fehlermeldung.
+- `src/shared/Data/CrystalMode.luau`: `getSpeedMultiplier` nutzt `math.max(0, carried)`.
+
+**Test:** Studio-MCP weiterhin NICHT verfügbar. Nur `rojo build` (siehe Commit-Meldung/Rückgabe). Playtest-Kriterien 1–4, 6, 7 bleiben UNGEPRÜFT und müssen mit Studio nachgeholt werden. Kein Analyzer verfügbar; Typfehlerfreiheit nicht geprüft.
