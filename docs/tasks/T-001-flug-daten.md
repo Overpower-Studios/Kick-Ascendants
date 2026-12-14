@@ -1,6 +1,6 @@
 # T-001: Flug-Balancingdaten anlegen
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-001-flug-daten
 - **Abhängig von:** –
@@ -76,3 +76,51 @@ Ergebnis pro Kriterium:
 
 ## Review
 <!-- reviewer -->
+## Review (2026-12-14)
+Urteil: FREIGEGEBEN – unter Vorbehalt: Kriterien 1, 2, 3 und 6 konnten auch im Review **nicht** per
+Studio-Playtest geprüft werden (kein Studio-MCP in der Reviewer-Session). Vor dem Merge muss ein Mensch
+sie in Studio kurz bestätigen (Befehle unten). Statisch wurde kein Mangel gefunden, der eine Änderung verlangt.
+
+### Akzeptanzkriterien
+- [~] 1 Rojo synct nach `ReplicatedStorage.Shared.Data` – **nicht im Studio geprüft.** Statisch: `rojo build`
+  (7.7.1) läuft fehlerfrei; die gebaute Datei enthält `Shared/Data` mit `FlightConfig`, `CameraConfig`,
+  `ArenaConfig`, `InputConfig`; `default.project.json` mappt `src/shared` → `ReplicatedStorage.Shared`.
+- [~] 2 Command-Bar-Stichproben – **nicht ausgeführt.** Statisch: `FlightConfig.Boost.Speed = 110`,
+  `CameraConfig.BaseFov = 70`, `ArenaConfig.MaxHeight = 300`.
+- [~] 3 Schreibversuch wirft Fehler – **nicht ausgeführt.** Statisch: jede Untertabelle und jede Haupttabelle
+  ist per `table.freeze` eingefroren (Freeze ist flach, aber alle verschachtelten Tabellen sind einzeln gefroren;
+  `Vector3`/`Enum` sind ohnehin unveränderlich) → Schreiben auf `FlightConfig.Boost.Speed` muss werfen.
+- [x] 4 Werte/Einheiten = GDD „Balancing-Startwerte Flug“ – alle 26 FlightConfig-, 10 CameraConfig-,
+  7 ArenaConfig- und 2 InputConfig-Werte einzeln gegen die GDD-Tabellen abgeglichen, inkl. R/P-Quelle. Stimmt.
+- [x] 5 Tastenbelegung = GDD „Steuerung pro Plattform“ – Tastatur (WASD, Space, LeftControl, LeftShift, Q, X, R)
+  und Controller (Thumbstick1/2, A, B, R2, R1, L2, L1) stimmen; E, F, Maustasten, ButtonX/Y/R3 sind nicht belegt.
+- [~] 6 Console/Script Analysis fehlerfrei – **nicht geprüft** (kein Studio, kein luau-analyze/luau-lsp installiert;
+  VS-Code-Diagnostics leer, aber ohne Luau-Extension nicht aussagekräftig). Statisch: alle vier Module `--!strict`,
+  exportierte Typen passen zu den Tabellen, keine deprecated APIs, Services via `game:GetService`.
+
+Für den Menschen vor dem Merge (Command Bar, Studio mit Rojo verbunden):
+```
+local D = game.ReplicatedStorage.Shared.Data
+print(require(D.FlightConfig).Boost.Speed, require(D.CameraConfig).BaseFov, require(D.ArenaConfig).MaxHeight) -- 110 70 300
+require(D.FlightConfig).Boost.Speed = 1 -- muss Fehler werfen
+```
+Danach Script Analysis auf die vier Module (keine Typfehler) und Console beim Play ohne Errors/Warnings.
+
+### Weitere Prüfpunkte
+- Ownership: nur `src/shared/` geändert (gemeinsam) → im PR-Text erwähnen (ist in „Umsetzung“ vermerkt).
+- `Hello.luau` entfernt: keine Referenzen mehr (`grep "Hello"` in `src/` findet nur die Vorlage-`print`s in
+  `init.server.luau`/`init.client.luau`, die nicht auf das Modul verweisen).
+- Scope: keine Logik, keine Remotes. Zusätzliche Einträge `MoveForward/Backward/Left/Right` und `MoveStick/CameraStick`
+  stehen in der GDD-Tabelle („Bewegen“, „Kamera drehen“) → kein Scope-Überschuss.
+- Sicherheit/Robustheit: nicht anwendbar (reine Daten, keine Remotes/Connections).
+- IP: keine Original-Namen oder -Inhalte in `src/`.
+
+### Mängel (nach Schwere: kritisch / wichtig / klein)
+- kritisch: keine
+- wichtig: keine (offen bleibt nur die Playtest-Bestätigung der Kriterien 1/2/3/6, s. o.)
+- klein: `src/shared/Data/FlightConfig.luau:96-97` – `AlignMaxTorque`/`LinearMaxForce` sind als „Tuning (P)“ markiert,
+  stammen aber vom implementer, nicht aus dem GDD. Vorschlag: Kommentar „Tuning (I, nicht im GDD)“ oder Werte
+  in die GDD-Tabelle nachtragen, damit die Quelle stimmt.
+- klein: `src/shared/Data/InputConfig.luau:246-266` – Tastenbelegungen tragen keinen Quellen-Vermerk, obwohl der Task
+  „jeder Wert mit Kommentar: Einheit + Tuning (R/P)“ verlangt. Vorschlag: Kopfkommentar „Belegung: Vorschlag GDD/F4 (P)“
+  genügt (Tasten haben keine Einheit).
