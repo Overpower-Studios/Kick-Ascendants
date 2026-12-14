@@ -1,6 +1,6 @@
 # T-003: Flugkamera (Schulterkamera, Maussteuerung)
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Patrick
 - **Branch:** feature/T-003-flugkamera
 - **Abhängig von:** T-002
@@ -48,11 +48,12 @@ In `src/shared/Data/CameraConfig.luau` (aus T-001):
 | CollisionPadding | 0,5 Studs | Planner (Tuning) |
 
 ---
-## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- Shift-Lock: Roblox zeigt ggf. weiterhin den Shift-Lock-Schalter (Einstellung / `StarterPlayer.EnableMouseLock`). Vorschlag: im Rojo-Projekt `EnableMouseLock = false` setzen (default.project.json, ausserhalb dieses Tasks).
+- `CollisionPadding` fehlte in CameraConfig und wurde ergänzt (shared). Config-Namen weichen von der Task-Tabelle ab (MaxPitchDegrees, ShoulderOffsetRight/Up).
+- Maus-Kamera: Bei Chat/Textfeld wird der Zeiger freigegeben; spätere UI (Menüs, Fabian) müsste einen Mechanismus zum Freigeben des Zeigers bekommen (z. B. `FlightCamera.SetMouseFree`), falls Roblox-Menü/Textfeld nicht reichen.
+- Beim Tod fällt die Kamera auf Custom zurück; eine Todes-/Respawn-Kamera ist nicht Teil von T-003.
 
 ## Review
 <!-- reviewer -->
