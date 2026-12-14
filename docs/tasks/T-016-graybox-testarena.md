@@ -1,6 +1,6 @@
 # T-016: Graybox-Testarena für den Kristall-Modus
 
-- **Status:** geplant
+- **Status:** in-arbeit
 - **Owner:** Fabian
 - **Branch:** feature/T-016-graybox-testarena
 - **Abhängig von:** T-015
