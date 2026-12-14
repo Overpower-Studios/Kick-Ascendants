@@ -1,6 +1,6 @@
 # T-003: Flugkamera (Schulterkamera, Maussteuerung)
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-003-flugkamera
 - **Abhängig von:** T-002
@@ -312,3 +312,41 @@ Schlägt ein Schritt fehl, geht der Task zurück auf `in-arbeit`.
   `MinDistance + CollisionPadding`. Eine zusätzliche Schwelle gehört in `CameraConfig`.
 - R3-2 – PR-Text muss die Änderungen an gemeinsamen bzw. projektweiten Dateien nennen (`CameraConfig.luau`,
   `default.project.json`). Nicht prüfbar, weil `gh` nicht installiert ist.
+
+### Änderungswunsch Patrick (2026-12-14, Commits 38c6bc2, 1766802; geprüft: `git diff 2ed7c1f..HEAD`)
+Urteil: FREIGEGEBEN, mit derselben Auflage wie in Runde 3: Ein Mensch spielt die Prüfanleitung vor dem Merge
+durch, **einschliesslich 5b**. Geprüft wurde nur statisch, ohne Studio.
+
+#### Geprüft
+- **Position (FlightCamera.luau:129):** Der Versatz (+2, 2, 14) im Kamera-Raum ergibt eine Kamera rechts-oben
+  hinter dem Charakter. Der Charakter liegt im Kamera-Raum bei (-2, -2, -14), also links-unterhalb der Bildmitte.
+  Der Abstand bleibt 14,28. Vorzeichen korrekt, Kriterium 3 und Prüfschritt 3/5 sind passend angepasst. Kollision
+  und Ausblenden hängen nicht vom Vorzeichen ab und sind unverändert korrekt.
+- **Alt-Handling (:213-225):** `gameProcessed` wird beachtet. Alt in einem fokussierten Textfeld (Chat) schaltet
+  also nicht um. Die Verbindung liegt in `connections` und wird in `cleanup` getrennt (kein Leak).
+  `freeMouse = false` in `setup` setzt beim Respawn auf „gesperrt“ zurück. Das Umschalten setzt `settleFrames`.
+  Solange die Maus frei ist, wird `settleFrames` jedes Frame neu gesetzt (:113). Beim Zurückschalten verfallen
+  also 2 Frames Mausdelta, der Sprung zur Bildmitte erzeugt keinen Ruck.
+- **Freie Maus und Menü:** Ist `freeMouse` an und das Menü wird geschlossen, bleibt die Maus frei. Das ist
+  konsistent, weil der Toggle Vorrang hat (:111). Es geht kein Zustand verloren.
+- **Regeln:** Taste in `InputConfig`, keine Magic Numbers, `--!strict`, Services oben. Alt kollidiert nicht mit
+  den für den Kampf reservierten Tasten.
+
+#### Mängel
+**Kritisch:** keine. **Wichtig:** keine.
+
+**Klein**
+- P-1 – src/client/Camera/FlightCamera.luau:215 – Kein Schutz bei offenem Roblox-Menü. Ob LeftAlt bei offenem
+  Menü mit `gameProcessed = true` ankommt, ist nicht gesichert. Sonst kippt der Zustand unsichtbar und ist nach
+  dem Schliessen umgekehrt. Prüfschritt 5b erwartet aber „keine Wirkung“. **Vorschlag:** im Handler zusätzlich
+  `if isMouseNeededByUi(session.chatInput) then return end`.
+- P-2 – src/client/Camera/FlightCamera.luau:213-225 – Alt+Tab und Alt+F4 lösen ebenfalls InputBegan(LeftAlt) aus
+  und schalten dabei die freie Maus um. Nach dem Zurückwechseln ist der Zustand zufällig, aber per Alt behebbar.
+  Windows öffnet bei Alt allein im Roblox-Fenster kein Menü (kein Fenstermenü), das bleibt aber eine
+  Playtest-Frage. **Vorschlag:** In Prüfschritt 5b „Alt+Tab hin und zurück“ aufnehmen. Optional erst beim
+  Loslassen (InputEnded) umschalten und nur, wenn zwischendurch keine andere Taste gedrückt wurde.
+- P-3 – src/shared/Data/InputConfig.luau:5 – Der Kommentar „Maus-Zeigersperre sind keine KeyCodes“ ist jetzt
+  teilweise überholt (FreeMouse ist ein KeyCode). In docs/design/GDD.md fehlt Alt in der Tabelle „Steuerung pro
+  Plattform“ (Entscheidung F4). **Vorschlag:** Kommentar anpassen. Die GDD-Zeile ergänzt der Planner.
+- P-4 – PR-Text: Neben `CameraConfig.luau` und `default.project.json` ist jetzt auch `InputConfig.luau`
+  (gemeinsamer Bereich) geändert und muss im PR-Text erwähnt werden.
