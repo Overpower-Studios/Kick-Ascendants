@@ -5,6 +5,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 require(ReplicatedStorage.Shared.Remotes)
 
 local ArenaBuilder = require(script.Match.ArenaBuilder)
+local MatchService = require(script.Match.MatchService)
 
 print("Hello world, from server!")
 ArenaBuilder.build()
+MatchService.start()
