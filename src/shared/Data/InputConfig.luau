@@ -5,6 +5,7 @@
 -- Maus-Kamera und Maus-Zeigersperre sind keine KeyCodes und werden im Kamera-Modul behandelt.
 
 export type KeyboardBindings = {
+	FreeMouse: Enum.KeyCode,
 	Ascend: Enum.KeyCode,
 	Descend: Enum.KeyCode,
 	Boost: Enum.KeyCode,
@@ -47,6 +48,7 @@ local config: InputConfig = {
 		Dash = Enum.KeyCode.Q, -- Haken
 		Brake = Enum.KeyCode.X, -- Vollbremsung
 		Turn = Enum.KeyCode.R, -- Kehre
+		FreeMouse = Enum.KeyCode.LeftAlt, -- Maus frei/gesperrt umschalten (Toggle, Kamera-Modul; T-003)
 	}),
 
 	Gamepad = table.freeze({
