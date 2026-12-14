@@ -7,6 +7,7 @@
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local TextChatService = game:GetService("TextChatService")
 local UserInputService = game:GetService("UserInputService")
 
 local CameraConfig = require(game:GetService("ReplicatedStorage").Shared.Data.CameraConfig)
@@ -14,6 +15,10 @@ local CameraConfig = require(game:GetService("ReplicatedStorage").Shared.Data.Ca
 local BINDING_NAME = "KickAscendantsFlightCamera"
 -- Numerische Schwelle (kein Balancing-Wert)
 local DIRECTION_EPSILON = 1e-3
+-- Kamera laeuft nach dem Standard-CameraModule (gleiche Prioritaet waere undefiniert in der Reihenfolge).
+local RENDER_PRIORITY = Enum.RenderPriority.Camera.Value + 1
+-- Frames, die nach dem Sperren der Maus verworfen werden (Zeigersprung zur Mitte)
+local MOUSE_SETTLE_FRAMES = 2
 
 local FlightCamera = {}
 
@@ -24,7 +29,7 @@ local active: {
 	root: BasePart,
 	yaw: number, -- Radiant, um die Hochachse
 	pitch: number, -- Radiant, positiv = nach oben
-	mouseWasLocked: boolean,
+	settleFrames: number, -- verbleibende Frames, in denen das Mausdelta verworfen wird
 	raycastParams: RaycastParams,
 	connections: { RBXScriptConnection },
 }? = nil
@@ -52,6 +57,16 @@ local function setMouseFree(free: boolean)
 	end
 end
 
+-- Roblox-Menue (Escape) oder Texteingabe (Chat) offen: Zeiger muss frei sein.
+local function isMouseNeededByUi(): boolean
+	if GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() ~= nil then
+		return true
+	end
+	-- Chat-Eingabe des neuen TextChatService (liefert GetFocusedTextBox evtl. nicht).
+	local chatInput = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration")
+	return chatInput ~= nil and chatInput.IsFocused
+end
+
 local function update(_dt: number)
 	local current = active
 	local camera = workspace.CurrentCamera
@@ -65,19 +80,21 @@ local function update(_dt: number)
 	end
 
 	-- Roblox-Menue (Escape) oder Textfeld (Chat) offen: Zeiger freigeben, nicht drehen.
-	local free = GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() ~= nil
-	if free then
+	if isMouseNeededByUi() then
 		setMouseFree(true)
-		current.mouseWasLocked = false
+		current.settleFrames = MOUSE_SETTLE_FRAMES
 	else
 		setMouseFree(false)
-		if current.mouseWasLocked then
+		-- Nach dem Sperren: Deltas verwerfen, bis die Maus wirklich LockCenter ist plus einige Frames (Zeigersprung).
+		if UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
+			current.settleFrames = MOUSE_SETTLE_FRAMES
+		elseif current.settleFrames > 0 then
+			current.settleFrames -= 1
+		else
 			local delta = UserInputService:GetMouseDelta()
 			-- Mausdelta nach rechts/unten ist positiv; Blick nach unten = negativer Pitch.
 			addLook(current, delta.X * CameraConfig.MouseSensitivity, -delta.Y * CameraConfig.MouseSensitivity)
 		end
-		-- Erster Frame nach dem Sperren: Delta verwerfen (Zeigersprung).
-		current.mouseWasLocked = true
 	end
 
 	local rotation = CFrame.fromEulerAnglesYXZ(current.pitch, current.yaw, 0)
@@ -91,9 +108,11 @@ local function update(_dt: number)
 	local distance = toCamera.Magnitude
 	local position = desired
 	if distance > DIRECTION_EPSILON then
-		local result = workspace:Raycast(origin, toCamera, current.raycastParams)
+		-- Kugel statt Strahl: Bildecken (Near-Plane) ragen so nicht in Waende.
+		local result = workspace:Spherecast(origin, CameraConfig.CollisionPadding, toCamera, current.raycastParams)
 		if result then
-			local clearance = math.max(result.Distance - CameraConfig.CollisionPadding, 0)
+			-- Mindestabstand: Kamera nie im eigenen Koerper.
+			local clearance = math.max(result.Distance, CameraConfig.MinDistance)
 			position = origin + toCamera.Unit * clearance
 		end
 	end
@@ -127,6 +146,12 @@ local function setup(character: Model)
 		return
 	end
 
+	-- Waehrend der WaitForChild kann ein neuer Charakter gesetzt worden sein: dann abbrechen (kein Doppel-Binden).
+	if player.Character ~= character then
+		return
+	end
+	cleanup()
+
 	local raycastParams = RaycastParams.new()
 	raycastParams.FilterType = Enum.RaycastFilterType.Exclude
 	raycastParams.FilterDescendantsInstances = { character }
@@ -139,13 +164,13 @@ local function setup(character: Model)
 		root = root,
 		yaw = math.atan2(-look.X, -look.Z),
 		pitch = 0,
-		mouseWasLocked = false,
+		settleFrames = MOUSE_SETTLE_FRAMES,
 		raycastParams = raycastParams,
 		connections = connections,
 	}
 
 	-- Eindeutiger Name; cleanup() loest die Bindung, setup() ruft zuerst cleanup() auf (keine Doppelbindung).
-	RunService:BindToRenderStep(BINDING_NAME, Enum.RenderPriority.Camera.Value, update)
+	RunService:BindToRenderStep(BINDING_NAME, RENDER_PRIORITY, update)
 	table.insert(connections, humanoid.Died:Connect(cleanup))
 	table.insert(
 		connections,
@@ -168,15 +193,6 @@ function FlightCamera.AddRotation(yawDegrees: number, pitchDegrees: number): boo
 	end
 	addLook(active, yawDegrees, pitchDegrees)
 	return true
-end
-
--- Aktuelle Blickrichtung (Welt) oder nil ohne aktive Kamera.
-function FlightCamera.GetLookVector(): Vector3?
-	local current = active
-	if current == nil then
-		return nil
-	end
-	return CFrame.fromEulerAnglesYXZ(current.pitch, current.yaw, 0).LookVector
 end
 
 function FlightCamera.Start()
