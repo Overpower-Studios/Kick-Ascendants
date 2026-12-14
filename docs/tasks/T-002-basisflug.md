@@ -1,6 +1,6 @@
 # T-002: Gleitflug mit Tastatur (kamerarelativ, Schweben)
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Patrick
 - **Branch:** feature/T-002-basisflug
 - **Abhängig von:** T-001
@@ -60,10 +60,37 @@ In `src/shared/Data/FlightConfig.luau` (aus T-001):
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien:** `src/client/Movement/FlightController.luau`, `FlightInput.luau`, `FlightDebugOverlay.luau` (neu), `src/client/init.client.luau`.
+
+**Entscheidungen**
+- Schwerkraft: `Humanoid.PlatformStand = true` + `AutoRotate = false`. Kein Laufen/Springen/Aufrichten; die Gravitation wird vom `LinearVelocity` (MaxForce = `Physics.LinearMaxForce`, Soll 0 im Schweben) kompensiert. Rig bleibt intakt.
+- Beschleunigung: Vektor-Rampe auf die Zielgeschwindigkeit, Rate `BaseSpeed/AccelTime` bei Eingabe, `BaseSpeed/DecelTime` ohne Eingabe (linear, 60 Studs/s -> 0 in 0,6 s).
+- Ausrichtung: `AlignOrientation` (OneAttachment) auf horizontale Flugrichtung, im Stand auf horizontale Kamerarichtung; Charakter bleibt aufrecht (kein Pitch-Kippen).
+- Cleanup: bei `Humanoid.Died`, `CharacterRemoving`, Entfernen aus Workspace und vor jedem neuen `setup` werden Verbindungen getrennt und Attachment/LinearVelocity/AlignOrientation/Overlay zerstört.
+- Config-Name: Task nennt `Move.IdleDecelTime`, die Config heisst `Move.DecelTime` -> diese wird verwendet.
+- Eingabe: `FlightInput.GetMove()` liefert `Vector3(rechts, hoch, vor)`; `FlightInput.IsActionDown(action)` für Folge-Tasks; ignoriert Eingabe bei fokussiertem Textfeld. Nur Tastatur.
+- **Schnittstelle Tempo-Override:** `FlightController.SetSpeedOverride(speed, duration, direction?) -> boolean` (Tempo sofort ohne Rampe, Richtung default = aktuelle Blickrichtung, danach normale Rampe), `ClearSpeedOverride()`, `GetSpeed()`.
+
+**Test**
+- `rojo build default.project.json` erfolgreich.
+- **Studio-MCP war NICHT verfügbar, es wurde KEIN Playtest ausgeführt.** Kein Luau-Linter installiert. Alle Akzeptanzkriterien sind UNVERIFIZIERT.
+
+**Manuelle Prüfanleitung (Rojo verbunden, Play in Studio; Overlay oben links zeigt Tempo/Höhe/Zustand)**
+- [ ] Kein Fallen: 10 s ohne Eingabe, Höhe im Overlay notieren; Abweichung <= 1 Stud (in ausreichender Höhe über der Baseplate).
+- [ ] W halten: Tempo im Overlay <= 0,4 s auf 60 +-2.
+- [ ] W loslassen: Tempo < 1 Stud/s nach <= 0,7 s (Zeitlupe/Video).
+- [ ] Kamera ~45° nach oben + W: Höhe steigt. Dann `FollowCameraPitch = false` in `FlightConfig` setzen: Höhe konstant.
+- [ ] Leertaste halten: 45 +-2 steigend; Linke Strg: 45 +-2 sinkend.
+- [ ] A/D/S in mehreren Kamerarichtungen (90°/180° gedreht): seitlich bzw. rückwärts relativ zur Kamera.
+- [ ] Charakter dreht in <= ~0,3 s in Flugrichtung; im Stand zur Kamerarichtung; kein Zittern.
+- [ ] Command Bar: `game.Players.LocalPlayer.Character.Humanoid.Health = 0`; nach Respawn fliegen; unter dem neuen HumanoidRootPart genau je 1 `FlightLinearVelocity`, `FlightAlignOrientation`, `FlightAttachment`.
+- [ ] Keine Zahlenliterale für Tempo/Zeiten (Code-Review; nur benannte Epsilon-/UI-Konstanten).
+- [ ] Output ohne Errors/Warnings.
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- Task-Text nennt `Move.IdleDecelTime`, Config heisst `Move.DecelTime` (Task-Text anpassen).
+- Overlay zeigt gemessene `AssemblyLinearVelocity` (Physik-Ist); Kollisionen mit Baseplate verfälschen Messungen, in der Höhe testen.
+- Standard-Roblox-Kamera/-Steuerskript bleibt aktiv (T-003 ersetzt Kamera).
 
 ## Review
 <!-- reviewer -->
