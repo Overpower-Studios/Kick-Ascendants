@@ -540,12 +540,17 @@ end
 -- * active = true: Constraints an, PlatformStand an, AutoRotate aus. Mit `initialVelocity` startet currentVelocity
 --   dort (als Impuls markiert; Rampe/Blend/Override werden zurueckgesetzt); ohne den Wert bleibt currentVelocity
 --   erhalten, wenn schon aktiv, sonst 0.
--- * active = false: Constraints aus, PlatformStand aus, AutoRotate an. Die Soll-Geschwindigkeit wird dem Charakter als
+-- * active = false: Constraints aus, PlatformStand aus, AutoRotate an. Die Soll-Geschwindigkeit (oder `exitVelocity`, z. B.
+--   ohne Abwaertsanteil beim Aufsetzen, T-102; als Impuls zu verstehen) wird dem Charakter als
 --   Ist-Geschwindigkeit mitgegeben (Schwung bleibt; danach gilt die normale Physik).
 -- Wird nur von MovementState aufgerufen. Gibt false ohne Charakter / bei ungueltigem Wert zurueck.
-function FlightController.SetActive(active: boolean, label: string, initialVelocity: Vector3?): boolean
+function FlightController.SetActive(active: boolean, label: string, initialVelocity: Vector3?, exitVelocity: Vector3?): boolean
 	local current = session
-	if current == nil or (initialVelocity ~= nil and not isFiniteVector(initialVelocity)) then
+	if
+		current == nil
+		or (initialVelocity ~= nil and not isFiniteVector(initialVelocity))
+		or (exitVelocity ~= nil and not isFiniteVector(exitVelocity))
+	then
 		return false
 	end
 	current.label = label
@@ -578,7 +583,7 @@ function FlightController.SetActive(active: boolean, label: string, initialVeloc
 		current.align.Enabled = false
 		current.humanoid.PlatformStand = false
 		current.humanoid.AutoRotate = true
-		current.root.AssemblyLinearVelocity = current.currentVelocity
+		current.root.AssemblyLinearVelocity = exitVelocity or current.currentVelocity
 		current.currentVelocity = Vector3.zero
 		current.pendingInstant = nil
 		current.override = nil
@@ -616,6 +621,14 @@ function FlightController.GetVelocity(): Vector3
 		return Vector3.zero
 	end
 	return session.currentVelocity
+end
+
+-- Debug: Sprung-Zaehler und Spitzen-Beschleunigung (Studs/s^2) der nicht als Impuls markierten Frames.
+function FlightController.GetDebugStats(): (number, number)
+	if session == nil then
+		return 0, 0
+	end
+	return session.jumps, session.peakAccel
 end
 
 function FlightController.Start()

@@ -22,6 +22,7 @@ local player = Players.LocalPlayer
 local REACH_TOLERANCE = 2 -- Studs/s unter dem Grundtempo gilt als "Grundtempo erreicht"
 local STOP_SPEED = 1 -- Studs/s; darunter gilt das Tempo als "steht"
 local LOG_INTERVAL = 0.1 -- s; Abstand der Zeitreihen-Zeilen im Output
+local REACH_TOLERANCE_DESCENT = 1 -- Studs/s; Toleranz fuer "Segel-Werte erreicht"
 
 local FlightDebugTools = {}
 
@@ -204,6 +205,139 @@ local function onMovementChanged(newState: string, oldState: string)
 end
 
 
+
+-- ---------------------------------------------------------------------------
+-- Uebergangs-Aufzeichnung (T-102): bei JEDEM Zustandswechsel ausser Ground -> Flight (dafuer gibt es "Abheben")
+-- eine Zeile "Uebergang" sofort (Zeit, von -> nach, Tempo davor/erster Frame, Hoehe, Bodenabstand-Quelle) und nach
+-- TransitionMeasureSeconds (oder beim naechsten Wechsel) eine Zeitreihe mit Auswertung: Tempo im ersten Frame,
+-- Zeit bis waagr. 20 +-1 / vertikal -12 +-1 (Segel-Werte), Zeit bis Tempo < 1, hoechste Hoehe relativ zum Wechsel,
+-- Sprung-Zaehler-Zuwachs (Sollwert: 0) und Spitzen-Beschleunigung. t = 0 ist der Zustandswechsel.
+-- ---------------------------------------------------------------------------
+
+type TransitionSample = { t: number, height: number, soll: Vector3, ist: Vector3, state: string }
+
+local lastSoll = Vector3.zero -- Soll-Geschwindigkeit des vorigen Heartbeat ("Tempo davor")
+local transition: {
+	label: string,
+	t0: number,
+	y0: number,
+	before: Vector3,
+	jumps0: number,
+	samples: { TransitionSample },
+}? = nil
+
+local function finishTransition(rec: { label: string, t0: number, y0: number, before: Vector3, jumps0: number, samples: { TransitionSample } }, reason: string)
+	local samples = rec.samples
+	if #samples == 0 then
+		return
+	end
+	local tol = REACH_TOLERANCE_DESCENT
+	local config = FlightConfig.Descent
+	local tSegel: number? = nil
+	local tStop: number? = nil
+	local maxHeight, minHeight = -math.huge, math.huge
+	local lines = { ("[Uebergang %s] %s; Zeilen alle %.1f s (t=0 = Wechsel):"):format(rec.label, reason, LOG_INTERVAL) }
+	local nextLog = 0
+	for _, sample in samples do
+		local h = Vector3.new(sample.soll.X, 0, sample.soll.Z).Magnitude
+		if tSegel == nil and math.abs(h - config.HorizontalSpeed) <= tol and math.abs(sample.soll.Y + config.SinkSpeed) <= tol then
+			tSegel = sample.t
+		end
+		if tStop == nil and sample.soll.Magnitude < STOP_SPEED then
+			tStop = sample.t
+		end
+		maxHeight = math.max(maxHeight, sample.height)
+		minHeight = math.min(minHeight, sample.height)
+		if sample.t >= nextLog then
+			nextLog += LOG_INTERVAL
+			table.insert(
+				lines,
+				("  t=%.2f  %-8s Soll=%.1f (h %.1f, y %+.1f)  Ist=%.1f  Hoehe=%+.2f"):format(
+					sample.t,
+					sample.state,
+					sample.soll.Magnitude,
+					h,
+					sample.soll.Y,
+					sample.ist.Magnitude,
+					sample.height
+				)
+			)
+		end
+	end
+	local jumps, peak = FlightController.GetDebugStats()
+	local first = samples[1]
+	table.insert(
+		lines,
+		("  Auswertung: Tempo davor %.1f -> erster Frame %.1f (%.0f %%); Segel-Werte (%d/-%d +-%d) erreicht: %s; Tempo < %d: %s; Hoehe relativ: max %+.2f min %+.2f; Sprung-Zaehler +%d (Spitze %.0f)"):format(
+			rec.before.Magnitude,
+			first.soll.Magnitude,
+			if rec.before.Magnitude > 0 then first.soll.Magnitude / rec.before.Magnitude * 100 else 100,
+			config.HorizontalSpeed,
+			config.SinkSpeed,
+			tol,
+			if tSegel then ("%.2f s"):format(tSegel) else "nie",
+			STOP_SPEED,
+			if tStop then ("%.2f s"):format(tStop) else "nie",
+			maxHeight,
+			minHeight,
+			jumps - rec.jumps0,
+			peak
+		)
+	)
+	print(table.concat(lines, "\n"))
+end
+
+local function onTransitionHeartbeat()
+	local soll = FlightController.GetVelocity()
+	local rec = transition
+	if rec then
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if root == nil or not root:IsA("BasePart") then
+			transition = nil
+		else
+			local t = os.clock() - rec.t0
+			table.insert(rec.samples, {
+				t = t,
+				height = root.Position.Y - rec.y0,
+				soll = soll,
+				ist = root.AssemblyLinearVelocity,
+				state = MovementState.Get(),
+			})
+			if t >= FlightConfig.Debug.TransitionMeasureSeconds then
+				transition = nil
+				finishTransition(rec, "Aufzeichnung beendet")
+			end
+		end
+	end
+	lastSoll = soll
+end
+
+local function onTransitionChanged(newState: string, oldState: string)
+	local previous = transition
+	if previous then
+		transition = nil
+		finishTransition(previous, "vorzeitig beendet durch neuen Wechsel")
+	end
+	if newState == "Flight" and oldState == "Ground" then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root == nil or not root:IsA("BasePart") then
+		return
+	end
+	local jumps = FlightController.GetDebugStats()
+	local label = oldState .. " -> " .. newState
+	print(("[Uebergang %s] jetzt (Tempo davor %.1f, Sprung-Zaehler %d); Zeitreihe folgt nach %.0f s"):format(
+		label,
+		lastSoll.Magnitude,
+		jumps,
+		FlightConfig.Debug.TransitionMeasureSeconds
+	))
+	transition = { label = label, t0 = os.clock(), y0 = root.Position.Y, before = lastSoll, jumps0 = jumps, samples = {} }
+end
+
 -- Sprunghoehe im Bodengang (T-101): Luftphase von Verlassen bis Beruehren des Bodens. Gibt die maximale Hoehe ueber
 -- der Startposition aus (Kriterium: Einzeltipp-Sprung 7,2 +-1). Luftphasen unter Debug.JumpMinHeight (Stufen, kleine
 -- Faelle) und solche, die in den Flug muenden, werden verworfen.
@@ -298,6 +432,8 @@ function FlightDebugTools.Start()
 	RunService.Heartbeat:Connect(onTakeoffHeartbeat)
 	RunService.Heartbeat:Connect(onJumpHeartbeat)
 	MovementState.OnChanged(onMovementChanged)
+	MovementState.OnChanged(onTransitionChanged)
+	RunService.Heartbeat:Connect(onTransitionHeartbeat)
 end
 
 return FlightDebugTools

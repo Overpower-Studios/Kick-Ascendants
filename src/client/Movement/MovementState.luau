@@ -2,7 +2,7 @@
 -- Bewegungszustand (T-101): einzige Zustandsquelle fuer Movement/Combat/UI. Zustaende (Code-IDs):
 --   "Ground"  Bodengang: Humanoid laeuft/springt (Eingabe ueber FlightInput.GetMove -> Humanoid:Move), Flug-Constraints aus.
 --   "Flight"  Gleitflug (FlightController mit aktiven Constraints).
---   "Descent" Segelabstieg (erst T-102; hier nur reserviert, Zustand wird in T-101 nie gesetzt).
+--   "Descent" Segelabstieg (T-102, Modul Descent): Flug-Constraints aktiv, Provider gibt Segel-Ziel vor.
 --
 -- Lesen:
 --   MovementState.Get() -> State
@@ -10,7 +10,7 @@
 --   MovementState.OnChanged(callback(newState, oldState)) -> disconnect   (synchron im Frame des Wechsels)
 --   Attribut am LocalPlayer (nur lokal): FlightConfig.Attributes.MovementState = Code-ID
 -- Schreiben (nur Zustands-Module, nie Combat/UI):
---   MovementState.RequestToggle()  -- Doppeltipp-Wirkung: Ground <-> Flight (Descent: T-102)
+--   MovementState.RequestToggle()  -- Doppeltipp-Wirkung: Ground -> Flight, Flight -> Ground oder (ab MinHeight) Descent; Descent: Ausklinken (mit Sperre)
 --
 -- ZIEL-PROVIDER (Loesung fuer den einzelnen Provider-Slot des FlightController, gilt fuer T-102/T-105):
 -- MovementState ist der EINZIGE Aufrufer von FlightController.SetTargetProvider. Es installiert einen Dispatcher, der
@@ -27,7 +27,9 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = game:GetService("ReplicatedStorage").Shared
 local FlightConfig = require(Shared.Data.FlightConfig)
 
+local Descent = require(script.Parent.Descent)
 local FlightController = require(script.Parent.FlightController)
+local FlightDebugOverlay = require(script.Parent.FlightDebugOverlay)
 local FlightInput = require(script.Parent.FlightInput)
 
 local GROUND_MOVE_BINDING = "KickAscendantsGroundMove"
@@ -52,6 +54,8 @@ local started = false
 
 -- Abheb-Sprung: zusaetzlicher Aufwaertsanteil auf dem Flug-Ziel, bis HopHeight erreicht ist (oder HopDuration um).
 local hop: { startedAt: number, risen: number, speed: number }? = nil
+-- Bodenabstand (Fuesse) dieses Frames, nil = kein Boden in Reichweite oder kein Charakter (Anzeige + Entscheidungen).
+local groundDistance: number? = nil
 
 local function horizontal(vector: Vector3): Vector3
 	local flat = Vector3.new(vector.X, 0, vector.Z)
@@ -156,6 +160,18 @@ local function disableDefaultControls()
 	end
 end
 
+-- Geraeteklasse eines Eingabetyps: Maus und Tastatur teilen sich "Keyboard"; alles andere (Fokus, Accelerometer ...) nil.
+local function deviceClass(inputType: Enum.UserInputType): string?
+	if inputType == Enum.UserInputType.Keyboard or string.sub(inputType.Name, 1, 5) == "Mouse" then
+		return "Keyboard"
+	elseif inputType == Enum.UserInputType.Touch then
+		return "Touch"
+	elseif string.sub(inputType.Name, 1, 7) == "Gamepad" then
+		return "Gamepad"
+	end
+	return nil
+end
+
 -- Zustand fuer einen frischen Charakter (Spawn/Respawn): States.StartState.
 local function applyStartState()
 	hop = nil
@@ -172,6 +188,8 @@ end
 
 local function onSession(active: boolean, humanoid: Humanoid?, root: BasePart?)
 	hop = nil
+	groundDistance = nil
+	Descent.Reset()
 	if active then
 		currentHumanoid = humanoid
 		currentRoot = root
@@ -205,13 +223,114 @@ local function takeoff()
 	setState("Flight")
 end
 
-local function land()
-	-- T-101 vorlaeufig: Flug aus, normale Schwerkraft. T-102 ersetzt das in grosser Hoehe durch den Segelabstieg.
+-- Eintritt in den Segelabstieg. Schwung bleibt: aus dem Flug bleibt currentVelocity, aus dem Bodengang (Auffangen)
+-- startet currentVelocity bei der Ist-Geschwindigkeit (Impuls-Markierung nur fuer diesen Start). Danach gleitet
+-- BlendFromCurrent(BlendTime) im selben Frame auf die Segel-Werte (Nutzungsvertrag: Aufruf nach dem Zustandswechsel).
+local function enterDescent(fromGround: boolean)
+	local root = currentRoot
+	if root == nil then
+		return
+	end
+	hop = nil
+	local initial = if fromGround then root.AssemblyLinearVelocity else nil
+	if not FlightController.SetActive(true, "Descent", initial) then
+		return
+	end
+	Descent.NotifyEntered()
+	if not fromGround then
+		FlightInput.SuppressAscendUntilRelease() -- gehaltener zweiter Tipp zaehlt nicht als neuer Druck
+		-- Ein laufender Schub (Override) endet hier: currentVelocity ist bereits sein Tempo, es folgt der weiche Uebergang.
+		FlightController.ClearSpeedOverride()
+	end
+	setState("Descent")
+	FlightController.BlendFromCurrent(FlightConfig.Descent.BlendTime)
+end
+
+local function landOnGround()
 	hop = nil
 	FlightInput.SuppressAscendUntilRelease() -- gehaltener zweiter Tipp loest keinen Sprung aus
 	if FlightController.SetActive(false, "Ground") then
 		setState("Ground")
 	end
+end
+
+-- Doppeltipp im Flug: knapp ueber dem Boden direkt landen, sonst Einklappen in den Segelabstieg (mit Schwung).
+local function foldOrLand()
+	local character = player.Character
+	local humanoid = currentHumanoid
+	local root = currentRoot
+	if character == nil or humanoid == nil or root == nil then
+		return
+	end
+	if Descent.IsHighEnough(Descent.GetGroundDistance(character, root, humanoid)) then
+		enterDescent(false)
+	else
+		landOnGround()
+	end
+end
+
+-- Ausklinken: Segelabstieg -> Flug. Geschwindigkeit bleibt (inkl. Abwaertsanteil), Uebergang ins Flug-Ziel ueber
+-- BlendFromCurrent. Gesperrt fuer ExitLockTime nach dem Eintritt. Gibt true zurueck, wenn ausgeklinkt wurde.
+local function tryExitDescent(): boolean
+	if Descent.IsExitLocked() then
+		if FlightConfig.Debug.ShowOverlay then
+			print("[Segel] Ausklink-Tipp ignoriert (Sperrzeit nach Eintritt)")
+		end
+		return false
+	end
+	hop = nil
+	if not FlightController.SetActive(true, "Flight") then
+		return false
+	end
+	setState("Flight")
+	FlightController.BlendFromCurrent(FlightConfig.Descent.ExitToFlightTime)
+	return true
+end
+
+-- Aufsetzen: Segelabstieg -> Bodengang. Der Abwaertsanteil wird verworfen (kein Zurueckprallen); der waagrechte
+-- Schwung geht an den Charakter (bis T-105 uebernimmt ihn die einfache Roblox-Laufbewegung).
+local function landFromDescent()
+	local velocity = FlightController.GetVelocity()
+	FlightInput.SuppressAscendUntilRelease() -- ein noch gehaltener Druck loest keinen Sprung aus
+	if FlightController.SetActive(false, "Ground", nil, Vector3.new(velocity.X, 0, velocity.Z)) then
+		Descent.Reset()
+		setState("Ground")
+	end
+end
+
+-- Pro Frame: Bodenabstand, Aufsetzen (Descent) und Auffangen (Ground im freien Fall).
+local function watchStep()
+	local character = player.Character
+	local humanoid = currentHumanoid
+	local root = currentRoot
+	if character == nil or humanoid == nil or root == nil or humanoid.Health <= 0 then
+		groundDistance = nil
+		return
+	end
+	local distance = Descent.GetGroundDistance(character, root, humanoid)
+	groundDistance = distance
+	if state == "Descent" then
+		if Descent.IsGroundContact(distance, humanoid) then
+			landFromDescent()
+		end
+	elseif
+		state == "Ground"
+		and FlightConfig.States.AutoCatchFall
+		and humanoid:GetState() == Enum.HumanoidStateType.Freefall
+		and Descent.IsHighEnough(distance)
+	then
+		enterDescent(true)
+	end
+end
+
+-- Neuer Ascend-Druck (vor der Doppeltipp-Auswertung): im Segelabstieg ist er der Ausklink-Tipp und zaehlt nie fuer
+-- den Doppeltipp (auch nicht, wenn er wegen der Sperre ignoriert wird).
+local function onAscendPressed(): boolean
+	if state ~= "Descent" then
+		return false
+	end
+	tryExitDescent()
+	return true
 end
 
 -- Doppeltipp-Wirkung. Ohne lebenden Charakter / Session wirkungslos.
@@ -223,7 +342,9 @@ function MovementState.RequestToggle()
 	if state == "Ground" then
 		takeoff()
 	elseif state == "Flight" then
-		land()
+		foldOrLand()
+	elseif state == "Descent" then
+		tryExitDescent()
 	end
 end
 
@@ -260,12 +381,36 @@ function MovementState.Start()
 	player:SetAttribute(FlightConfig.Attributes.MovementState, state)
 	FlightInput.Start()
 	FlightController.SetTargetProvider(dispatch)
+	MovementState.RegisterStateProvider("Descent", Descent.Provider)
 	FlightController.OnSession(onSession)
+	FlightInput.OnAscendPressed(onAscendPressed)
 	FlightInput.OnToggleFlight(MovementState.RequestToggle)
 	RunService:BindToRenderStep(GROUND_MOVE_BINDING, GROUND_MOVE_PRIORITY, groundStep)
+	RunService.Heartbeat:Connect(watchStep)
+	if FlightConfig.Debug.ShowOverlay then
+		FlightDebugOverlay.SetExtraProvider(function(): string
+			local velocity = FlightController.GetVelocity()
+			local horizontalSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
+			local distance = groundDistance
+			return string.format(
+				"Horizontal: %.1f  Vertikal: %+.1f\nBodenabstand: %s",
+				horizontalSpeed,
+				velocity.Y,
+				if distance then string.format("%.1f", distance) else "kein Boden"
+			)
+		end)
+	end
 	task.spawn(disableDefaultControls)
-	UserInputService.LastInputTypeChanged:Connect(function()
-		task.spawn(disableDefaultControls)
+	-- Nur bei echtem Wechsel der Geraeteklasse (Tastatur/Gamepad/Touch), nicht bei Maus <-> Tastatur (Review R1).
+	-- task.defer: laeuft nach dem eigenen Handler des ControlModule.
+	local lastDeviceClass = deviceClass(UserInputService:GetLastInputType())
+	UserInputService.LastInputTypeChanged:Connect(function(inputType: Enum.UserInputType)
+		local class = deviceClass(inputType)
+		if class == nil or class == lastDeviceClass then
+			return
+		end
+		lastDeviceClass = class
+		task.defer(disableDefaultControls)
 	end)
 end
 
