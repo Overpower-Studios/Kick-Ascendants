@@ -40,6 +40,7 @@ local CrystalMode = {
 	DropScatterRadius = 6,
 	DropLifetime = 15,
 	CountsCarriedAtEnd = false,
+	LostOnDeathAttribute = "CrystalsLostOnDeath", -- Player-Attribut (T-038): beim Tod verlorene Kristalle, nur der Server setzt es
 
 	-- HUD (T-028)
 	VaultAlertBannerDuration = 2, -- Sekunden, Warnbanner bei VaultAlert

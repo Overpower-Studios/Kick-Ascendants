@@ -29,10 +29,18 @@ export type ResultConfig = {
 	RowHeight: number, -- virtuelle px, Spielerzeile (hoeher als in der Punktetafel: Platz fuer die Kennzeichnung)
 }
 
+export type RespawnConfig = {
+	DimTransparency: number, -- Transparenz der Abdunkelung waehrend der Wartezeit
+	BarWidth: number, -- virtuelle px
+	BarHeight: number, -- virtuelle px
+	MaxHoldAfterRespawn: number, -- s, so lange bleibt die Anzeige nach Ablauf hoechstens, bis CharacterAdded kommt
+}
+
 export type HudConfig = {
 	Health: HealthConfig,
 	Scoreboard: ScoreboardConfig,
 	Result: ResultConfig,
+	Respawn: RespawnConfig,
 }
 
 local config: HudConfig = {
@@ -60,6 +68,13 @@ local config: HudConfig = {
 		TableMaxWidth = 720,
 		BestRowStroke = 3,
 		RowHeight = 32,
+	},
+
+	Respawn = {
+		DimTransparency = 0.55,
+		BarWidth = 280,
+		BarHeight = 10,
+		MaxHoldAfterRespawn = 2,
 	},
 }
 

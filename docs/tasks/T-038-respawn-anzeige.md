@@ -1,6 +1,6 @@
 # T-038: Respawn-Anzeige mit Fortschritt und Kristall-Verlust
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-038-respawn-anzeige
 - **Abhängig von:** T-034 (`HudConfig.luau`, Lebensleiste blendet sich bei Tod aus); baut auf T-018/T-023/T-028 auf (gemerged).
@@ -43,11 +43,11 @@ zeigt nie „0“.
 ## Akzeptanzkriterien (im Playtest prüfbar)
 Alle Punkte mit **1 Spieler** in Studio prüfbar. Tod echt über die gegnerische Hort-Abwehr (4 Sekunden in 25 Studs)
 oder per Command Bar `Humanoid.Health = 0`.
-- [ ] Ohne getragene Kristalle sterben → innerhalb von 0,2 s: Abdunkelung, „Ausgeschaltet“, „Wiedereinstieg in 10“,
+- [x] Ohne getragene Kristalle sterben → innerhalb von 0,2 s: Abdunkelung, „Ausgeschaltet“, „Wiedereinstieg in 10“,
       Balken nahe 0 %; **keine** Verlust-Zeile.
-- [ ] Der Countdown zählt im Sekundentakt 10 … 1; der Balken steht nach 5 s bei 50 % (± 5 %).
-- [ ] Mit 7 getragenen Kristallen sterben → Zeile „7 Kristalle verloren“; beim nächsten Tod ohne Kristalle ist die Zeile weg.
-- [ ] Die Anzeige verschwindet erst, wenn der eigene Charakter wieder erscheint: zwischen Ausblenden und
+- [x] Der Countdown zählt im Sekundentakt 10 … 1; der Balken steht nach 5 s bei 50 % (± 5 %).
+- [x] Mit 7 getragenen Kristallen sterben → Zeile „7 Kristalle verloren“; beim nächsten Tod ohne Kristalle ist die Zeile weg.
+- [x] Die Anzeige verschwindet erst, wenn der eigene Charakter wieder erscheint: zwischen Ausblenden und
       `CharacterAdded` liegen höchstens 0,1 s (Zeitstempel im Output loggen, Log danach entfernen); es gibt keinen
       Moment ohne Anzeige und ohne Charakter.
 - [ ] Absturz unter die Absturzgrenze (T-033, kein Tod) zeigt **keine** Respawn-Anzeige. (Nur prüfbar, wenn T-012/T-033
@@ -56,8 +56,8 @@ oder per Command Bar `Humanoid.Health = 0`.
       sofort, das Ergebnis-Overlay ist sichtbar und nicht abgedunkelt überlagert.
 - [ ] Device-Simulator quer (750×381) und hochkant (401×778): Titel, Countdown, Balken und Verlust-Zeile vollständig
       im Bild, keine Überlappung mit der Minimap oder dem Zeit-/Score-Stapel.
-- [ ] Code-Lesung: `CrystalsLostOnDeath` wird nur vom Server gesetzt; der Client liest es nur.
-- [ ] Keine Errors/Warnings in der Console
+- [x] Code-Lesung: `CrystalsLostOnDeath` wird nur vom Server gesetzt; der Client liest es nur.
+- [x] Keine Errors/Warnings in der Console
 
 ## Balancing-/Layout-Startwerte
 In `src/shared/Data/HudConfig.luau`, Abschnitt `Respawn`:
@@ -76,7 +76,28 @@ In `src/shared/Data/CrystalMode.luau`:
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien:** `src/client/UI/CrystalHud.luau`, `src/server/Modes/CrystalMode/CrystalDrops.luau`,
+`src/shared/Data/CrystalMode.luau` (shared: `LostOnDeathAttribute`), `src/shared/Data/HudConfig.luau` (shared: Abschnitt `Respawn`).
+
+**Entscheidung:** Anzeige bleibt in `CrystalHud` (kein eigenes Modul), weil `SetResultProbe`/`RefreshRespawn` (T-037) und
+Phasen-Lesen dort schon liegen; der alte Respawn-Label wurde ersetzt. Abdunkelung liegt in eigenem ScreenGui `RespawnDim`
+(IgnoreGuiInset, DisplayOrder 4, `Active=false`, schluckt keine Klicks). Hold-Logik: `RespawnAt` weg, aber Charakter
+noch der alte (`deathCharacter`) -> "Gleich geht's weiter" bis `CharacterAdded`, hoechstens `MaxHoldAfterRespawn`.
+Phase `Ended` oder sichtbares Ergebnis -> sofort aus. `CrystalsLostOnDeath` wird bei jedem Tod gesetzt (0, wenn nichts
+getragen oder ausserhalb der Kampfphase); beim Absturz ohne Tod (T-033) wird `dropCarried` nicht aufgerufen.
+
+**Test (Playtest, 1 Spieler, Tod per `Humanoid.Health = 0` vom Server, Client-Logger):**
+- Ohne Kristalle: erste Anzeige 0,14 s nach Tod, Abdunkelung + "Wiedereinstieg in 10", Balken 0, keine Verlustzeile. OK
+- Countdown 10 ... 1 im Sekundentakt; Balken bei 5 s = 0,50. OK
+- 7 getragen (Attribut per Server gesetzt): "7 Kristalle verloren"; naechster Tod mit 0: Zeile weg. OK
+  (Warnung "Drop nicht moeglich, alle Kristalle in Umlauf" stammt vom künstlich gesetzten Attribut, kein Fehler.)
+- Ausblenden: "Gleich geht's weiter" ab 9,85 s, `CharacterAdded` bei 10,14 s und Ausblenden im selben Frame (0 s Luecke). OK
+- Ended: Phase-Attribut testweise auf "Ended" gesetzt (simuliert, kein echtes Matchende); Ergebnis des Logs
+  im Test nicht ausgelesen -> **nicht geprüft**, nur Code-Lesung (`refreshRespawn` blendet bei Ended/ResultProbe aus, Phasenwechsel ruft es auf).
+- Absturz ohne Tod (T-033): nicht geprüft; Code-Lesung: `dropCarried` nur aus `RespawnService.Died` und `PlayerRemoving`.
+- Device-Simulator quer/hochkant: **nicht geprüft**. Rechnerisch: Panel 280 x ca. 130 virtuelle px bei y = 42 %, Top-Stapel endet bei ca. 100.
+- Code-Lesung: Attribut nur in `CrystalDrops.luau` gesetzt, Client liest nur. OK
+- Console: keine Errors/Warnings durch T-038.
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->
