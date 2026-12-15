@@ -41,6 +41,7 @@ export type InputConfig = {
 	Gamepad: GamepadBindings,
 	Debug: DebugBindings,
 	StickDeadzone: number,
+	DoubleTapWindow: number,
 	TouchJoystickRadius: number,
 }
 
@@ -80,6 +81,7 @@ local config: InputConfig = {
 	}),
 
 	StickDeadzone = 0.15, -- Anteil 0..1 des Stick-Ausschlags -- Tuning (P)
+	DoubleTapWindow = 0.3, -- s; max. Abstand zweier Ascend-Tipps fuer den Doppeltipp (Flug an/aus) -- Tuning (P)
 	TouchJoystickRadius = 60, -- Pixel -- Tuning (P)
 }
 

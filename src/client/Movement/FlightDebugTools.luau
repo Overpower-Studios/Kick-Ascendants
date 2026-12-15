@@ -14,6 +14,7 @@ local InputConfig = require(Shared.Data.InputConfig)
 
 local FlightController = require(script.Parent.FlightController)
 local FlightInput = require(script.Parent.FlightInput)
+local MovementState = require(script.Parent.MovementState)
 
 local player = Players.LocalPlayer
 
@@ -105,6 +106,100 @@ local function finishMeasurement(m: { samples: { Sample }, label: string })
 	print(table.concat(lines, "\n"))
 end
 
+
+-- ---------------------------------------------------------------------------
+-- Abheb-Aufzeichnung (T-101): startet bei jedem Wechsel Ground -> Flight (Doppeltipp) und schreibt nach
+-- TakeoffMeasureSeconds eine Zeitreihe (alle LOG_INTERVAL s) mit relativer Hoehe, waagrechtem Soll/Ist-Tempo,
+-- Vertikaltempo und dem Sprung-Zaehler-relevanten Soll. t = 0 ist der Zustandswechsel (Rueckruf im selben Frame wie der
+-- zweite Tipp, daher entspricht der Zeitstempel dem Tipp).
+-- ---------------------------------------------------------------------------
+
+type TakeoffSample = { t: number, height: number, sollH: number, istH: number, sollY: number, istY: number }
+
+local takeoffRecording: { t0: number, y0: number, samples: { TakeoffSample } }? = nil
+
+local function onTakeoffHeartbeat()
+	local rec = takeoffRecording
+	if rec == nil then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root == nil or not root:IsA("BasePart") then
+		takeoffRecording = nil
+		return
+	end
+	local t = os.clock() - rec.t0
+	local soll = FlightController.GetVelocity()
+	local ist = root.AssemblyLinearVelocity
+	table.insert(rec.samples, {
+		t = t,
+		height = root.Position.Y - rec.y0,
+		sollH = Vector3.new(soll.X, 0, soll.Z).Magnitude,
+		istH = Vector3.new(ist.X, 0, ist.Z).Magnitude,
+		sollY = soll.Y,
+		istY = ist.Y,
+	})
+	if t < FlightConfig.Debug.TakeoffMeasureSeconds then
+		return
+	end
+	takeoffRecording = nil
+	local lines = { ("[Messung Abheben] t=0 = Zustandswechsel; Hoehe relativ zum Wechsel; Zeilen alle %.1f s:"):format(LOG_INTERVAL) }
+	local nextLog = 0
+	local firstSollH = rec.samples[1].sollH
+	local peak, tPeak, hAt035 = -math.huge, 0, 0
+	local hoverMin, hoverMax = math.huge, -math.huge
+	for _, sample in rec.samples do
+		if sample.height > peak then
+			peak, tPeak = sample.height, sample.t
+		end
+		if sample.t <= 0.35 then
+			hAt035 = sample.height
+		end
+		-- Schwebe-Fenster: ab 1 s (Anstieg und Auslauf vorbei) bis zum Ende
+		if sample.t >= 1 then
+			hoverMin = math.min(hoverMin, sample.height)
+			hoverMax = math.max(hoverMax, sample.height)
+		end
+		if sample.t >= nextLog then
+			nextLog += LOG_INTERVAL
+			table.insert(
+				lines,
+				("  t=%.2f  Hoehe=%+.2f  waagr. Soll=%.1f Ist=%.1f  vertikal Soll=%+.1f Ist=%+.1f"):format(
+					sample.t,
+					sample.height,
+					sample.sollH,
+					sample.istH,
+					sample.sollY,
+					sample.istY
+				)
+			)
+		end
+	end
+	table.insert(
+		lines,
+		("  Auswertung: waagr. Soll im ersten Frame %.1f; Hoehe bei t<=0.35: %+.2f; Scheitel %+.2f bei t=%.2f; Schwebe-Schwankung (t>=1 s): %.2f Studs"):format(
+			firstSollH,
+			hAt035,
+			peak,
+			tPeak,
+			if hoverMax >= hoverMin then hoverMax - hoverMin else 0
+		)
+	)
+	print(table.concat(lines, "\n"))
+end
+
+local function onMovementChanged(newState: string, oldState: string)
+	if newState == "Flight" and oldState == "Ground" then
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			takeoffRecording = { t0 = os.clock(), y0 = root.Position.Y, samples = {} }
+			print("[Messung Abheben] laeuft ab jetzt " .. FlightConfig.Debug.TakeoffMeasureSeconds .. " s")
+		end
+	end
+end
+
 local function onHeartbeat()
 	local m = measurement
 	if m == nil then
@@ -166,6 +261,8 @@ function FlightDebugTools.Start()
 	end
 	UserInputService.InputBegan:Connect(onInput)
 	RunService.Heartbeat:Connect(onHeartbeat)
+	RunService.Heartbeat:Connect(onTakeoffHeartbeat)
+	MovementState.OnChanged(onMovementChanged)
 end
 
 return FlightDebugTools

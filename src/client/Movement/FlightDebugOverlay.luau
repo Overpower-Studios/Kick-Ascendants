@@ -8,7 +8,7 @@ local FlightConfig = require(game:GetService("ReplicatedStorage").Shared.Data.Fl
 local OVERLAY_NAME = "FlightDebugOverlay"
 local TEXT_SIZE = 18
 local PADDING_OFFSET = UDim2.fromOffset(12, 12)
-local LABEL_SIZE = UDim2.fromOffset(280, 120)
+local LABEL_SIZE = UDim2.fromOffset(300, 145)
 
 local FlightDebugOverlay = {}
 FlightDebugOverlay.__index = FlightDebugOverlay
@@ -57,15 +57,17 @@ function FlightDebugOverlay.Update(
 	speed: number,
 	height: number,
 	state: string,
+	movementState: string,
 	accel: number,
 	peakAccel: number,
 	jumps: number
 )
 	self._label.Text = string.format(
-		"Tempo: %.1f studs/s\nHoehe: %.1f\nZustand: %s\nBeschleunigung: %.0f studs/s2 (Spitze %.0f)\nSprünge: %d",
+		"Tempo: %.1f studs/s\nHoehe: %.1f\nZustand: %s\nBewegung: %s\nBeschleunigung: %.0f studs/s2 (Spitze %.0f)\nSprünge: %d",
 		speed,
 		height,
 		state,
+		movementState,
 		accel,
 		peakAccel,
 		jumps

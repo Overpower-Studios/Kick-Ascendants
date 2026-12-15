@@ -63,6 +63,8 @@ export type AttributesConfig = {
 	IsBoosting: string,
 	IsDashing: string,
 	FlightSpeedMultiplier: string,
+	MovementState: string,
+	MovementState: string,
 }
 
 export type DebugConfig = {
@@ -74,11 +76,26 @@ export type DebugConfig = {
 	TestBlendDuration: number,
 	MeasureSeconds: number,
 	MeasureArmSeconds: number,
+	TakeoffMeasureSeconds: number,
 }
 
 export type BlendConfig = {
 	ArmThreshold: number,
 	RetargetThreshold: number,
+}
+
+export type WalkConfig = {
+	Speed: number,
+	JumpHeight: number,
+}
+
+export type TakeoffConfig = {
+	HopHeight: number,
+	HopDuration: number,
+}
+
+export type StatesConfig = {
+	StartState: "Ground" | "Flight",
 }
 
 export type SetupConfig = {
@@ -98,6 +115,9 @@ export type FlightConfig = {
 	Debug: DebugConfig,
 	Blend: BlendConfig,
 	Setup: SetupConfig,
+	Walk: WalkConfig,
+	Takeoff: TakeoffConfig,
+	States: StatesConfig,
 }
 
 local config: FlightConfig = {
@@ -158,6 +178,7 @@ local config: FlightConfig = {
 		IsBoosting = "IsBoosting", -- Attribut-Name (String)
 		IsDashing = "IsDashing", -- Attribut-Name (String)
 		FlightSpeedMultiplier = "FlightSpeedMultiplier", -- Attribut-Name (String)
+		MovementState = "MovementState", -- Attribut-Name (String); lokales LocalPlayer-Attribut mit der Code-ID des Bewegungszustands
 	}),
 
 	Debug = table.freeze({
@@ -169,6 +190,7 @@ local config: FlightConfig = {
 		TestBlendDuration = 1.0, -- s; Debug-Taste Blend-Test -- Tuning (P)
 		MeasureSeconds = 3, -- s; Dauer der Mess-Aufzeichnung (Output) -- Tuning (P)
 		MeasureArmSeconds = 10, -- s; max. Wartezeit auf den Eingabewechsel nach "Messung scharf" -- Tuning (P)
+		TakeoffMeasureSeconds = 6, -- s; Dauer der Abheb-Aufzeichnung (Output), deckt "5 s schweben" ab -- Tuning (P)
 	}),
 
 	Blend = table.freeze({
@@ -178,6 +200,20 @@ local config: FlightConfig = {
 
 	Setup = table.freeze({
 		CharacterWaitTimeout = 5, -- s; max. Wartezeit auf Humanoid/HumanoidRootPart beim Setup (Respawn) -- Tuning (P)
+	}),
+
+	Walk = table.freeze({
+		Speed = 16, -- Studs/s; Lauftempo am Boden (Roblox-Standard als Start) -- Tuning (P)
+		JumpHeight = 7.2, -- Studs; Sprunghoehe am Boden (Humanoid.JumpHeight); muss unter Descent.MinHeight bleiben (T-102) -- Tuning (P)
+	}),
+
+	Takeoff = table.freeze({
+		HopHeight = 6, -- Studs; Anstieg des Abheb-Sprungs -- Tuning (P)
+		HopDuration = 0.25, -- s; Obergrenze der Dauer des Aufwaertsanteils (Anstieg endet frueher, sobald HopHeight erreicht ist) -- Tuning (P)
+	}),
+
+	States = table.freeze({
+		StartState = "Ground", -- Zustand beim Spawn: "Ground" | "Flight" (GDD F14)
 	}),
 }
 
