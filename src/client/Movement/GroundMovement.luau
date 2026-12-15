@@ -12,6 +12,8 @@
 -- Regeln (alle Werte in FlightConfig.Walk):
 --   * Ziel = Eingaberichtung (kamerarelativ, waagrecht) x Walk.Speed x Multiplikator; Rate Walk.Speed / AccelTime bei
 --     Eingabe (Anlaufen, Richtungswechsel), Walk.Speed / DecelTime ohne Eingabe. Gilt auch nach einem normalen Sprung.
+--   * Kraftgrenze: LinearVelocity.MaxForce = AssemblyMass x Walk.MaxForce (pro Masse). Blockade (Soll laenger als
+--     Walk.BlockedTime um > BlockedSpeedGap ueber dem Ist) fuehrt das Soll aufs Ist zurueck. Sitzen/Ragdoll: Constraint aus.
 --   * Liegt das Tempo ueber Walk.Speed (Landung, Impulse), sinkt der Betrag mit Walk.OverspeedDecel (oder einer
 --     uebergebenen Auslauf-Rate), die Richtung folgt der Eingabe mit der normalen Rate. Am Boden entsteht Tempo nur durch
 --     Impulse; es gibt keinen Weg, hier Schwung aufzubauen (Boden ist nicht die Schwung-Buehne).
@@ -111,7 +113,7 @@ local function ensureInstances(newRoot: BasePart)
 	constraint.PrimaryTangentAxis = Vector3.xAxis
 	constraint.SecondaryTangentAxis = Vector3.zAxis
 	constraint.PlaneVelocity = Vector2.zero
-	constraint.MaxForce = FlightConfig.Physics.LinearMaxForce
+	constraint.MaxForce = newRoot.AssemblyMass * FlightConfig.Walk.MaxForce -- wird pro Frame nachgefuehrt (Masse aendert sich)
 	constraint.Enabled = false
 	constraint.Parent = newRoot
 
@@ -142,17 +144,65 @@ local function inputDirection(): Vector3
 	return direction
 end
 
+-- Humanoid-Zustaende, in denen die Boden-Constraint wirken darf (Laufen, Springen, Fallen, Landen). In allen anderen
+-- (Sitzen, Ragdoll/Physics, Klettern, Schwimmen, Tod ...) ist sie aus und das Soll folgt dem Ist.
+local ALLOWED_STATES: { [Enum.HumanoidStateType]: boolean } = {
+	[Enum.HumanoidStateType.Running] = true,
+	[Enum.HumanoidStateType.RunningNoPhysics] = true,
+	[Enum.HumanoidStateType.Jumping] = true,
+	[Enum.HumanoidStateType.Freefall] = true,
+	[Enum.HumanoidStateType.Landed] = true,
+	[Enum.HumanoidStateType.GettingUp] = true,
+}
+
+-- Dreht `direction` hoechstens um `maxAngle` (rad) auf `targetDirection` (beide normiert, waagrecht).
+local function rotateToward(direction: Vector3, targetDirection: Vector3, maxAngle: number): Vector3
+	local cosine = math.clamp(direction:Dot(targetDirection), -1, 1)
+	if math.acos(cosine) <= maxAngle then
+		return targetDirection
+	end
+	local side = targetDirection - direction * cosine
+	if side.Magnitude < DIRECTION_EPSILON then
+		side = direction:Cross(Vector3.yAxis) -- Gegenrichtung: beliebige, stabile Drehseite
+	end
+	return (direction * math.cos(maxAngle) + side.Unit * math.sin(maxAngle)).Unit
+end
+
+local function actualHorizontal(currentRoot: BasePart): Vector3
+	return horizontalVector(currentRoot.AssemblyLinearVelocity)
+end
+
+local blockedTime = 0 -- s, die das Soll dauerhaft ueber dem Ist (in Bewegungsrichtung) liegt
+
 local function step(dt: number)
 	local currentRoot = root
 	local currentHumanoid = humanoid
-	if not active or currentRoot == nil or currentHumanoid == nil or dt <= 0 then
+	local constraint = linearVelocity
+	if not active or currentRoot == nil or currentHumanoid == nil or constraint == nil or dt <= 0 then
 		return
 	end
 	if currentHumanoid.Health <= 0 then
 		return
 	end
 
-	local walk = FlightConfig.Walk.Speed * speedMultiplier
+	-- Sitzen/Ragdoll/Klettern ...: Constraint aus, Soll folgt dem Ist (keine Fremdsteuerung, kein Sprung beim Zurueckkehren).
+	if currentHumanoid.SeatPart ~= nil or not ALLOWED_STATES[currentHumanoid:GetState()] then
+		constraint.Enabled = false
+		local before = velocity
+		velocity = actualHorizontal(currentRoot)
+		override = nil
+		exitRate = nil
+		blockedTime = 0
+		impulsePending = false
+		FlightController.ReportGroundAccel((velocity - before).Magnitude / dt, true)
+		return
+	end
+	constraint.Enabled = true
+	-- Kraftgrenze pro Masse (Walk.MaxForce): die Constraint drueckt nie haerter als noetig gegen Waende/Gegner.
+	constraint.MaxForce = currentRoot.AssemblyMass * FlightConfig.Walk.MaxForce
+
+	local config = FlightConfig.Walk
+	local walk = config.Speed * speedMultiplier
 	local direction = inputDirection()
 	local hasInput = direction.Magnitude > DIRECTION_EPSILON
 	local previous = velocity
@@ -175,23 +225,51 @@ local function step(dt: number)
 			current.fresh = false
 			isImpulse = true
 		end
+		blockedTime = 0
 	else
 		local speed = velocity.Magnitude
-		local rate = if hasInput then walk / FlightConfig.Walk.AccelTime else walk / FlightConfig.Walk.DecelTime
-		local nextVelocity = moveToward(velocity, direction * walk, rate * dt)
 		if speed > walk then
-			-- Ueberschuss: der Betrag sinkt hoechstens mit der Abbau-Rate (nie unter Walk.Speed durch diese Regel),
-			-- die Richtung folgt ueber die normale Rate (Rampe oben).
-			local limit = math.max(walk, speed - (exitRate or FlightConfig.Walk.OverspeedDecel) * dt)
-			if nextVelocity.Magnitude > limit then
-				nextVelocity = nextVelocity.Unit * limit
+			-- Ueberschuss: Betrag und Richtung getrennt. Betrag sinkt NUR mit OverspeedDecel (oder der Auslauf-Rate eines
+			-- Impulses), nie unter Walk.Speed durch diese Regel. Richtung dreht mit der normalen Rate (walk / AccelTime
+			-- als Quer-Beschleunigung) zur Eingabe, ohne Eingabe bleibt sie.
+			local unit = velocity / speed
+			if hasInput then
+				unit = rotateToward(unit, direction.Unit, (walk / config.AccelTime) * dt / speed)
 			end
+			velocity = unit * math.max(walk, speed - (exitRate or config.OverspeedDecel) * dt)
 		else
 			exitRate = nil
+			local rate = if hasInput then walk / config.AccelTime else walk / config.DecelTime
+			velocity = moveToward(velocity, direction * walk, rate * dt)
 		end
-		velocity = nextVelocity
 	end
 	velocity = horizontalVector(Momentum.ClampAbsolute(velocity))
+
+	-- Impulse (Landung ausgenommen, dort ist Soll = Ist) wirken physisch sofort: die Constraint ist kraftbegrenzt und
+	-- koennte einen Sprung im Soll sonst nur langsam nachfahren.
+	if isImpulse then
+		local actual = currentRoot.AssemblyLinearVelocity
+		currentRoot.AssemblyLinearVelocity = Vector3.new(velocity.X, actual.Y, velocity.Z)
+		blockedTime = 0
+	elseif velocity.Magnitude > SPEED_EPSILON then
+		-- Blockade (Wand, Stufe, Gegner): liegt das Ist laengs der Bewegung dauerhaft deutlich unter dem Soll, folgt das Soll
+		-- dem Ist, damit man nicht klebt oder hinter dem Hindernis "aufgeladen" davonschiesst.
+		local unit = velocity.Unit
+		local along = actualHorizontal(currentRoot):Dot(unit)
+		if velocity.Magnitude - along > config.BlockedSpeedGap then
+			blockedTime += dt
+			if blockedTime >= config.BlockedTime then
+				blockedTime = 0
+				local actual = actualHorizontal(currentRoot)
+				if actual.Magnitude < velocity.Magnitude then
+					velocity = actual
+					isImpulse = true -- gewollter Sprung im Soll (auf den Ist-Wert), kein Zaehler-Treffer
+				end
+			end
+		else
+			blockedTime = 0
+		end
+	end
 
 	-- Humanoid: Blickrichtung/Lauf-Animation folgen dem Tempo; ohne Tempo der Eingabe.
 	local speed = velocity.Magnitude
@@ -214,6 +292,7 @@ function GroundMovement.Enter(newRoot: BasePart?, newHumanoid: Humanoid?): boole
 	humanoid = newHumanoid
 	ensureInstances(newRoot)
 	override = nil
+	blockedTime = 0
 	exitRate = nil
 	velocity = horizontalVector(Momentum.ClampAbsolute(horizontalVector(newRoot.AssemblyLinearVelocity)))
 	impulsePending = true
@@ -221,6 +300,7 @@ function GroundMovement.Enter(newRoot: BasePart?, newHumanoid: Humanoid?): boole
 	writeVelocity()
 	local constraint = linearVelocity
 	if constraint then
+		constraint.MaxForce = newRoot.AssemblyMass * FlightConfig.Walk.MaxForce
 		constraint.Enabled = true
 	end
 	return true
@@ -231,6 +311,7 @@ function GroundMovement.Exit()
 	active = false
 	velocity = Vector3.zero
 	override = nil
+	blockedTime = 0
 	exitRate = nil
 	impulsePending = false
 	local constraint = linearVelocity
@@ -248,6 +329,7 @@ function GroundMovement.Reset()
 	active = false
 	velocity = Vector3.zero
 	override = nil
+	blockedTime = 0
 	exitRate = nil
 	impulsePending = false
 	destroyInstances()
@@ -273,6 +355,7 @@ function GroundMovement.ApplyImpulse(newVelocity: Vector3): boolean
 	end
 	velocity = horizontalVector(Momentum.ClampAbsolute(horizontalVector(newVelocity)))
 	override = nil
+	blockedTime = 0
 	exitRate = nil
 	impulsePending = true
 	return true

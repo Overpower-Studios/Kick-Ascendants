@@ -133,6 +133,9 @@ export type WalkConfig = {
 	AccelTime: number,
 	DecelTime: number,
 	OverspeedDecel: number,
+	MaxForce: number,
+	BlockedSpeedGap: number,
+	BlockedTime: number,
 }
 
 export type TakeoffConfig = {
@@ -280,6 +283,9 @@ local config: FlightConfig = {
 		AccelTime = 0.25, -- s; Zeit 0 -> Walk.Speed und Richtungswechsel am Boden (= 64 Studs/s^2, GDD F26, T-105) -- Tuning (P)
 		DecelTime = 0.2, -- s; Zeit Walk.Speed -> 0 ohne Eingabe (= 80 Studs/s^2, GDD F26, T-105) -- Tuning (P)
 		OverspeedDecel = 100, -- Studs/s^2; Abbau des waagrechten Tempos ueber Walk.Speed am Boden (Landung, Impulse; T-105) -- Tuning (P)
+		MaxForce = 150, -- Studs/s^2 (Kraft PRO MASSE: GroundMovement setzt LinearVelocity.MaxForce = AssemblyMass x Wert); begrenzt, wie hart die Boden-Constraint gegen Hindernisse/Gegner drueckt; muss ueber allen Boden-Raten liegen (Assert) -- Tuning (P)
+		BlockedSpeedGap = 8, -- Studs/s; Soll liegt mehr als so viel ueber dem Ist in Bewegungsrichtung = blockiert (Wand, Stufe, Gegner) -- Tuning (P)
+		BlockedTime = 0.15, -- s; so lange dauerhaft blockiert, dann folgt das Soll dem Ist (kurze Stufen-Verzoegerungen zaehlen nicht) -- Tuning (P)
 	}),
 
 	Takeoff = table.freeze({
@@ -348,6 +354,13 @@ assert(
 assert(
 	config.Walk.Speed > 0 and config.Walk.AccelTime > 0 and config.Walk.DecelTime > 0 and config.Walk.OverspeedDecel > 0,
 	"FlightConfig: Walk.Speed, Walk.AccelTime, Walk.DecelTime und Walk.OverspeedDecel muessen > 0 sein"
+)
+
+assert(
+	config.Walk.MaxForce > math.max(config.Walk.OverspeedDecel, config.Walk.Speed / config.Walk.AccelTime, config.Walk.Speed / config.Walk.DecelTime)
+		and config.Walk.BlockedSpeedGap > 0
+		and config.Walk.BlockedTime > 0,
+	"FlightConfig: Walk.MaxForce muss groesser als Walk.OverspeedDecel und die Boden-Raten (Speed/AccelTime, Speed/DecelTime) sein; Walk.BlockedSpeedGap und Walk.BlockedTime muessen > 0 sein"
 )
 
 return table.freeze(config)

@@ -180,7 +180,7 @@ local function step(dt: number)
 				current.root.Position.Y,
 				current.state,
 				current.label,
-				0,
+				current.accel,
 				current.peakAccel,
 				current.jumps
 			)

@@ -25,8 +25,26 @@ local STOP_SPEED = 1 -- Studs/s; darunter gilt das Tempo als "steht"
 local LOG_INTERVAL = 0.1 -- s; Abstand der Zeitreihen-Zeilen im Output
 local MIN_LOOK_LENGTH = 1e-3 -- darunter (Blick senkrecht) gibt es keine waagrechte Richtung
 local REACH_TOLERANCE_DESCENT = 1 -- Studs/s; Toleranz fuer "Segel-Werte erreicht"
+local REACH_TOLERANCE_GROUND = 1 -- Studs/s; Toleranz fuer "Lauftempo erreicht" am Boden (T-105)
+local STOP_SPEED_GROUND = 0.5 -- Studs/s; am Boden gilt das Tempo darunter als "steht" (T-105)
 
 local FlightDebugTools = {}
+
+-- Soll-/Ist-Tempo je Zustand (T-105): am Boden liegt das Soll bei GroundMovement (waagrecht), das Ist wird waagrecht gelesen.
+local function currentSoll(): Vector3
+	if MovementState.Is("Ground") then
+		return GroundMovement.GetVelocity()
+	end
+	return FlightController.GetVelocity()
+end
+
+local function currentIst(root: BasePart): Vector3
+	local v = root.AssemblyLinearVelocity
+	if MovementState.Is("Ground") then
+		return Vector3.new(v.X, 0, v.Z)
+	end
+	return v
+end
 
 type Sample = { t: number, speed: number, velocity: Vector3, actual: number }
 
@@ -36,6 +54,7 @@ local measurement: {
 	t0: number?,
 	samples: { Sample },
 	label: string,
+	ground: boolean,
 }? = nil
 
 local function startMeasurement(label: string, immediate: boolean)
@@ -46,6 +65,7 @@ local function startMeasurement(label: string, immediate: boolean)
 		t0 = if immediate then now else nil,
 		samples = {},
 		label = label,
+		ground = MovementState.Is("Ground"),
 	}
 	if immediate then
 		print(("[Messung %s] laeuft ab jetzt %.1f s"):format(label, FlightConfig.Debug.MeasureSeconds))
@@ -57,7 +77,7 @@ local function startMeasurement(label: string, immediate: boolean)
 	end
 end
 
-local function finishMeasurement(m: { samples: { Sample }, label: string })
+local function finishMeasurement(m: { samples: { Sample }, label: string, ground: boolean })
 	local samples = m.samples
 	-- Minimum des Tempos (bei W -> S der Durchgang durch 0)
 	local minSpeed, minT = math.huge, 0
@@ -66,12 +86,19 @@ local function finishMeasurement(m: { samples: { Sample }, label: string })
 			minSpeed, minT = sample.speed, sample.t
 		end
 	end
-	local reachSpeed = FlightConfig.Move.BaseSpeed - REACH_TOLERANCE
+	-- Am Boden (T-105) gelten Walk.Speed und die engere Stopp-Schwelle, im Flug Grundtempo.
+	local reachSpeed = if m.ground then FlightConfig.Walk.Speed - REACH_TOLERANCE_GROUND else FlightConfig.Move.BaseSpeed - REACH_TOLERANCE
+	local stopSpeed = if m.ground then STOP_SPEED_GROUND else STOP_SPEED
+	local settleSpeed = FlightConfig.Walk.Speed + REACH_TOLERANCE_GROUND
+	local tSettle: number? = nil -- Boden: erster Zeitpunkt mit Tempo <= Walk.Speed + Toleranz (Ueberschuss-Abbau)
 	local tReach: number? = nil
 	local tStop: number? = nil
 	for _, sample in samples do
-		if tStop == nil and sample.speed < STOP_SPEED then
+		if tStop == nil and sample.speed < stopSpeed then
 			tStop = sample.t
+		end
+		if m.ground and tSettle == nil and sample.speed <= settleSpeed then
+			tSettle = sample.t
 		end
 		if tReach == nil and sample.t >= minT and sample.speed >= reachSpeed then
 			tReach = sample.t
@@ -97,15 +124,18 @@ local function finishMeasurement(m: { samples: { Sample }, label: string })
 	end
 	table.insert(
 		lines,
-		("  Auswertung: min Tempo %.1f bei t=%.2f s; t(Tempo < %d) = %s; t(Tempo >= %.0f nach dem Minimum) = %s"):format(
+		("  Auswertung: min Tempo %.1f bei t=%.2f s; t(Tempo < %g) = %s; t(Tempo >= %.0f nach dem Minimum) = %s"):format(
 			minSpeed,
 			minT,
-			STOP_SPEED,
+			stopSpeed,
 			if tStop then ("%.2f s"):format(tStop) else "nie",
 			reachSpeed,
 			if tReach then ("%.2f s"):format(tReach) else "nie"
 		)
 	)
+	if m.ground then
+		table.insert(lines, ("  Boden: t(Tempo <= %g, Ueberschuss abgebaut) = %s"):format(settleSpeed, if tSettle then ("%.2f s"):format(tSettle) else "nie"))
+	end
 	print(table.concat(lines, "\n"))
 end
 
@@ -226,15 +256,18 @@ local transition: {
 	before: Vector3,
 	jumps0: number,
 	samples: { TransitionSample },
+	toGround: boolean,
 }? = nil
 
-local function finishTransition(rec: { label: string, t0: number, y0: number, before: Vector3, jumps0: number, samples: { TransitionSample } }, reason: string)
+local function finishTransition(rec: { label: string, t0: number, y0: number, before: Vector3, jumps0: number, samples: { TransitionSample }, toGround: boolean }, reason: string)
 	local samples = rec.samples
 	if #samples == 0 then
 		return
 	end
 	local tol = REACH_TOLERANCE_DESCENT
 	local config = FlightConfig.Descent
+	local stopSpeed = if rec.toGround then STOP_SPEED_GROUND else STOP_SPEED
+	local tWalk: number? = nil -- Zustand Ground: Zeit bis waagr. Walk.Speed +- Toleranz
 	local tSegel: number? = nil
 	local tStop: number? = nil
 	local maxHeight, minHeight = -math.huge, math.huge
@@ -245,7 +278,10 @@ local function finishTransition(rec: { label: string, t0: number, y0: number, be
 		if tSegel == nil and math.abs(h - config.HorizontalSpeed) <= tol and math.abs(sample.soll.Y + config.SinkSpeed) <= tol then
 			tSegel = sample.t
 		end
-		if tStop == nil and sample.soll.Magnitude < STOP_SPEED then
+		if rec.toGround and tWalk == nil and h <= FlightConfig.Walk.Speed + REACH_TOLERANCE_GROUND then
+			tWalk = sample.t
+		end
+		if tStop == nil and (if rec.toGround then h else sample.soll.Magnitude) < stopSpeed then
 			tStop = sample.t
 		end
 		maxHeight = math.max(maxHeight, sample.height)
@@ -286,11 +322,22 @@ local function finishTransition(rec: { label: string, t0: number, y0: number, be
 			peak
 		)
 	)
+	if rec.toGround then
+		table.insert(
+			lines,
+			("  Boden: Zeit bis waagr. Soll <= %g (Lauftempo + Toleranz): %s; Zeit bis < %g: %s (jeweils ab Wechsel)"):format(
+				FlightConfig.Walk.Speed + REACH_TOLERANCE_GROUND,
+				if tWalk then ("%.2f s"):format(tWalk) else "nie",
+				stopSpeed,
+				if tStop then ("%.2f s"):format(tStop) else "nie"
+			)
+		)
+	end
 	print(table.concat(lines, "\n"))
 end
 
 local function onTransitionHeartbeat()
-	local soll = FlightController.GetVelocity()
+	local soll = currentSoll()
 	local rec = transition
 	if rec then
 		local character = player.Character
@@ -303,7 +350,7 @@ local function onTransitionHeartbeat()
 				t = t,
 				height = root.Position.Y - rec.y0,
 				soll = soll,
-				ist = root.AssemblyLinearVelocity,
+				ist = currentIst(root),
 				state = MovementState.Get(),
 			})
 			if t >= FlightConfig.Debug.TransitionMeasureSeconds then
@@ -337,7 +384,7 @@ local function onTransitionChanged(newState: string, oldState: string)
 		jumps,
 		FlightConfig.Debug.TransitionMeasureSeconds
 	))
-	transition = { label = label, t0 = os.clock(), y0 = root.Position.Y, before = lastSoll, jumps0 = jumps, samples = {} }
+	transition = { label = label, t0 = os.clock(), y0 = root.Position.Y, before = lastSoll, jumps0 = jumps, samples = {}, toGround = newState == "Ground" }
 end
 
 -- Sprunghoehe im Bodengang (T-101): Luftphase von Verlassen bis Beruehren des Bodens. Gibt die maximale Hoehe ueber
@@ -530,9 +577,13 @@ local function onHeartbeat()
 	local t = now - t0
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
-	local actual = if root and root:IsA("BasePart") then root.AssemblyLinearVelocity.Magnitude else 0
+	local actual = 0
+	if root and root:IsA("BasePart") then
+		local v = root.AssemblyLinearVelocity
+		actual = if MovementState.Is("Ground") then Vector3.new(v.X, 0, v.Z).Magnitude else v.Magnitude
+	end
 	-- Im Bodengang (T-105) liegt das Soll-Tempo bei GroundMovement, nicht im FlightController.
-	local soll = if MovementState.Is("Ground") then GroundMovement.GetVelocity() else FlightController.GetVelocity()
+	local soll = currentSoll()
 	table.insert(m.samples, {
 		t = t,
 		speed = soll.Magnitude,
@@ -584,7 +635,14 @@ local function onInput(input: InputObject, gameProcessed: boolean)
 			look = look.Unit
 		end
 		if MovementState.Is("Ground") then
-			-- Bodengang (T-105): waagrechter Impuls (Landung simulieren); Neigung wird ignoriert
+			-- Bodengang (T-105): waagrechter Impuls (Landung simulieren) mit gleichem Betrag fuer Numpad 6 und 7: die
+			-- Blickrichtung wird erst waagrecht normiert, dann mit TestMomentumSpeed multipliziert. Startet die Messung.
+			local flat = Vector3.new(look.X, 0, look.Z)
+			if flat.Magnitude < MIN_LOOK_LENGTH then
+				return
+			end
+			look = flat.Unit
+			startMeasurement("Impuls", true)
 			print("GroundMovement.ApplyImpulse:", GroundMovement.ApplyImpulse(look * dbg.TestMomentumSpeed), dbg.TestMomentumSpeed)
 			return
 		end
