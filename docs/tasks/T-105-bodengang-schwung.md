@@ -1,6 +1,6 @@
 # T-105: Bodengang mit Schwung (Trägheit, Lande-Schwung, Boden-Überschuss)
 
-- **Status:** umgesetzt
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-105-bodengang-schwung
 - **Abhängig von:** T-103 (Sturzflug zum Testen der Landung; bringt T-101/T-102/T-104/T-106 mit)
@@ -200,3 +200,55 @@ und vom Task vorbereitet – kein Mangel. IP: keine Original-Namen oder -Inhalte
 
 Auflagen nach Behebung: manueller Studio-Playtest aller zehn Kriterien mit korrigierten Werkzeugen, insbesondere Kriterium 4 und die
 Wand-Prüfung aus Mangel 2.
+
+### Review Runde 2 (2026-12-15)
+Urteil: **ÄNDERUNGEN NÖTIG** (ein wichtiger Mangel, kleine Korrektur)
+
+Geprüft: `git diff 1a79d6a..2bb1174` (GroundMovement, FlightDebugTools, FlightController, FlightConfig, Task-Datei), statisch; `rojo build`
+fehlerfrei. Weiterhin kein Studio-Playtest, daher alle Kriterien „nicht prüfbar“; rechnerisch weiter erfüllt (16 in 0,25 s, Umkehr 0,5 s,
+77 → 16 in 0,61 s, ohne Eingabe 0,81 s, Prüfschritt 11: 69/40 ≈ 1,7 s korrekt).
+
+#### Mängel aus Runde 1
+| # | Ergebnis | Begründung |
+|---|---|---|
+| 1 Überschuss-Abbau | behoben | Betrag `max(walk, speed - rate*dt)` und Richtung (`rotateToward`, Winkelschritt `walk/AccelTime*dt/speed`) getrennt; `OverspeedDecel`/`endRate` gelten jetzt auch unter 64/80. Gegenrichtung mit stabiler Drehseite abgefangen. |
+| 2 MaxForce/Wand | behoben (Restrisiko Playtest) | `MaxForce = AssemblyMass × 150`: Wandreibung (µ ≈ 0,3 → ≈ 45 × Masse) liegt klar unter der Schwerkraft (196 × Masse) → kein Kleben; Assert MaxForce > alle Boden-Raten. Blockade: Soll folgt dem Ist nur nach unten, als Impuls markiert, kein „aufgeladenes“ Tempo hinter Hindernissen. |
+| 3 Prüfwerkzeuge | behoben | Messung am Boden mit `Walk.Speed − 1`, Stopp < 0,5, „Überschuss abgebaut“; Übergangs-Aufzeichnung mit Boden-Soll und waagrechtem Ist; Numpad 6/7 starten die Messung. |
+| 4 Schritt 7 | behoben | 0,89 s. |
+| 5 Numpad 7 | behoben | erst waagrecht normiert, dann × 85. |
+| 6 Sitz/Ragdoll | behoben, aber siehe neuer Mangel 1 | `SeatPart` oder Zustand ausserhalb der Liste → Constraint aus, Soll = Ist. |
+| 7 Overlay-Beschleunigung | behoben | `current.accel`. |
+
+Zusätzlich geprüft:
+- **Impulse setzen das Ist physisch** (`GroundMovement.luau:250-253`): kein neues Exploit-Risiko – der Client besitzt seinen Charakter ohnehin,
+  Schutz kann nur die Server-Plausibilität (T-012) leisten; die Aufrufer sind lokale Module, Werte sind endlich und auf `AbsoluteMaxSpeed`
+  geklemmt. Zähler: der Frame ist als Impuls markiert. Beim Landen (`Enter`) wird nur das ohnehin übernommene Ist zurückgeschrieben – harmlos.
+- **Blockade:** keine Tempo-Gewinne, kein Kleben; Held-Impuls (`SetImpulse`) setzt `blockedTime` zurück, drückt aber nur mit begrenzter Kraft.
+- **Unverändert:** Flug-Schritt (A1, W2–W5, K1) nur Overlay-Argument geändert; `Descent.luau`, `MovementState.luau` und der
+  T-103-Ausklink-Übergang in dieser Runde unberührt. Ownership/strict/keine Remotes weiter eingehalten. Neue shared-Werte im PR-Hinweis erwähnt.
+- Prüfschritte 4, 4b, 7, 11, 12 tauglich und rechnerisch korrekt (12 ist nur statisch prüfbar, korrekt so vermerkt).
+
+#### Neue Mängel
+**Wichtig**
+1. `src/client/Movement/GroundMovement.luau:188-199` – Der Zweig „kein Lauf-Zustand“ füttert den Humanoid nicht mehr (`Move`/`WalkSpeed`
+   fehlen), und `PlatformStanding` steht nicht in `ALLOWED_STATES`. Folgen:
+   a) **Landen:** `SetActive(false)` schaltet `PlatformStand` erst im Landeframe ab; der Humanoid-Zustand wechselt erst im nächsten
+      Physikschritt. Läuft `step` im selben Heartbeat nach `watchStep` (Reihenfolge der Heartbeat-Verbindungen ist nicht garantiert), liefert
+      `GetState()` noch `PlatformStanding` → Constraint aus, Lande-Impuls verworfen. Im folgenden Physikschritt bremst der Humanoid-Antrieb
+      ungebremst Richtung `WalkSpeed` 16 (von `Exit` beim Abheben) mit der alten `MoveDirection`; danach rechnet das Soll von 77 weiter, das
+      Ist liegt darunter → Tempo-Delle, Nachschieben durch die Constraint, ggf. Blockade-Rückfall. Gefährdet Kriterien 5–7 („stetiger Abbau“).
+   b) **Klettern/Schwimmen:** in `Climbing`/`Swimming` bekommt der Humanoid keine Eingabe mehr (bis Runde 1 rief `Humanoid:Move` jeder Frame
+      auf) → an Leitern/Truss kein Hochklettern mehr möglich (Regression ggü. T-101, sobald solche Teile in eine Map kommen).
+   Lösung: im Zweig weiter `currentHumanoid.WalkSpeed = Walk.Speed × Multiplikator` und `currentHumanoid:Move(inputDirection(), false)`
+   setzen; `PlatformStanding` als erlaubt behandeln, solange `humanoid.PlatformStand == false` (Übergangsframe), oder den Zustandstest im
+   Frame mit `impulsePending` (direkt nach `Enter`) überspringen. Prüfanleitung Schritt 5: im Übergangs-Output prüfen, dass Soll und Ist in
+   den ersten 0,1 s nicht um mehr als ca. 2 Studs/s auseinanderlaufen.
+
+**Kosmetisch**
+2. `src/client/Movement/GroundMovement.luau:254-270` – Mit W schräg/frontal gegen eine Wand entsteht ein Sägezahn: Soll fällt nach 0,15 s aufs
+   Ist, rampt mit 64 wieder hoch, ab 8 Studs/s Lücke nach weiteren 0,15 s erneut zurück. `WalkSpeed` und damit die Laufanimation flackern; beim
+   schrägen Entlangrutschen schwankt das Tangentialtempo leicht. Spielerisch harmlos (kein Gewinn); bei Bedarf nur die Komponente in
+   Kontaktrichtung zurückführen oder das Soll auf `Ist + BlockedSpeedGap` begrenzen statt auf das Ist. Prüfschritt 4b um „Animation ruhig“
+   ergänzen, falls gewünscht.
+
+Auflagen nach Behebung: manueller Studio-Playtest aller zehn Kriterien plus Prüfschritte 4b und 11; Bestätigung der Annahmen 1–5 durch Patrick.
