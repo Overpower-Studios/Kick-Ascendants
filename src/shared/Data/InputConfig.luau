@@ -28,9 +28,14 @@ export type GamepadBindings = {
 	CameraStick: Enum.KeyCode,
 }
 
+export type DebugBindings = {
+	ResetJumpCounter: Enum.KeyCode,
+}
+
 export type InputConfig = {
 	Keyboard: KeyboardBindings,
 	Gamepad: GamepadBindings,
+	Debug: DebugBindings,
 	StickDeadzone: number,
 	TouchJoystickRadius: number,
 }
@@ -58,6 +63,11 @@ local config: InputConfig = {
 		Dash = Enum.KeyCode.ButtonR1, -- R1 / RB
 		Brake = Enum.KeyCode.ButtonL2, -- L2 / LT
 		Turn = Enum.KeyCode.ButtonL1, -- L1 / LB
+	}),
+
+	-- Nur Debug (Studio): kollidiert nicht mit Flug-/Kampftasten.
+	Debug = table.freeze({
+		ResetJumpCounter = Enum.KeyCode.P, -- setzt den Sprung-Zaehler im Debug-Overlay zurueck
 	}),
 
 	StickDeadzone = 0.15, -- Anteil 0..1 des Stick-Ausschlags -- Tuning (P)

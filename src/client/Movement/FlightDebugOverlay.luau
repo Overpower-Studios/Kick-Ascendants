@@ -1,5 +1,5 @@
 --!strict
--- Debug-Overlay: Tempo (Studs/s), Hoehe, Zustand. Nur aktiv bei FlightConfig.Debug.ShowOverlay.
+-- Debug-Overlay: Tempo (Studs/s), Hoehe, Zustand, Beschleunigung, Sprung-Zaehler (T-104). Nur aktiv bei FlightConfig.Debug.ShowOverlay.
 
 local Players = game:GetService("Players")
 
@@ -8,7 +8,7 @@ local FlightConfig = require(game:GetService("ReplicatedStorage").Shared.Data.Fl
 local OVERLAY_NAME = "FlightDebugOverlay"
 local TEXT_SIZE = 18
 local PADDING_OFFSET = UDim2.fromOffset(12, 12)
-local LABEL_SIZE = UDim2.fromOffset(240, 80)
+local LABEL_SIZE = UDim2.fromOffset(280, 120)
 
 local FlightDebugOverlay = {}
 FlightDebugOverlay.__index = FlightDebugOverlay
@@ -50,8 +50,26 @@ function FlightDebugOverlay.new(): Overlay?
 	return setmetatable({ _gui = gui, _label = label }, FlightDebugOverlay)
 end
 
-function FlightDebugOverlay.Update(self: Overlay, speed: number, height: number, state: string)
-	self._label.Text = string.format("Tempo: %.1f studs/s\nHoehe: %.1f\nZustand: %s", speed, height, state)
+-- accel: Soll-Aenderungsrate |d currentVelocity|/dt dieses Frames (Studs/s^2); peakAccel: Spitze der nicht als
+-- Impuls markierten Frames seit dem letzten Zuruecksetzen; jumps: Frames ueber der Glattheits-Grenze ohne Impuls.
+function FlightDebugOverlay.Update(
+	self: Overlay,
+	speed: number,
+	height: number,
+	state: string,
+	accel: number,
+	peakAccel: number,
+	jumps: number
+)
+	self._label.Text = string.format(
+		"Tempo: %.1f studs/s\nHoehe: %.1f\nZustand: %s\nBeschleunigung: %.0f studs/s2 (Spitze %.0f)\nSprünge: %d",
+		speed,
+		height,
+		state,
+		accel,
+		peakAccel,
+		jumps
+	)
 end
 
 function FlightDebugOverlay.Destroy(self: Overlay)

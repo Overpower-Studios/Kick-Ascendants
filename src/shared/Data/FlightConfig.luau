@@ -67,6 +67,11 @@ export type AttributesConfig = {
 
 export type DebugConfig = {
 	ShowOverlay: boolean,
+	MaxSmoothAcceleration: number,
+}
+
+export type SetupConfig = {
+	CharacterWaitTimeout: number,
 }
 
 export type FlightConfig = {
@@ -80,6 +85,7 @@ export type FlightConfig = {
 	Validation: ValidationConfig,
 	Attributes: AttributesConfig,
 	Debug: DebugConfig,
+	Setup: SetupConfig,
 }
 
 local config: FlightConfig = {
@@ -144,6 +150,11 @@ local config: FlightConfig = {
 
 	Debug = table.freeze({
 		ShowOverlay = RunService:IsStudio(), -- bool; Debug-Overlay, Start true in Studio
+		MaxSmoothAcceleration = 600, -- Studs/s^2; Pruefwert Sprung-Zaehler (= 10 Studs/s pro Frame bei 60 FPS) -- Tuning (P)
+	}),
+
+	Setup = table.freeze({
+		CharacterWaitTimeout = 5, -- s; max. Wartezeit auf Humanoid/HumanoidRootPart beim Setup (Respawn) -- Tuning (P)
 	}),
 }
 

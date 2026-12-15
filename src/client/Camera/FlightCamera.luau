@@ -10,7 +10,9 @@ local RunService = game:GetService("RunService")
 local TextChatService = game:GetService("TextChatService")
 local UserInputService = game:GetService("UserInputService")
 
-local CameraConfig = require(game:GetService("ReplicatedStorage").Shared.Data.CameraConfig)
+local Shared = game:GetService("ReplicatedStorage").Shared
+local CameraConfig = require(Shared.Data.CameraConfig)
+local FlightConfig = require(Shared.Data.FlightConfig)
 
 local BINDING_NAME = "KickAscendantsFlightCamera"
 -- Numerische Schwelle (kein Balancing-Wert)
@@ -173,9 +175,11 @@ end
 local function setup(character: Model)
 	cleanup()
 
-	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
-	local root = character:WaitForChild("HumanoidRootPart") :: BasePart
-	if not character:IsDescendantOf(workspace) then
+	local timeout = FlightConfig.Setup.CharacterWaitTimeout
+	local humanoid = character:WaitForChild("Humanoid", timeout) :: Humanoid?
+	local root = character:WaitForChild("HumanoidRootPart", timeout) :: BasePart?
+	-- Timeout oder entfernter Charakter (schneller Respawn): still abbrechen, keine "Infinite yield"-Warnung.
+	if humanoid == nil or root == nil or not character:IsDescendantOf(workspace) then
 		return
 	end
 
