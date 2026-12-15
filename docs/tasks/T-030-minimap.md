@@ -1,6 +1,6 @@
 # T-030: Minimap mit Kristallen, Horten und Top-Träger
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-030-minimap
 - **Abhängig von:** T-016, T-019, T-021
@@ -165,3 +165,44 @@ Orientierungshilfe). IP: keine Original-Namen/-Inhalte, nur Platzhalterformen.
 6. `src/client/UI/Minimap.luau:214,228` – `GetTagged(TAG_VAULT)` wird pro Tick zweimal aufgerufen. Lösung: einmal holen.
 7. `src/client/UI/Minimap.luau:188,273,297` – Teamfarbe aus `TeamColor` (BrickColor-gerundet) statt aus
    `TestArena.Teams[..].Color`; bereits als Notiz offen – mit F8/STYLE.md klären, kein Blocker.
+
+## Review Runde 2 (2026-12-15)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff 0df4f4d 869464e` (nur `Minimap.luau` + Task-Datei), Playtest mit synchronem Rojo-Stand
+(`MAX_HEIGHT_SCALE`/`vaultList` im Studio-Source vorhanden), Messung per `AbsoluteSize`/`AbsolutePosition`, `screen_capture`.
+
+### Nachprüfung der Mängel aus Runde 1
+- **1 Kartengrösse – behoben.** Desktop (Viewport 1495x764): 254x163 px bei (1233,8). iPhone 17 Pro quer (750x381):
+  130x83 bei (612,8), Unterkante 91; JumpButton bei (655,233) – deutlicher Abstand. iPhone 17 Pro hochkant (401x778):
+  130x83 bei (263,8), JumpButton (306,630) frei. Zusätzlich Samsung Galaxy A16 quer (685x338): 130x83 bei (547,8),
+  JumpButton (590,190) frei. Kein Kontakt mit Flug-Debug-Overlay oder Topbar-Inset. Werte decken sich mit den Angaben
+  des Implementers.
+- **2 Markergrössen – behoben.** Desktop 4/11/20/23 px (Kristall/Eigen/Hort/Träger), Phone 3/8/14 px; im
+  Phone-Screenshot sind Kristallreihen, Horte und Eigenmarker getrennt erkennbar, Hort-Zahl klein aber lesbar
+  (Platzhalter bis A-005).
+- **3 Leerer Hort – behoben.** Bei Transparenz 0,45 sind Rot und Blau im Screenshot klar unterscheidbar.
+- **4 Klemmen – behoben.** Eigener Charakter bei (-600,100,400): Marker bei (0,75) mit 8 px in 130x83-Karte, vollständig
+  im Rahmen. Alle 54 sichtbaren Elemente liegen auf allen Geräten innerhalb der Karte.
+- **5/6 – behoben** (`:: any` entfernt; `GetTagged(TAG_VAULT)` einmal pro Tick, `vaultList` wiederverwendet).
+- **7 TeamColor – offen als Notiz**, wie vereinbart kein Blocker.
+
+### Re-Layout / Leaks
+3 Runden Desktop → Phone quer → Phone hoch → A16 quer → Default im laufenden Play: Karte und Marker werden jedes Mal
+korrekt neu skaliert (zurück auf Desktop exakt wieder 254x163 / 4-11-20 px); Deskendenten der Karte konstant 65,
+sichtbar konstant 54, genau eine Minimap-GUI. Die `AbsoluteSize`-Verbindung wird nur in `Start()` (durch `started`
+geschützt) einmal angelegt und landet in `connections`, die `Stop()` trennt – keine doppelten Verbindungen.
+Console: keine Errors/Warnings (nur bekannte ContentId-Meldung 203785492). Simulator danach auf `default`.
+
+### --!strict (von Hand)
+Alle Typen existieren; `gui:GetPropertyChangedSignal` steht im `if gui then`-Zweig (refined), `layout()` prüft
+`gui`/`mapFrame` auf nil, `for _, pool in { crystalPool, matePool, vaultPool }` ist `{ Pool }`. Einziger Punkt siehe unten.
+
+### Mängel (nach Schwere: kritisch / wichtig / klein)
+**Klein**
+1. `src/client/UI/Minimap.luau:47-60,100` – `SIZE_FRACTION[kind]`/`SIZE_MIN[kind]` mit `kind: string` auf Tabellen ohne
+   Indexer: je nach Type-Solver eine Strict-Warnung, und ein Tippfehler im Schlüssel fiele erst zur Laufzeit auf
+   (`math.max(nil, …)`). Lösung: `type MarkerKind = "Crystal" | "Mate" | "Self" | "Vault" | "Carrier"` und
+   `kind: MarkerKind` in `markerSize`, `makeFrame`, `newPool` und `Pool.kind`; Tabellen als `{ [MarkerKind]: number }`
+   annotieren. Kann im nächsten UI-Task mitgenommen werden.
+2. Teamfarbe aus `TeamColor` (Mangel 7 aus Runde 1) – mit F8/STYLE.md klären.
