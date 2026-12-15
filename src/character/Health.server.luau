@@ -1,0 +1,1 @@
+-- Ersetzt das Roblox-Standardskript "Health": keine Lebensregeneration. Siehe T-031.

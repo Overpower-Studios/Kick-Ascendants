@@ -1,0 +1,112 @@
+# T-102: Segelabstieg (Segeln, Aufsetzen, Ausklinken mit Schwung) und Auffangen
+
+- **Status:** geplant
+- **Owner:** Patrick
+- **Branch:** feature/T-102-segelabstieg
+- **Abhängig von:** T-101 (bringt T-104 Schwung-Kern mit)
+- **GDD-Abschnitt:** docs/design/GDD.md#steuerung-im-segelabstieg-entschieden-patrick-2026-12-14-details-als-annahmen-markiert
+
+## Ziel
+Wer in grosser Höhe den Flug beendet, gleitet mit seinem Flugtempo in den Segelabstieg hinein und segelt lenkbar
+zum Boden, statt abzustürzen. Mit einem einzelnen Tipp auf die Leertaste klinkt er sich mit Schwung wieder in den Flug ein. Wer im Bodengang
+über eine hohe Kante läuft, wird stetig aufgefangen. Sturzflug (W) und Anbremsen (S) kommen in T-103, der
+waagrechte Lande-Schwung am Boden in T-105.
+
+## Umfang
+- **Grundsatz** (GDD „Schwung bleibt erhalten“, entschieden): **Alle** Übergänge dieses Tasks laufen über die
+  Schwung-Logik aus T-104 (`currentVelocity` + `BlendFromCurrent` bzw. Ziel/Rate-Schnittstelle). Das Segelabstieg-
+  Modul gibt nur Zielgeschwindigkeit und Rate vor und schreibt nie direkt auf die `LinearVelocity`.
+- **Bodenabstand:** Raycast vom HumanoidRootPart senkrecht nach unten (eigener Charakter ausgeschlossen,
+  Länge `Descent.GroundProbeLength`), Abstand = Fusshöhe bis Treffer. Kein Treffer = „sehr hoch“.
+- **Flight → Descent („Einklappen“, mit Schwung, entschieden)** beim Doppeltipp, wenn Bodenabstand ≥ `Descent.MinHeight`:
+  aktuelles Flug-Tempo (auch Schub-Tempo, auch steigend/sinkend) bleibt Startpunkt, Übergang auf die Segel-Werte
+  über `BlendFromCurrent(Descent.BlendTime)` (1,0 s – man gleitet mit Flugtempo hinein). Sonst direkt `Ground`.
+- **Segeln** (Flug-Constraints bleiben aktiv, `PlatformStand` bleibt an):
+  - Vorwärts: gleitet in horizontale Kamerarichtung mit `Descent.HorizontalSpeed` – auch ohne Eingabe
+    (Gleitschirm-Modell, Annahme GDD F19).
+  - A/D: seitlicher Versatz quer zur Blickrichtung; Summe horizontal auf `Descent.HorizontalSpeed` begrenzt.
+  - Richtungsänderung (Maus) folgt mit begrenzter Rate (kein Sprung), Rate = `Descent.HorizontalSpeed / Descent.BlendTime`.
+  - W und S wirken in diesem Task noch nicht (kommen in T-103); Leertaste halten/Strg wirken nicht (GDD F10).
+  - Vertikal: Ziel `-Descent.SinkSpeed`.
+  - Charakter bleibt aufrecht und schaut in die horizontale Kamerarichtung.
+- **Descent → Ground** bei Bodenkontakt (Bodenabstand ≤ kleiner Schwellwert oder `Humanoid.FloorMaterial ~= Air`;
+  Schwellwert als benannter Wert in `FlightConfig.Descent`). Der Abwärtsanteil wird verworfen (als Impuls markiert,
+  kein Zurückprallen). Der waagrechte Schwung wird bis T-105 von der einfachen Roblox-Laufbewegung übernommen –
+  das ist bekannt und wird in T-105 korrigiert.
+- **Auslöser Ausklinken (entschieden, Freigabe 2026-12-14):** **ein** neues Drücken der Aktion `Ascend` (Leertaste,
+  Controller-A, Touch „hoch“) im Zustand `Descent` – kein Doppeltipp. Gesperrt für `Descent.ExitLockTime` nach jedem
+  Eintritt in `Descent` (Einklappen und Auffangen); nur echte neue Drücke zählen (eine noch gehaltene Taste nicht).
+  Nach dem Ausklinken startet die Doppeltipp-Erkennung aus T-101 neu (der Ausklink-Tipp ist kein erster Tipp eines
+  Doppeltipps). Siehe GDD „Doppeltipp-Kollision“.
+- **Descent → Flight („Ausklinken“, mit Schwung, entschieden):** aktuelle Geschwindigkeit (inkl. Abwärtsanteil)
+  bleibt, Übergang ins Flug-Ziel über `BlendFromCurrent(Descent.ExitToFlightTime)`; danach normale Flug-Rampen.
+  `SetSpeedOverride` wird hierfür **nicht** benutzt (setzt Tempo sofort, wäre ein Sprung).
+  Hinweis: Das Halten von Überschuss über Grundtempo nach dem Ausklinken (langsamer Verfall) kommt erst mit T-106;
+  bis dahin läuft das Tempo nach `ExitToFlightTime` über die normale Flug-Rampe. Die Kriterien unten gelten
+  für diesen Stand; T-106 prüft das Schwung-Verhalten.
+- **Auffangen** (Annahme GDD F16b, Schalter `States.AutoCatchFall`): Im `Ground` im freien Fall
+  (`Humanoid`-Zustand Freefall) mit Bodenabstand ≥ `Descent.MinHeight` → `Descent`, Start bei der aktuellen
+  Fallgeschwindigkeit (inkl. waagrechtem Anteil), stetiger Übergang über `BlendFromCurrent(Descent.BlendTime)`.
+- Kein Boden innerhalb der Abfrage-Länge (Abgrund): Segelabstieg läuft weiter, kein Fehler (Absturzgrenze ist Server-Sache, T-012).
+- Debug-Overlay zeigt zusätzlich Bodenabstand sowie Horizontal- und Vertikaltempo getrennt.
+- Neue Config-Werte (shared, im PR erwähnen): `FlightConfig.Descent` (ohne die Anbrems-Werte, die kommen in T-103),
+  `FlightConfig.States.AutoCatchFall`.
+- **Nicht** Teil dieses Tasks: Sturzflug und Anbremsen (T-103), Lande-Schwung am Boden (T-105), Schirm-Optik/
+  Animation, Controller/Touch-Belegung, Schaden durch Fall (gibt es nicht).
+
+## Betroffene Dateien (geplant)
+- `src/client/Movement/Descent.luau` (neu)
+- `src/client/Movement/MovementState.luau`
+- `src/client/Movement/FlightController.luau` (nur Nutzung der T-104-Schnittstellen, ggf. kleine Ergänzungen)
+- `src/client/Movement/FlightDebugOverlay.luau`
+- `src/shared/Data/FlightConfig.luau` (shared, im PR erwähnen)
+
+## Akzeptanzkriterien (im Playtest prüfbar; Testplatz: Baseplate + 60-Studs-Turm – oder in Fabians Testarena die Team-Spawn-Plattform (≈ 100 Studs über der Baseplate, ≈ 28 über der Insel darunter) als „Turm“; Sprung-Zähler aus T-104 vor jedem Test zurücksetzen)
+Übergänge (je ein Kriterium, Prüfmittel: Sprung-Zähler bleibt 0 = keine Änderung > 600 Studs/s² ausserhalb markierter Impulse):
+- [ ] **Flug (Schweben) → Segeln:** ≥ 50 Studs hoch, Doppeltipp: Zustand `Descent` ≤ 0,1 s nach dem 2. Tipp; nach 1,0 ±0,15 s Segel-Werte 20 ±1 / −12 ±1 Studs/s; Zähler 0.
+- [ ] **Flug mit 60 Studs/s → Segeln:** im ersten Frame im `Descent` noch ≥ 57 Studs/s; stetiger Abbau auf 20 ±1 in 1,0 ±0,15 s; kein Aufwärts-Ruck; Zähler 0.
+- [ ] **Flug mit Schub (110) → Segeln:** Doppeltipp während des Schubs: erster Frame ≥ 100 Studs/s, stetiger Abbau auf Segel-Werte in 1,0 ±0,15 s; Zähler 0.
+- [ ] **Ausklinken per Einzeltipp:** im Segeln (≥ 0,35 s nach Eintritt) Leertaste **einmal** tippen → Zustand `Flight` ≤ 0,1 s nach dem Tipp.
+- [ ] **Sperrzeit / Dreifach-Tipp:** im Schweben Leertaste dreimal schnell (Abstände < 0,15 s): Zustand ist danach `Descent` (Tipp 3 ignoriert). Ein weiterer Tipp nach 0,5 s klinkt aus.
+- [ ] **Gehaltene Taste:** Doppeltipp zum Einklappen, beim zweiten Tipp Leertaste gedrückt halten (> 1 s): bleibt `Descent`.
+- [ ] **Auffangen + Tipp:** vom Turm laufen, sofort nach dem Auffangen (< 0,35 s) tippen: bleibt `Descent`; Tipp danach klinkt aus.
+- [ ] **Segeln → Flug (Ausklinken):** ohne Eingabe (Stand vor T-106; mit T-106 gleitet man stattdessen aus, siehe dort): erster Frame ≥ 90 % des Tempos davor, < 1 Stud/s nach 0,8 ±0,1 s, danach Schweben (Höhe 3 s ±1 Stud); Höhe steigt während des Übergangs nicht; Zähler 0.
+- [ ] **Segeln → Flug mit W gehalten:** Tempo fällt nie unter 15 Studs/s und erreicht 60 ±2 in ≤ 0,9 s; Zähler 0.
+- [ ] **Bodengang → Segeln (Auffangen):** vom 60-Studs-Turm laufen: Zustand `Descent`, bevor das Fall-Tempo −25 Studs/s überschreitet; stetiger Übergang; Zähler 0.
+- [ ] **Segeln → Bodengang (Aufsetzen):** Zustand `Ground` ≤ 0,2 s nach Bodenkontakt, kein Zurückprallen > 1 Stud; Zähler 0 (das Verwerfen des Abwärtsanteils ist als Impuls markiert).
+- [ ] **Flug knapp über dem Boden → Bodengang:** 4 Studs hoch, Doppeltipp: direkt `Ground`, Landung.
+
+Weitere:
+- [ ] Im Segeln ohne Eingabe: Horizontaltempo 20 ±1 Studs/s in horizontale Kamerarichtung; Maus dreht die Gleitrichtung stetig mit (Zähler 0, auch bei schneller 180°-Mausdrehung).
+- [ ] A bzw. D halten: Spieler driftet zur Seite; Horizontaltempo insgesamt nie > 21 Studs/s.
+- [ ] Leertaste halten bzw. Strg halten ändert die Sinkrate nicht.
+- [ ] Normaler Sprung auf ebenem Boden löst **kein** Auffangen aus.
+- [ ] Testarena: von der Team-Spawn-Plattform laufen → Auffangen, Segeln, Aufsetzen auf der Insel darunter (Zustand `Ground`); keine Korrektur, keine Errors.
+- [ ] Mit `States.AutoCatchFall = false` (lokal, nicht committen): Vom Turm laufen = normaler Fall bis zum Boden.
+- [ ] Doppeltipp schwebend über einem Bereich ohne Boden (Baseplate testweise entfernt): Zustand `Descent`, keine Errors.
+- [ ] Keine Errors/Warnings in der Console
+
+## Balancing-Startwerte (alle Tuning)
+In `src/shared/Data/FlightConfig.luau`:
+| Wert | Start | Quelle |
+|---|---|---|
+| Descent.SinkSpeed | 12 Studs/s | Planner |
+| Descent.HorizontalSpeed | 20 Studs/s | Planner |
+| Descent.BlendTime | 1,0 s (vorher 0,3 s; „mit Flugtempo hineingleiten“, aus Schub 110 nur ≈ 90 Studs/s²) | Planner |
+| Descent.ExitToFlightTime | 0,8 s | Planner |
+| Descent.ExitLockTime | 0,35 s (> `DoubleTapWindow` 0,3 s) | Planner (GDD „Doppeltipp-Kollision“) |
+| Descent.MinHeight | 8 Studs (muss > `Walk.JumpHeight` 7,2 sein) | Planner |
+| Descent.GroundProbeLength | 1000 Studs | Planner |
+| Descent.<Bodenkontakt-Schwelle> | vom implementer, dokumentiert | Planner |
+| States.AutoCatchFall | true | Planner (GDD F16) |
+| Debug.MaxSmoothAcceleration | 600 Studs/s² (aus T-104, Prüfwert) | Planner |
+
+---
+## Umsetzung
+<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+
+## Notizen für Planner
+<!-- implementer: entdeckte Zusatzarbeit -->
+
+## Review
+<!-- reviewer -->
