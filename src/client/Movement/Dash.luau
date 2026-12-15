@@ -38,6 +38,7 @@ local MovementState = require(script.Parent.MovementState)
 
 -- Numerische Schwelle (kein Balancing-Wert)
 local DIRECTION_EPSILON = 1e-3
+local MOVING_SPEED = 1 -- Studs/s; darunter gilt der Spieler als stehend (Bezugsrichtung des Vorwaertsanteils = Kamera)
 
 local Dash = {}
 
@@ -63,15 +64,53 @@ local function setDashing(value: boolean)
 	player:SetAttribute(FlightConfig.Attributes.IsDashing, value)
 end
 
--- Waagrechte Haken-Richtung (Bodengang, Segelabstieg): Eingabe kamerarelativ, Steigen/Sinken ignoriert, Diagonalen normiert; ohne
--- Eingabe nach hinten (von der Kamera weg). Nullvektor nur, wenn auch das nicht bestimmbar ist (Blick senkrecht, kein Charakter).
-local function horizontalDirection(camera: Camera): Vector3
+-- Skaliert den Vorwaertsanteil von `direction` (relativ zur Bezugsrichtung `reference`: Flug-/Bewegungsrichtung, ohne Bewegung die
+-- Kamera) mit Dash.ForwardFactor und normiert neu (Ausweichmanoever, kein Tempo-Werkzeug). Rueckwaerts-Anteile bleiben. Nullvektor
+-- bei reinem Vorwaerts (Eingabe nur W, `pureForward`, bzw. nichts uebrig): der Aufrufer nimmt dann "nach hinten" wie ohne Eingabe.
+local function applyForwardFactor(direction: Vector3, reference: Vector3, pureForward: boolean): Vector3
+	local factor = FlightConfig.Dash.ForwardFactor
+	if reference == Vector3.zero then
+		return direction
+	end
+	-- Nur W: Ein Rest quer zur Bezugsrichtung (Kamera zeigt etwas anders als die Flugrichtung) soll keinen Seiten-Haken ausloesen.
+	if pureForward and factor <= 0 then
+		return Vector3.zero
+	end
+	local forwardPart = direction:Dot(reference)
+	if forwardPart <= 0 then
+		return direction
+	end
+	local scaled = direction - reference * (forwardPart * (1 - factor))
+	if scaled.Magnitude < DIRECTION_EPSILON then
+		return Vector3.zero
+	end
+	return scaled.Unit
+end
+
+-- Bezugsrichtung "vorwaerts": Richtung der Bewegung, ohne Bewegung (< MOVING_SPEED) die Kamerarichtung. `horizontalOnly`: waagrecht.
+local function forwardReference(velocity: Vector3, camera: Camera, horizontalOnly: boolean): Vector3
+	local moving = if horizontalOnly then Vector3.new(velocity.X, 0, velocity.Z) else velocity
+	if moving.Magnitude >= MOVING_SPEED then
+		return moving.Unit
+	end
+	local look = camera.CFrame.LookVector
+	return if horizontalOnly then horizontalUnit(look) else look
+end
+
+-- Waagrechte Haken-Richtung (Bodengang, Segelabstieg): Eingabe kamerarelativ, Steigen/Sinken ignoriert, Diagonalen normiert,
+-- Vorwaertsanteil mit Dash.ForwardFactor skaliert (`velocity` = aktuelles Tempo als Bezug); ohne Eingabe nach hinten (von der Kamera
+-- weg). Nullvektor nur, wenn auch das nicht bestimmbar ist (Blick senkrecht, kein Charakter).
+local function horizontalDirection(camera: Camera, velocity: Vector3): Vector3
 	local move = FlightInput.GetMove()
 	local forward = horizontalUnit(camera.CFrame.LookVector)
 	local right = horizontalUnit(camera.CFrame.RightVector)
 	local direction = right * move.X + forward * move.Z
 	if direction.Magnitude >= DIRECTION_EPSILON then
-		return direction.Unit
+		local pureForward = move.X == 0 and move.Z > 0
+		local scaled = applyForwardFactor(direction.Unit, forwardReference(velocity, camera, true), pureForward)
+		if scaled ~= Vector3.zero then
+			return scaled
+		end
 	end
 	if forward ~= Vector3.zero then
 		return -forward
@@ -102,6 +141,11 @@ local function triggerFlight(): boolean
 	end
 	local config = FlightConfig.Dash
 	local direction = FlightController.GetInputDirection()
+	if direction ~= Vector3.zero then
+		local move = FlightInput.GetMove()
+		local pureForward = move.X == 0 and move.Y == 0 and move.Z > 0
+		direction = applyForwardFactor(direction, forwardReference(FlightController.GetVelocity(), camera, false), pureForward)
+	end
 	if direction == Vector3.zero then
 		direction = -camera.CFrame.LookVector
 	end
@@ -133,7 +177,7 @@ local function triggerGround(): boolean
 		return false
 	end
 	local config = FlightConfig.Dash
-	local direction = horizontalDirection(camera)
+	local direction = horizontalDirection(camera, GroundMovement.GetVelocity())
 	if direction == Vector3.zero then
 		return false
 	end
@@ -153,7 +197,7 @@ local function triggerDescent(): boolean
 		return false
 	end
 	local config = FlightConfig.Dash
-	local direction = horizontalDirection(camera)
+	local direction = horizontalDirection(camera, FlightController.GetVelocity())
 	if direction == Vector3.zero then
 		return false
 	end
@@ -199,11 +243,15 @@ function Dash.Trigger(): boolean
 		return false
 	end
 	local state = MovementState.Get()
-	local ok = if state == "Ground" then triggerGround() elseif state == "Descent" then triggerDescent() else triggerFlight()
-	if not ok then
+	-- Kosten vorab reservieren (Ergebnis auswerten); scheitert der Start, werden sie erstattet.
+	if not Boost.SpendEnergy(config.EnergyCost) then
 		return false
 	end
-	Boost.SpendEnergy(config.EnergyCost)
+	local ok = if state == "Ground" then triggerGround() elseif state == "Descent" then triggerDescent() else triggerFlight()
+	if not ok then
+		Boost.RefundEnergy(config.EnergyCost)
+		return false
+	end
 	lastDashAt = now
 	dashState = state
 	dashEndsAt = now + config.Duration
@@ -216,14 +264,16 @@ function Dash.IsDashing(): boolean
 	return dashing
 end
 
--- IsDashing endet mit der Dauer, einem Zustandswechsel oder - im Flug - sobald der Override weg ist (Kehre, Bremse, Schub, Landen).
+-- IsDashing endet mit der Dauer, einem Zustandswechsel oder - in allen Zustaenden - sobald der Stoss vorzeitig weg ist (Kehre, Bremse,
+-- Schub, Landen; am Boden: Sitzen/Ragdoll verwerfen den Impuls).
 local function step()
 	if not dashing then
 		return
 	end
 	local ended = os.clock() >= dashEndsAt or MovementState.Get() ~= dashState
-	if not ended and dashState == "Flight" and not FlightController.IsSpeedOverrideActive() then
-		ended = true
+	if not ended then
+		local pushing = if dashState == "Ground" then GroundMovement.IsImpulseActive() else FlightController.IsSpeedOverrideActive()
+		ended = not pushing
 	end
 	if ended then
 		setDashing(false)

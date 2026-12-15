@@ -69,17 +69,19 @@ In `src/shared/Data/FlightConfig.luau`:
 
 ---
 ## Umsetzung
-**Stand:** umgesetzt, **nicht im Studio getestet** (Auftrag: kein Studio-MCP). Statisch geprueft, `rojo build` erfolgreich
+**Stand:** umgesetzt (Review Runde 1 eingearbeitet), **nicht im Studio getestet** (Auftrag: kein Studio-MCP). Statisch geprueft, `rojo build` erfolgreich
 (`rojo build -o .../scratchpad/t007.rbxlx`, keine Fehler). Die Akzeptanzkriterien oben sind **nicht abgehakt**: Sie sind unten als
 Erwartung mit Pruefschritten eingetragen und muessen im Playtest geprueft werden.
 
 ### Geaenderte Dateien
-- `src/client/Movement/Dash.luau` (neu): Eingabe, Abklingzeit, Energie, Richtung je Zustand, Attribute `IsDashing`/`LastDashTime`, Debug-Zeile.
+- `src/client/Movement/Dash.luau` (neu): Eingabe, Abklingzeit, Energie, Richtung je Zustand (inkl. `Dash.ForwardFactor`), Attribute `IsDashing`/`LastDashTime`, Debug-Zeile.
 - `src/client/Movement/FlightController.luau`: `SetSpeedOverride` bekommt `endOptions` (`direction`, `keepRate`, `heldSpeed`); neu
   `IsSpeedOverrideActive()` und `GetDashHeldSpeed()`; `RetargetBoostExit` laesst `keepRate`-Ausläufe in Rate und Richtung unveraendert;
-  `TurnVelocity` reicht `keepRate`/`heldSpeed` durch; `SetActive(false)` loescht `exitHold` (K-R2-2 aus dem T-004-Review).
-- `src/client/Movement/Boost.luau`: neu `NoteDashAir`, `NoteDashGround`, `SpendEnergy`; `carry` bekommt `fast`; neuer Merker `carryHoldUntil`.
-- `src/client/Movement/GroundMovement.luau`: waehrend eines Auslaufs mit hoher Rate steigt die Constraint-Kraft (`exitRate * 1.5`), sonst unveraendert.
+  `TurnVelocity` reicht `keepRate`/`heldSpeed` durch. In `SetActive(false)` steht nur ein zusaetzlicher Kommentar (die Zeile `exitHold = nil`
+  existierte schon, K-R2-2 aus dem T-004-Review war bereits erledigt).
+- `src/client/Movement/Boost.luau`: neu `NoteDashAir`, `NoteDashGround`, `SpendEnergy`, `RefundEnergy`; `carry` bekommt `fast`; neue Merker `carryHoldUntil`, `dashTailUntil`;
+  Schub waehrend/nach einem Haken startet vom Tempo vor dem Haken (M1); Landen waehrend eines Luft-Hakens begrenzt das Bodentempo (M2).
+- `src/client/Movement/GroundMovement.luau`: neu `LimitSpeed(maxSpeed, endRate)` und `IsImpulseActive()`; die erhoehte Constraint-Kraft gilt nur beim Bremsen eines Auslaufs (Ist >= Soll).
 - `src/client/Movement/Descent.luau`: der Segel-Provider deckelt waehrend eines Hakens das Tempo, das in `Momentum.DiveSpeed` eingeht.
 - `src/client/Movement/BrakeAndTurn.luau`: neu `IsTurning()`.
 - `src/client/Movement/FlightInput.luau`: Taste Q meldet `NotifyActionPressed("Dash")`.
@@ -89,59 +91,92 @@ Erwartung mit Pruefschritten eingetragen und muessen im Playtest geprueft werden
 ### Umsetzung (Kern)
 - **Flug:** `SetSpeedOverride(Dash.Speed, Dash.Duration, Eingaberichtung, Dash.EndDecel, stored, { direction = vorherige Schwung-Richtung, keepRate = true, heldSpeed })`
   mit `stored = GetHeldMomentum() x (1 - Dash.ExcessLoss)`. Der Start ist ein Impuls (Override `fresh`), der Auslauf rampt mit 450 auf
-  Grundtempo + `stored` in der **vorherigen** Schwung-Richtung (ohne Schwung: auf das Eingabeziel). Kein Eingabe: `-Kamera-Blickrichtung` (3D).
+  Grundtempo + `stored` in der **vorherigen** Schwung-Richtung (ohne Schwung: auf das Eingabeziel). Ohne Eingabe: `-Kamera-Blickrichtung` (3D).
 - **Bodengang:** `GroundMovement.SetImpulse(max(GroundSpeed, Ist-Tempo), waagrechte Eingabe, Duration, EndDecel)`; Steigen wird nie gelesen;
   ohne Eingabe nach hinten (bei senkrechtem Blick: Rueckseite des Charakters). Abbau auf `Walk.Speed` mit 450.
 - **Segelabstieg:** wie Boden waagrecht, Sinkrate bleibt (`velocity.Y`), Gesamttempo <= `Momentum.AbsoluteMaxSpeed` (im Sturz horizontal ca. 135);
   als Override mit `endRate = EndDecel`, damit `GetHeldMomentum` waehrend des Hakens den gehaltenen Schwung statt des Haken-Tempos liefert.
-- **Energie:** `Dash.EnergyCost` wird vorab geprueft (`Boost.GetEnergy() < Kosten` -> kein Haken, keine Abklingzeit) und nach erfolgreichem Start per
-  `Boost.SpendEnergy` abgezogen (Regeneration startet `RegenDelay` danach). Kosten 0 aendern nichts.
+- **Energie:** Abklingzeit und `Boost.GetEnergy() >= Dash.EnergyCost` werden vorab geprueft. Die Kosten werden VOR dem Start per `Boost.SpendEnergy` reserviert (Ergebnis wird
+  ausgewertet; false = kein Haken); scheitert der Start danach, erstattet `Boost.RefundEnergy`. Kosten 0 aendern nichts (Regeneration startet `RegenDelay` nach dem Abzug).
 - **Ersetzt Schub:** `Boost.NoteDashAir/NoteDashGround` beenden `IsBoosting` (Energie wird nicht erstattet) und ersetzen die Merker `lastStored`/`tailUntil`/`carry`.
-- **Attribute:** `IsDashing` (Stoss-Dauer, endet auch bei Zustandswechsel oder wenn im Flug der Override vorzeitig weg ist), `LastDashTime` = `workspace:GetServerTimeNow()`.
+- **Attribute:** `IsDashing` (Stoss-Dauer; endet sofort bei jedem vorzeitigen Ende des Stosses in ALLEN Zustaenden: Flug/Segel ueber `IsSpeedOverrideActive`, Boden ueber
+  `GroundMovement.IsImpulseActive`, dazu Zustandswechsel und Schub-Start), `LastDashTime` = `workspace:GetServerTimeNow()`.
+
+### Aenderungen Review Runde 1
+- **M1 (Haken-Tempo wird Schub-Tempo):**
+  - Segelabstieg (`Boost.triggerDescent`): das aktuelle waagrechte Tempo ist hoechstens `FlightController.GetDashHeldSpeed()` (Tempo vor dem Haken); zusaetzlich ist die waagrechte Schub-Basis
+    auf `capped` (T-004-Deckel, 115 gesamt) begrenzt, unabhaengig vom Ist-Tempo.
+  - Boden (`Boost.triggerGround`): bei `carry.fast` (Haken oder Auslauf) wird `before = min(before, carry.limit)` (Tempo vor dem Haken). Der Schub startet davon (110, nicht 140).
+  - Flug: unveraendert sauber (Schub liest `GetHeldMomentum`, nie das Ist-Tempo). Neue Prüfschritte 19 bis 21.
+- **M2 (Landen im Luft-Haken):** `Boost.NoteDashAir` merkt `dashTailUntil`. Bei Luft -> Boden innerhalb des Fensters ist `carry.fast = true` und `GroundMovement.LimitSpeed(carry.limit, Dash.EndDecel)`
+  begrenzt das Bodentempo auf Grundtempo + gehaltener Schwung (`carry.limit`, mindestens `Walk.Speed`); ein Rest baut mit `Dash.EndDecel` ab, nicht mit `Walk.OverspeedDecel`. Ein spaeteres Abheben
+  nutzt wegen `fast` mindestens 450. Ein Schub nach dem Haken loescht das Fenster. Prüfschritt 22.
+- **M3 (Bodenkraft):** Die erhoehte Kraft gilt nur beim Bremsen: `exitRate` gesetzt UND Ist >= Soll in Bewegungsrichtung. Liegt das Soll ueber dem Ist (Gegner, Teil, Wand im Weg), gilt `Walk.MaxForce`.
+  Der Faktor ist jetzt `Walk.ExitForceHeadroom` (1,5) in `FlightConfig` (Typ, Wert, Assert >= 1). Prüfschritt 23.
+- **M4 (Balance, Orchestrator-Entscheidung):** `Dash.ForwardFactor` (0, Assert 0..1). Siehe Annahme 11.
+- **K1:** Prüfschritt 2 korrigiert. **K2:** Prüfschritt 7 praezisiert, Verhalten dokumentiert (Annahme 12). **K3:** Annahme 6 und Prüfschritt 16 neu gerechnet. **K4:** Prüfschritt 1 ergaenzt.
+  **K5:** `IsDashing` endet ueberall sofort bei Abbruch. **K6:** `SpendEnergy`-Ergebnis wird ausgewertet (Reservieren/Erstatten). **K7:** Text bei `FlightController.luau` korrigiert (s. o.).
 
 ### Annahmen und Entscheidungen (konservativ, bitte pruefen)
 1. **Richtung Auslauf = vorherige Schwung-Richtung** (nicht die Haken-Richtung). Dafuer das neue `endOptions.direction`. Ohne Schwung irrelevant.
-2. **Kein Haken bei gehaltenem X oder laufender Bremse (nur Flug)** und **nicht waehrend einer Kehre (alle Zustaenden)**. Gruende: Die Bremse verwirft jeden Override
+2. **Kein Haken bei gehaltenem X oder laufender Bremse (nur Flug)** und **nicht waehrend einer Kehre (alle Zustaende)**. Gruende: Die Bremse verwirft jeden Override
    (Notiz T-006), die Kehre beendet einen Override mit Schwung-Merker im naechsten Frame. Sonst verbraeuchte der Haken Abklingzeit/Energie ohne Wirkung. Keine Kosten bei Ablehnung.
 3. **Kehre waehrend eines Flug-Hakens beendet ihn** (wie einen Schub, `TurnVelocity`-Zweig "Override mit Schwung-Merker"): Das Tempo laeuft mit 450 auf den Schwung aus, der gedrehte
    Ueberschuss kostet den Kehre-Faktor 0,39. Der Zweig "Override ohne hold nur mitdrehen" wird vom Haken nicht benutzt, weil der Haken immer einen Schwung-Merker braucht (Rueckkehr in die Schwung-Richtung).
 4. **Zustandswechsel waehrend des Hakens behaelt `Dash.EndDecel`** (`keepRate`), nicht die Schub-Rate des neuen Zustands (sonst glitte man mit 140 im Segelabstieg ca. 2 s mit Rate 60 aus). Der gemerkte
    Schwung wird dabei nicht neu auf die Haken-Richtung bezogen (er ist schon gemindert). Am Boden -> Luft (Abheben) gilt dasselbe ueber `carry.fast` (Rate mindestens 450).
-5. **Landen waehrend eines Luft-Hakens:** Das Bodentempo startet mit dem Haken-Tempo (Ist-Geschwindigkeit) und baut mit `Walk.OverspeedDecel` (100) ab, wie nach einem Schub; ein Abheben setzt die Grenze
-   Grundtempo + `stored` (`Boost.NoteDashAir`, `carry`), das Haken-Tempo wird nie Schwung.
-6. **Ketten:** Abklingzeit 1,0 s > Stoss 0,2 s + Auslauf 0,31 s. Pro Haken -10 % Ueberschuss; waehrend Stoss und Auslauf (ca. 0,5 s) pausiert der Verfall (wie beim Schub). Rechnerisch verliert eine Kette
-   pro Sekunde ca. 10 % + 0,5 s x Verfall (mit W 5/s^2) ca. 4,7 Studs/s bei 25 Ueberschuss, also etwa so viel wie normaler Verfall ohne Haken (5/s). Kein dauerhafter Aufbau; Ketten "halten" nicht mehr als Fliegen ohne Haken.
+5. **Landen waehrend eines Luft-Hakens:** Das Bodentempo wird auf `carry.limit` (Grundtempo + gehaltener Schwung, mindestens `Walk.Speed`) begrenzt, ein Rest baut mit `Dash.EndDecel` ab (M2). Konservativ:
+   "Tempo vor dem Haken" ist nicht einzeln gespeichert, `carry.limit` ist die obere Schranke. Ein Abheben setzt die Grenze Grundtempo + `stored`, das Haken-Tempo wird nie Schwung.
+6. **Ketten:** Abklingzeit 1,0 s > Stoss 0,2 s + Auslauf. Pro Haken -10 % Ueberschuss; waehrend Stoss und Auslauf pausiert der Verfall (wie beim Schub). Rechnung (Q + D bei 85, Ueberschuss 25, alle 1,05 s):
+   Auslauf 140 -> 82,5 vorwaerts dauert ca. 0,36 s, Verfall pausiert ca. 0,56 s, danach 0,49 s x 5 = -2,45. Ueberschuss: 25 -> 22,5 (Tempo 82,5) -> 20,05 -> 18,05 (78,1) -> 15,6 -> 14,0 (74,0).
+   Das ist kein Aufbau (monoton fallend). Bei kleinem Ueberschuss verlaengern Ketten den Schwung (Verfall pausiert ca. 0,56 s pro Sekunde: bei 10 Ueberschuss ca. -3,2/s statt -5/s). "Ketten halten das Tempo,
+   kosten aber ein wenig" (GDD) stimmt also; sie halten aber **nicht** "nicht mehr als Fliegen ohne Haken" (alte Behauptung entfernt). Planner bestaetigt.
 7. **Sturzflug im Segelabstieg:** Haken-Tempo wuerde sonst Ausgangswert fuer `Momentum.DiveSpeed` (Ziel bis ca. 150, Verfall nur 25/s^2). Der Provider deckelt das Tempo waehrend Haken und Auslauf auf `min(Ist-Tempo vor dem Haken, 60 + stored)`.
 8. **Haken-Tempo bei Ist-Tempo ueber `GroundSpeed`** (Boden): `max(GroundSpeed, Ist-Tempo)` wie beim Schub, nie langsamer als vorher.
 9. **Bodenkraft:** Die Boden-Constraint hat `Walk.MaxForce` = 150 Studs/s^2, der Haken-Auslauf 450. Ohne Anpassung hinkte das Ist dem Soll hinterher (Blockade-Erkennung, Auslauf ca. 0,8 s statt 0,3 s).
-   Waehrend eines Auslaufs wird die Kraft daher auf `exitRate x 1,5` angehoben (nur dann). `Walk.MaxForce` selbst bleibt unveraendert. Nicht im Studio verifiziert.
+   Nur beim Bremsen eines Auslaufs (Ist >= Soll) wird die Kraft auf `exitRate x Walk.ExitForceHeadroom` angehoben. `Walk.MaxForce` selbst bleibt unveraendert. Nicht im Studio verifiziert.
 10. **Server:** nichts Serverseitiges im Task (i-frames, Konter-Haken gehoeren zum Kampf). Keine neuen Remotes. Notiz fuer T-012 unten.
+11. **Haken ist ein Ausweichmanoever, kein Tempo-Werkzeug (M4).** *Patrick entscheidet; mit `Dash.ForwardFactor` > 0 kehrt der Vorwaerts-Haken zurueck.* Der Vorwaertsanteil der Haken-Richtung (relativ zur aktuellen Flug-/Bewegungsrichtung,
+    ohne Bewegung < 1 Studs/s relativ zur Kamera) wird mit `ForwardFactor` (Standard 0) skaliert und neu normiert; Rueckwaerts-Anteile bleiben. Bei 0: Q + W + D wird ein reiner Seiten-Haken, Q + W + Leertaste ein Haken nach oben;
+    Q + W allein (ohne Seiten- und Vertikalanteil) geht nach hinten, wie ohne Eingabe. Gilt in allen Zustaenden (am Boden und im Segelabstieg waagrecht, Bezug = waagrechtes Tempo).
+    Rechnung Haken-Spam mit Q + D (Tempo 60, W gehalten, alle 1,05 s): Stoss 0,2 s (kein Vorwaertstempo), Auslauf (140 seitlich -> 60 vorwaerts) 0,34 s mit im Mittel 30 Vorwaerts, danach 0,51 s x 60: Vorwaerts
+    ca. 41 Studs pro Zyklus = **39 Studs/s (-35 %)**, seitlich 28 + 24 = 52 Studs pro Zyklus (**49/s**); Wegstrecke ca. 63 Studs/s, also **nicht schneller als normales Fliegen (60)**. Zickzack (abwechselnd A/D) gewinnt nichts.
+    Aus dem Stand: Q + D alle 1,05 s: 28 + 22 = 50 Studs seitlich pro Zyklus (48/s) < 60. Mit Schwung 85 faellt der Vorwaertsfortschritt noch staerker (Auslauf 140 -> 82,5 in 0,36 s).
+    Vorher (Reviewer): Q + W alle Sekunde brachte ca. 83 Studs/s aus dem Stand (+38 %), mit 85 Schwung ca. 96 Studs/s.
+12. **Segelabstieg (K2):** Der Haken ersetzt die Segel-Geschwindigkeit waehrend des Stosses (140 waagrecht, Sinkrate bleibt), die Vorwaerts-Gleitbewegung (20 Studs/s) pausiert 0,2 s und kehrt im Auslauf zurueck. Impulsphase 28 Studs,
+    gesamt ca. 50 Studs seitlich (28 + Auslauf ca. 22). Eine Addition der Gleitbewegung waere moeglich (Haken-Vektor = Seite x 140 + Gleitanteil, gedeckelt), ist aber nicht umgesetzt; Planner entscheidet.
 
 ### Exploit-Ueberlegungen (je Kombination, statisch durchgerechnet)
-- **Haken + Schub:** Haken im Schub: `GetHeldMomentum` liest den Schwung VOR dem Schub (`override.hold.excess`), `stored` = 0,9 davon. Schub nach Haken (auch im Auslauf): liest `exitHold.excess`, nie das Haken-Tempo.
-  Schub-Spam + Haken-Spam baut also nichts auf. Haken ersetzt den Schub (`IsBoosting` false, Energie weg).
+- **Haken + Schub:**
+  - Flug: Haken im Schub liest den Schwung VOR dem Schub (`override.hold.excess`), `stored` = 0,9 davon. Schub nach Haken (auch im Auslauf) liest `exitHold.excess`, nie das Haken-Tempo.
+  - Segelabstieg: Schub waehrend Haken/Auslauf nimmt als "aktuelles Tempo" hoechstens `GetDashHeldSpeed()`, die Basis ist auf `capped` begrenzt (T-004: gesamt <= 115). Boden: `before <= carry.limit`, Schub 110 statt 140.
+  - Schub-Spam + Haken-Spam baut nichts auf. Haken ersetzt den Schub (`IsBoosting` false, Energie weg).
 - **Haken + Kehre:** Kehre im Flug-Haken -> `TurnVelocity` wandelt in den Auslauf auf den mit 0,39 gedrehten `stored` (inkl. `keepRate`), `Boost.ScaleStored` mindert `lastStored` mit. Nur kleiner. Kehre-Druck vor dem Haken blockiert den Haken.
 - **Haken + Bremse:** X gehalten blockiert den Haken. X waehrend des Hakens: `SetBrake` merkt `GetHeldMomentum` = `stored`, verwirft den Override; Loslassen -> Auslauf auf `stored`. `Boost.Cancel` senkt `lastStored` weiter. Nur kleiner.
 - **Haken + Zustandswechsel:** Flug->Segel/Boden: `RetargetBoostExit` wandelt den Override in einen Auslauf mit 450 auf `stored` (Boden: `SetActive(false)` loescht Override/Auslauf, `carry` greift ueber `tailUntil`). Segel->Flug: dito.
   Boden->Luft waehrend des Impulses oder Abbaus: `carry` (Tempo vor dem Stoss) -> `StartBoostExit(max(Rate, 450), limit-60)`. Haken-Tempo wird nie Schwung.
-- **Haken + Landen/Abheben:** `tailUntil` (Stoss + Auslauf) bzw. `carry` mit `carryHoldUntil` (Boden-Impuls, Ist-Tempo hinkt einen Frame) verhindern, dass Landen+sofortiges Abheben das Haken-Tempo als Schwung uebernimmt.
-- **Haken-Ketten:** siehe Annahme 6. Pro Haken multiplikativ 0,9, `stored` wird nie aus dem Haken-Tempo gelesen.
+- **Haken + Landen/Abheben:** `tailUntil`/`dashTailUntil` (Stoss + Auslauf) bzw. `carry` mit `carryHoldUntil` (Boden-Impuls, Ist-Tempo hinkt einen Frame) verhindern, dass Landen+sofortiges Abheben das Haken-Tempo als Schwung uebernimmt;
+  die Landung selbst begrenzt das Bodentempo (M2).
+- **Haken-Ketten:** siehe Annahme 6 und 11. Pro Haken multiplikativ 0,9, `stored` wird nie aus dem Haken-Tempo gelesen; ohne Vorwaertsanteil kein Wegstrecken-Gewinn.
 - **Deckel/Klemme:** Haken-Tempo 140 <= `AbsoluteMaxSpeed` 150 (Assert), `ClampAbsolute` im `step` bleibt. Auslauf 450 < `Debug.MaxSmoothAcceleration` 600 (Assert), der Sprung-Zaehler bleibt 0. Segel: Gesamttempo vor dem Override auf 150 geklemmt.
-- **Eingabe-Missbrauch:** Abklingzeit ab Start, in der Abklingzeit keine Kosten. Kosten > 0: Pruefung vor dem Start, Abzug danach.
+- **Eingabe-Missbrauch:** Abklingzeit ab Start, in der Abklingzeit keine Kosten. Kosten > 0: Pruefung vorab, Reservieren vor dem Start, Erstatten bei Fehlschlag.
+- **Bodenkraft:** erhoehte Kraft nur bei Ist >= Soll; kein Schieben von Gegnern/Teilen durch den Haken-Auslauf.
 - **Server (offen):** siehe Notiz T-012.
 
 ### Pruefanleitung (manuell, Studio-Playtest; Overlay an)
 Vorher Sprung-Zaehler zuruecksetzen (`InputConfig.Debug.ResetJumpCounter`). Overlay zeigt neu "Haken: bereit/aktiv, Abkling.". Fuer 85 Studs/s Schwung die Debug-Tasten
 (`TestMomentumHorizontal`, Belegung in `InputConfig.Debug`) oder real fliegen (Sturz, mit W ausklinken).
-1. **Flug, Q + D (aus dem Schweben):** im ersten Frame 140 +-5 nach rechts, nach 0,2 +-0,05 s ca. 28 +-4 Studs Weg, danach < 1 Stud/s nach weiteren 0,31 +-0,08 s (Zusatzweg ca. 22). Sprung-Zaehler 0, `IsDashing` true fuer 0,2 s.
-2. **Schwung 85 vorwaerts (W gehalten), Q + D:** Auslauf dauert ca. 0,36 s und geht in einen Flug vorwaerts mit **82,5 +-2** (Ueberschuss 25 -> 22,5), nie ueber 85. Danach normaler Verfall.
+1. **Flug, Q + D (aus dem Schweben):** im ersten Frame 140 +-5 nach rechts, nach 0,2 +-0,05 s ca. 28 +-4 Studs Weg, danach < 1 Stud/s nach weiteren 0,31 +-0,08 s (Zusatzweg ca. 22). **D unmittelbar nach dem Druck loslassen**
+   (mit gehaltenem D laeuft der Haken auf 60 nach rechts aus). Sprung-Zaehler 0, `IsDashing` true fuer 0,2 s.
+2. **Schwung 85 vorwaerts (W gehalten), Q + D (W + D zusammen, kein reines D):** Haken geht rein nach rechts (ForwardFactor 0), Auslauf 140 rechts -> 82,5 vorwaerts dauert ca. 0,36 s, danach Flug vorwaerts mit **82,5 +-2**
+   (Ueberschuss 25 -> 22,5), nie ueber 85. Danach normaler Verfall. Gegenprobe: Q + W allein: Haken nach hinten, nicht nach vorn.
 3. **Flug, Q ohne Eingabe:** Haken nach hinten (von der Kamera weg), auch bei Blick nach oben/unten (3D).
-4. **Flug, Q + Leertaste:** nach oben.
+4. **Flug, Q + Leertaste:** nach oben. Q + W + Leertaste: ebenfalls nur nach oben (ForwardFactor 0).
 5. **Bodengang, Q + D (ebener Boden):** 28 +-4 Studs nach rechts, Auslauf auf Lauftempo in <= 0,35 s (Erwartung 0,28 s), Hoehe +-1 Stud, Zustand `Ground`, Zaehler 0.
    Gegenprobe zur Kraftanhebung (Annahme 9): ist der Auslauf auf dem Boden deutlich laenger (ca. 0,8 s), `Walk.MaxForce` im Task-Review anheben.
 6. **Bodengang, Q + Leertaste:** kein Haken nach oben (waagrecht rueckwaerts, bzw. normaler Sprung durch die Leertaste).
-7. **Segelabstieg (Segeln), Q + A:** ca. 28 +-4 Studs nach links zusaetzlich zur Gleitbewegung, Vertikaltempo bleibt -12 +-1, Zustand `Descent`. Gegenprobe Sturzflug (W halten, ca. 100 Studs/s): Q + D, danach
-   geht das Tempo in <= 0,4 s zurueck auf den Sturzflug-Wert, **nicht darueber** (kein Anstieg ueber 100).
+7. **Segelabstieg (Segeln), Q + A:** Impulsphase (0,2 s) ca. 28 +-4 Studs nach links, danach Auslauf (Gesamtweg seitlich ca. 50 Studs); die Vorwaerts-Gleitbewegung pausiert waehrend des Stosses und kehrt im Auslauf zurueck (Annahme 12).
+   Vertikaltempo bleibt -12 +-1, Zustand `Descent`. Gegenprobe Sturzflug (W halten, ca. 100 Studs/s): Q + D, danach geht das Tempo in <= 0,4 s zurueck auf den Sturzflug-Wert, **nicht darueber** (kein Anstieg ueber 100).
 8. **Abklingzeit:** Q zweimal innerhalb 1,0 s in jedem Zustand: zweiter Druck ignoriert (Overlay "Abkling." zaehlt runter); nach > 1,0 s wieder moeglich.
 9. **Energie:** `Dash.EnergyCost` testweise auf 25 setzen: Haken senkt `BoostEnergy` um 25, bei < 25 Energie kein Haken (und keine Abklingzeit); Wert danach zurueck auf 0, nicht committen.
 10. **Q im Schub:** `IsBoosting` wird false, Haken laeuft. Danach Tempo <= Schwung vor dem Schub (mit 0 Schwung: 0 bzw. Eingabeziel 60, nie darueber haengen).
@@ -150,13 +185,24 @@ Vorher Sprung-Zaehler zuruecksetzen (`InputConfig.Debug.ResetJumpCounter`). Over
 13. **Haken + Bremse:** X halten + Q: kein Haken. Q, dann sofort X: Tempo faellt stetig auf 0, nach Loslassen kein Ueberschuss ueber dem Schwung vor dem Haken.
 14. **Haken + Zustandswechsel:** Flug, Q, sofort Doppeltipp Leertaste (Segelabstieg): Tempo faellt mit 450 (nicht 60/s^2) auf das Segel-Ziel, in <= 0,4 s, Zaehler 0. Segel, Q, sofort Ausklinken: kein Ueberschuss ueber dem Schwung davor.
 15. **Haken + Landen/Abheben:** Flug dicht ueber dem Boden, Q nach unten/zur Seite, landen und sofort Doppeltipp: 1 s nach dem Abheben <= 62 (mit W). Boden: Q, sofort Doppeltipp (Abheben): Tempo faellt in <= 0,5 s auf <= 62, nie Haken-Tempo als Schwung.
-16. **Haken-Kette:** Mit Schwung 85 alle 1,05 s Q + W: Tempo nach jedem Haken ca. 82,5 / 80 / 78 (Verfall + 10 %), nie ueber 85, fallend.
+16. **Haken-Kette:** Mit Schwung 85 alle 1,05 s Q + W + D: Tempo nach jedem Haken ca. **82,5 / 78 / 74** (Verfall + 10 %), nie ueber 85, fallend (Annahme 6).
 17. **Sitz/Leiter:** Q im Sitz oder an einer Leiter: kein Haken, keine Abklingzeit (`CanImpulse`).
 18. **Respawn waehrend Haken:** keine Errors, `IsDashing` false, danach funktioniert Q wieder; Console ohne Errors/Warnings.
+19. **Haken + Schub am Boden (M1):** Boden, Q + D und sofort Shift (innerhalb 0,2 s und im Auslauf bis 0,3 s danach): der Schub haelt 110 (nicht 140) fuer 0,6 s und baut dann mit 100 Studs/s^2 ab
+    (Gesamtweg wie Schub allein, ca. 125 Studs, nicht ca. 195). Sprung-Zaehler 0.
+20. **Haken + Schub im Segelabstieg (M1):** Segeln, Q + D und sofort Shift: Gesamttempo waehrend des Schubs <= 115, nicht ca. 140; danach Rueckkehr auf das Segel-Ziel mit `Dive.RecoverRate` (Gesamtweg wie Schub allein, ca. 164 Studs, nicht ca. 240).
+    Gleiches im Sturzflug (W): nie ueber 115.
+21. **Haken + Schub im Flug (M1):** Q + D und sofort Shift: Schub 110 mit Schwung-Merker vor dem Haken; danach <= 60 + Schwung vor dem Haken (ohne Schwung: 60).
+22. **Landen im Luft-Haken (M2):** Flug knapp (< 8 Studs) ueber dem Boden, Q zur Seite/schraeg nach unten, sofort Doppeltipp (Landen): das Bodentempo faellt in <= 0,35 s auf Lauftempo (nicht ca. 1,2 s Rutschen mit 100), Weg ca. 22 Studs.
+    Danach Doppeltipp (Abheben): 1 s nach dem Abheben <= 62 (mit W).
+23. **Bodenkraft (M3):** Boden-Haken in ein unverankertes Teil und in einen zweiten Spieler: kein Wegschleudern, der Haken-Auslauf drueckt nicht staerker als normales Laufen. Auf freier Strecke: Auslauf <= 0,35 s (Schritt 5).
+24. **ForwardFactor (M4):** Q + W (nur W) im Flug und am Boden: Haken nach hinten. Q + W + A: nach links. Spam Q + D alle 1,05 s bei W gehalten: Fortschritt nach vorn ca. 39 Studs/s (nicht schneller als 60), seitlich ca. 49/s.
+    `Dash.ForwardFactor` testweise auf 1 setzen: Q + W geht wie urspruenglich nach vorn (danach zurueck auf 0).
+25. **IsDashing (K5):** Kehre im Segelabstieg oder Sitzen/Ragdoll am Boden waehrend des Stosses: `IsDashing` wird sofort false.
 
 ### Hinweise fuer den PR-Text
-- `src/shared/Data/FlightConfig.luau` (gemeinsam): `Dash.GroundSpeed` (140), `Dash.EndDecel` (450), `Dash.ExcessLoss` (0,1) neu (Typ `DashConfig` + Wert), `Attributes.LastDashTime`
-  (Typ + Wert), neuer Assert fuer alle Dash-Werte (u. a. Tempi <= `Momentum.AbsoluteMaxSpeed`, `EndDecel` <= `Debug.MaxSmoothAcceleration`). Keine anderen Werte geaendert.
+- `src/shared/Data/FlightConfig.luau` (gemeinsam): `Dash.GroundSpeed` (140), `Dash.EndDecel` (450), `Dash.ExcessLoss` (0,1), `Dash.ForwardFactor` (0) neu (Typ `DashConfig` + Wert), `Walk.ExitForceHeadroom` (1,5) neu (Typ `WalkConfig` + Wert),
+  `Attributes.LastDashTime` (Typ + Wert), neuer Assert fuer alle Dash-Werte (u. a. Tempi <= `Momentum.AbsoluteMaxSpeed`, `EndDecel` <= `Debug.MaxSmoothAcceleration`, `ForwardFactor` in [0, 1], `ExitForceHeadroom` >= 1). Keine anderen Werte geaendert.
 - Ausserhalb der Ownership-Liste, aber noetig: `src/client/init.client.luau` (eine Zeile `Dash.Start()`).
 - Gestapelt auf T-006 (`feature/T-006-bremse-kehre`): zuerst T-006 (und T-004) mergen.
 
@@ -169,6 +215,7 @@ Vorher Sprung-Zaehler zuruecksetzen (`InputConfig.Debug.ResetJumpCounter`). Over
 - **Haken waehrend Hop (Abheben):** Der Override geht vor den Abheb-Provider; der Hop bricht ab. Nicht gesondert behandelt.
 - **GDD:** F25-Text ("Haken-Tempo kehrt zum Schwung zurueck") um "kein Haken waehrend Kehre/Bremse" und "Ausnahme: Zustandswechsel behaelt Rate 450" ergaenzen.
 - **Controller/Touch (T-008/T-010):** `FlightInput.NotifyActionPressed("Dash")` ist der Einstiegspunkt.
+- **Balance (M4, vorlaeufig):** `Dash.ForwardFactor` = 0 (kein Vorwaerts-Haken) ist eine Orchestrator-Entscheidung, Patrick entscheidet endgueltig; mit > 0 kehrt der Vorwaerts-Haken zurueck (Spam-Rechnung in Annahme 11). Alternativen: F3 neu (`EnergyCost` > 0), laengere Abklingzeit. Im GDD festhalten.
 
 
 ## Review

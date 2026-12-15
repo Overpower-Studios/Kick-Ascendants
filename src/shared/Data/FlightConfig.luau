@@ -67,6 +67,7 @@ export type DashConfig = {
 	Cooldown: number,
 	EndDecel: number,
 	ExcessLoss: number,
+	ForwardFactor: number,
 	EnergyCost: number,
 	InvulnerableTime: number,
 	CounterWindow: number,
@@ -145,6 +146,7 @@ export type WalkConfig = {
 	MaxForce: number,
 	BlockedSpeedGap: number,
 	BlockedTime: number,
+	ExitForceHeadroom: number,
 }
 
 export type TakeoffConfig = {
@@ -242,6 +244,7 @@ local config: FlightConfig = {
 		Cooldown = 1.0, -- s; Abklingzeit Haken -- Tuning (P)
 		EndDecel = 450, -- Studs/s^2; Auslauf-Rate nach dem Haken in allen Zustaenden (140 -> 0 in ca. 0,31 s, GDD F25, T-007) -- Tuning (P)
 		ExcessLoss = 0.1, -- Anteil des gehaltenen Schwung-Ueberschusses, den ein Haken kostet (T-007) -- Tuning (P)
+		ForwardFactor = 0, -- Faktor 0..1 auf den Vorwaertsanteil der Haken-Richtung (relativ zur Flug-/Bewegungsrichtung, ohne Bewegung zur Kamera); 0 = Haken nur seitlich/vertikal/rueckwaerts (Ausweichmanoever, kein Tempo-Werkzeug; Orchestrator-Entscheidung, Patrick entscheidet endgueltig) -- Tuning (P)
 		EnergyCost = 0, -- Energie; Haken kostet keine Schubenergie (F3) -- Tuning (P)
 		InvulnerableTime = 0.2, -- s; Unverwundbarkeit beim Haken (fuer Kampf, ungenutzt) -- Tuning (R)
 		CounterWindow = 0.15, -- s; Konter-Haken-Zeitfenster vor Treffer (fuer Kampf, ungenutzt) -- Tuning (R)
@@ -304,6 +307,7 @@ local config: FlightConfig = {
 		MaxForce = 150, -- Studs/s^2 (Kraft PRO MASSE: GroundMovement setzt LinearVelocity.MaxForce = AssemblyMass x Wert); begrenzt, wie hart die Boden-Constraint gegen Hindernisse/Gegner drueckt; muss ueber allen Boden-Raten liegen (Assert) -- Tuning (P)
 		BlockedSpeedGap = 8, -- Studs/s; Soll liegt mehr als so viel ueber dem Ist in Bewegungsrichtung = blockiert (Wand, Stufe, Gegner) -- Tuning (P)
 		BlockedTime = 0.15, -- s; so lange dauerhaft blockiert, dann folgt das Soll dem Ist (kurze Stufen-Verzoegerungen zaehlen nicht) -- Tuning (P)
+		ExitForceHeadroom = 1.5, -- Faktor; beim BREMSEN eines Auslaufs (Ist >= Soll, z. B. Haken-Auslauf Dash.EndDecel) darf die Constraint Kraft pro Masse = Auslauf-Rate x Faktor haben, sonst Walk.MaxForce (T-007) -- Tuning (P)
 	}),
 
 	Takeoff = table.freeze({
@@ -422,9 +426,12 @@ assert(
 		and config.Dash.EndDecel <= config.Debug.MaxSmoothAcceleration
 		and config.Dash.ExcessLoss >= 0
 		and config.Dash.ExcessLoss < 1
+		and config.Dash.ForwardFactor >= 0
+		and config.Dash.ForwardFactor <= 1
+		and config.Walk.ExitForceHeadroom >= 1
 		and config.Dash.EnergyCost >= 0
 		and config.Dash.EnergyCost <= config.Boost.MaxEnergy,
-	"FlightConfig: Dash.Speed/Duration/EndDecel > 0, Dash.GroundSpeed > Walk.Speed, beide Tempi <= Momentum.AbsoluteMaxSpeed, Dash.Cooldown >= Dash.Duration, Dash.EndDecel <= Debug.MaxSmoothAcceleration (sonst zaehlt der Sprung-Zaehler den Auslauf), Dash.ExcessLoss in [0, 1), Dash.EnergyCost in [0, Boost.MaxEnergy] erwartet"
+	"FlightConfig: Dash.Speed/Duration/EndDecel > 0, Dash.GroundSpeed > Walk.Speed, beide Tempi <= Momentum.AbsoluteMaxSpeed, Dash.Cooldown >= Dash.Duration, Dash.EndDecel <= Debug.MaxSmoothAcceleration (sonst zaehlt der Sprung-Zaehler den Auslauf), Dash.ExcessLoss in [0, 1), Dash.ForwardFactor in [0, 1], Walk.ExitForceHeadroom >= 1, Dash.EnergyCost in [0, Boost.MaxEnergy] erwartet"
 )
 
 return table.freeze(config)

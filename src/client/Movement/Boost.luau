@@ -56,6 +56,7 @@ local carry: { limit: number, fast: boolean }? = nil
 local carryHoldUntil = -math.huge -- os.clock(); bis dahin loest step() das carry nicht (Haken-Impuls laeuft, Ist-Tempo hinkt einen Frame)
 local lastStored = 0 -- gespeicherter Schwung (Ueberschuss) des letzten Flug-/Segel-Schubs
 local tailUntil = -math.huge -- os.clock(); bis dahin kann ein Flug-/Segel-Schub (Stoss + Auslauf) noch Tempo enthalten
+local dashTailUntil = -math.huge -- os.clock(); bis dahin laeuft ein Luft-Haken (Stoss + Auslauf, T-007): eine Landung begrenzt dann das Bodentempo
 
 local function horizontalUnit(vector: Vector3): Vector3
 	local flat = Vector3.new(vector.X, 0, vector.Z)
@@ -141,6 +142,12 @@ local function triggerGround(): boolean
 	end
 	-- Nie langsamer als das aktuelle Tempo (z. B. nach einer Landung mit Schwung); Gesamtklemme in GroundMovement.
 	local before = GroundMovement.GetVelocity().Magnitude
+	-- Haken-Tempo ist kein Schub-Tempo (T-007, M1): Waehrend eines Hakens bzw. seines Auslaufs (carry.fast) zaehlt hoechstens das Tempo
+	-- vor dem Haken (carry.limit) als "aktuelles Tempo". Der Schub startet davon und haelt den T-004-Deckel ein.
+	local dashCarry = carry
+	if dashCarry ~= nil and dashCarry.fast then
+		before = math.min(before, dashCarry.limit)
+	end
 	local speed = math.max(FlightConfig.Boost.GroundSpeed, before)
 	local ok = GroundMovement.SetImpulse(speed, if direction == Vector3.zero then nil else direction, FlightConfig.Boost.Duration, nil)
 	-- Tempo vor dem Stoss merken (ein laufender Schub-Rest zaehlt nicht: dann bleibt die alte Grenze).
@@ -174,7 +181,10 @@ local function triggerDescent(): boolean
 	local limit = maxBoostSpeed()
 	local capped = math.sqrt(math.max(limit * limit - sink * sink, 0))
 	local current = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
-	local horizontalSpeed = math.max(math.min(config.GroundSpeed, capped), current)
+	-- Haken-Tempo ist kein Schub-Tempo (T-007, M1): Waehrend eines Hakens/Auslaufs gilt hoechstens das Tempo ohne Haken.
+	current = math.min(current, FlightController.GetDashHeldSpeed() or math.huge)
+	-- Der T-004-Deckel (MaxDiveSpeed + MomentumBonus gesamt) gilt unabhaengig vom Ist-Tempo.
+	local horizontalSpeed = math.min(math.max(math.min(config.GroundSpeed, capped), current), capped)
 	local boosted = direction * horizontalSpeed + Vector3.yAxis * sink
 	-- Gespeicherter Schwung = Ueberschuss VOR dem Stoss: beim Ausklinken mitten im Schub gilt nur er (nicht das Schub-Tempo).
 	local held = FlightController.GetHeldMomentum()
@@ -203,6 +213,7 @@ function Boost.Trigger(): boolean
 	if not ok then
 		return false
 	end
+	dashTailUntil = -math.huge -- ein Schub ersetzt einen laufenden Haken
 	setEnergy(energy - config.Cost)
 	setBoosting(true)
 	boostEndsAt = os.clock() + config.Duration
@@ -232,6 +243,7 @@ function Boost.NoteDashAir(stored: number, tailSeconds: number)
 	endBoost(now)
 	lastStored = math.max(stored, 0)
 	tailUntil = now + math.max(tailSeconds, 0)
+	dashTailUntil = tailUntil
 end
 
 -- Haken am Boden (T-007): Wie triggerGround merkt sich das Boden-carry das Tempo VOR dem Stoss (`before`, mindestens Walk.Speed);
@@ -261,6 +273,13 @@ function Boost.SpendEnergy(cost: number): boolean
 	setEnergy(energy - cost)
 	lastEndedAt = os.clock()
 	return true
+end
+
+-- Erstattet reservierte Energie (Haken, T-007), wenn der Start nach dem Abzug scheitert. Nur bis MaxEnergy.
+function Boost.RefundEnergy(cost: number)
+	if cost > 0 then
+		setEnergy(energy + cost)
+	end
 end
 
 -- Die Kehre (T-006) mindert den gemerkten Schwung des Schubs mit demselben Faktor wie den Ueberschuss im Controller (sonst
@@ -322,6 +341,7 @@ local function onSession(active: boolean, _humanoid: Humanoid?, _root: BasePart?
 	lastEndedAt = -math.huge
 	carry = nil
 	carryHoldUntil = -math.huge
+	dashTailUntil = -math.huge
 	lastStored = 0
 	tailUntil = -math.huge
 	setBoosting(false)
@@ -351,9 +371,17 @@ local function onStateChanged(newState: string, oldState: string)
 	end
 	if newState == "Ground" then
 		if oldState ~= "Ground" and (boosting or now < tailUntil) then
-			carry = { limit = math.max(FlightConfig.Move.BaseSpeed + lastStored, FlightConfig.Walk.Speed), fast = false }
+			local landedFromDash = now < dashTailUntil
+			local landingLimit = math.max(FlightConfig.Move.BaseSpeed + lastStored, FlightConfig.Walk.Speed)
+			carry = { limit = landingLimit, fast = landedFromDash }
+			-- Landen waehrend eines Luft-Hakens (T-007, M2): Der Bodengang uebernimmt hoechstens die Grenze (Grundtempo + gehaltener
+			-- Schwung); ein Rest baut mit Dash.EndDecel ab, nicht mit Walk.OverspeedDecel (kein "Haken-Rutschen").
+			if landedFromDash then
+				GroundMovement.LimitSpeed(landingLimit, FlightConfig.Dash.EndDecel)
+			end
 		end
 		tailUntil = -math.huge
+		dashTailUntil = -math.huge
 	elseif rate then
 		local pendingCarry = carry
 		if oldState == "Ground" then

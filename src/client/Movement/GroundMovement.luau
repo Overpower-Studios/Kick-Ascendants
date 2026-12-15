@@ -40,7 +40,6 @@ local DIRECTION_EPSILON = 1e-3
 local SPEED_EPSILON = 1e-3 -- Studs/s; darunter gilt das Tempo als "steht"
 local MIN_WALK_SPEED = 0.1 -- Humanoid.WalkSpeed im Stand; > 0, damit der Humanoid sich zur Eingabe drehen kann
 local BLOCKED_RELEASE_FACTOR = 0.5 -- Anteil von Walk.BlockedSpeedGap; darunter endet die Blockade (Hysterese)
-local EXIT_FORCE_HEADROOM = 1.5 -- Faktor auf eine Auslauf-Rate (Haken, T-007): so viel Kraft darf die Constraint beim Abbremsen mindestens haben
 
 local GroundMovement = {}
 
@@ -211,11 +210,16 @@ local function step(dt: number)
 	end
 	constraint.Enabled = true
 	-- Kraftgrenze pro Masse (Walk.MaxForce): die Constraint drueckt nie haerter als noetig gegen Waende/Gegner.
-	-- Ein Auslauf mit hoher Rate (Haken: Dash.EndDecel 450 > Walk.MaxForce) braucht mehr Kraft, sonst hinkt das Ist dem Soll hinterher,
-	-- die Blockade-Erkennung greift und der Auslauf dauert mehrfach so lang. Nur waehrend eines solchen Auslaufs; sonst unveraendert.
+	-- Ein Auslauf mit hoher Rate (Haken: Dash.EndDecel 450 > Walk.MaxForce) braucht mehr Kraft zum BREMSEN, sonst hinkt das Ist dem
+	-- Soll hinterher, die Blockade-Erkennung greift und der Auslauf dauert mehrfach so lang. Die Anhebung gilt nur dann: waehrend
+	-- eines Auslaufs UND solange das Ist in Bewegungsrichtung mindestens so schnell ist wie das Soll. Liegt das Soll ueber dem Ist
+	-- (Gegner, Teil, Wand im Weg), gilt Walk.MaxForce, die Constraint schiebt nie haerter als sonst.
 	local forcePerMass = FlightConfig.Walk.MaxForce
-	if exitRate ~= nil then
-		forcePerMass = math.max(forcePerMass, exitRate * EXIT_FORCE_HEADROOM)
+	if exitRate ~= nil and velocity.Magnitude > SPEED_EPSILON then
+		local along = actualHorizontal(currentRoot):Dot(velocity.Unit)
+		if along >= velocity.Magnitude then
+			forcePerMass = math.max(forcePerMass, exitRate * FlightConfig.Walk.ExitForceHeadroom)
+		end
 	end
 	constraint.MaxForce = currentRoot.AssemblyMass * forcePerMass
 
@@ -408,6 +412,30 @@ function GroundMovement.SetImpulse(speed: number, direction: Vector3?, duration:
 	override = { velocity = clamped, expiresAt = os.clock() + duration, endRate = endRate, fresh = true }
 	exitRate = nil
 	return true
+end
+
+-- Begrenzt das waagrechte Tempo auf `maxSpeed` (Studs/s) und setzt die Auslauf-Rate fuer den Abbau ueber Walk.Speed (Haken, T-007):
+-- Landen waehrend eines Luft-Hakens. Betrag und Richtung des Ist-Tempos bleiben, nur der Betrag sinkt (nie ein Gewinn). Gibt false
+-- ausserhalb von Ground oder bei ungueltigen Werten zurueck.
+function GroundMovement.LimitSpeed(maxSpeed: number, endRate: number): boolean
+	local currentRoot = root
+	local valid = maxSpeed == maxSpeed and maxSpeed >= 0 and maxSpeed < math.huge and endRate == endRate and endRate > 0 and endRate < math.huge
+	if not active or currentRoot == nil or not valid then
+		return false
+	end
+	if velocity.Magnitude > maxSpeed and velocity.Magnitude > SPEED_EPSILON then
+		velocity = velocity.Unit * maxSpeed
+		local actual = currentRoot.AssemblyLinearVelocity
+		currentRoot.AssemblyLinearVelocity = Vector3.new(velocity.X, actual.Y, velocity.Z)
+	end
+	exitRate = endRate
+	return true
+end
+
+-- true, solange ein Impuls mit Dauer (SetImpulse) haelt. Der Haken (T-007) prueft damit, ob sein Stoss noch laeuft (Sitzen, Ragdoll
+-- verwerfen den Impuls).
+function GroundMovement.IsImpulseActive(): boolean
+	return active and override ~= nil
 end
 
 -- true, wenn ein Impuls jetzt wirken wuerde (Ground aktiv, Humanoid nicht sitzend/kletternd/ragdoll; gleiche Bedingung wie in
