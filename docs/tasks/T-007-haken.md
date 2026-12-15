@@ -1,6 +1,6 @@
 # T-007: Haken (Ausweich-Dash) in allen Zuständen
 
-- **Status:** umgesetzt
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-007-haken
 - **Abhängig von:** T-004 (Zusammenspiel mit Schub-Zustand; bringt T-104/T-105 mit)
@@ -173,3 +173,157 @@ Vorher Sprung-Zaehler zuruecksetzen (`InputConfig.Debug.ResetJumpCounter`). Over
 
 ## Review
 <!-- reviewer -->
+
+### Review Runde 1 (2026-12-15)
+Urteil: **ÄNDERUNGEN NÖTIG**
+
+Geprüft: Commit f22f91a gegen e0d8a6a, also alle zehn geänderten Dateien. Es gab **kein Studio-MCP** und damit **keinen Playtest**.
+Alle Urteile unten sind statisch: Code-Pfad und Rechnung. `rojo build -o .../scratchpad/t007r.rbxlx` läuft ohne Fehler durch.
+Typecheck und Linter waren nicht verfügbar.
+
+#### Akzeptanzkriterien
+| # | Kriterium | Urteil | Begründung |
+|---|---|---|---|
+| 1 | Flug Q + D: 140, 28 Studs, Auslauf 0,31 s | rechnerisch erfüllt, nicht im Spiel geprüft | Override `fresh` setzt den Impuls, dann 140 × 0,2 = 28 Studs. Der Auslauf läuft mit 450 auf das Eingabeziel 0: 0,311 s, ≈ 21,8 Studs. Gilt nur, wenn D nach dem Druck losgelassen wird (K4). |
+| 2 | 85 Schwung, W, Q + D → 82,5 ±2 | rechnerisch erfüllt, nicht im Spiel geprüft | `stored` = 25 × 0,9 = 22,5. Der Auslauf zielt in die alte Schwung-Richtung (`endOptions.direction`). Die Auslaufdauer in Prüfschritt 2 ist falsch (K1). |
+| 3 | Q ohne Eingabe → nach hinten | rechnerisch erfüllt | `-camera.CFrame.LookVector` (3D) |
+| 4 | Q + Leertaste → nach oben | rechnerisch erfüllt | `GetInputDirection` mit reinem Y-Anteil |
+| 5 | Boden Q + D: 28 Studs, Auslauf ≤ 0,35 s, `Ground` | rechnerisch erfüllt (0,276 s), physisch nicht verifiziert | Die Rechnung setzt voraus, dass die Kraftanhebung reicht (Annahme 9). Diese Anhebung bringt selbst ein Risiko mit (M3). |
+| 6 | Boden Q + Leertaste: kein Haken nach oben | rechnerisch erfüllt | `horizontalDirection` liest Y nie |
+| 7 | Segeln Q + A: 28 ±4 nach links, −12, `Descent` | teilweise | Vertikaltempo und Zustand stimmen. In der Impulsphase sind es 28 Studs, insgesamt aber ≈ 50 Studs (dazu ≈ 22 im Auslauf). Die Vorwärts-Gleitbewegung steht während des Stoßes still, statt weiterzulaufen (K2). |
+| 8 | Abklingzeit 1,0 s in jedem Zustand | rechnerisch erfüllt | `lastDashAt` gilt zustandsübergreifend. Ein abgelehnter Haken kostet keine Abklingzeit. |
+| 9 | EnergyCost 25 | rechnerisch erfüllt | Die Energie wird vorab geprüft und nach dem Start abgezogen. Unter 25 gibt es keinen Haken. |
+| 10 | Q im Schub → `IsBoosting` false | rechnerisch erfüllt | `NoteDashAir`/`NoteDashGround` rufen `endBoost` auf |
+| 11 | Keine Errors/Warnings | nicht prüfbar | kein Playtest |
+| – | Sprung-Zähler 0 | rechnerisch erfüllt | Der Start ist als Impuls markiert. Alle Ausläufe laufen mit 450 < 600. Die Blockade ist als Impuls markiert. |
+
+#### Geprüfte Schwerpunkte (ohne Mangel)
+- **`endOptions`, `GetDashHeldSpeed`, `IsSpeedOverrideActive`: rückwärtskompatibel.**
+  - Boost übergibt keine `endOptions`. Dann ist `hold.keepRate` = false und `heldSpeed` = nil, die Richtung bleibt die Override-Richtung. Das entspricht dem alten Stand.
+  - `RetargetBoostExit` verhält sich für Schub-Holds unverändert.
+  - `turnedHold` kopiert nur die zwei neuen Felder.
+  - `GetHeldMomentum` und `step()` sind nicht angefasst.
+  - Die Debug-Taste (`FlightDebugTools:609`) hat keine `endExcess` und ist unberührt.
+- **Unverändert:**
+  - A1: Der Ascend-Zweig in `FlightInput` ist gleich, nur der Dash-Zweig ist neu.
+  - W2–W5 und K1: `step()`, `StepExcess` und der Rampenziel-Deckel sind nicht geändert.
+  - T-103-Ausklinken: Der Code ist unverändert. Nur im Auslauf-Fenster eines Hakens gilt 450 vor dem Blend, wie beim Schub.
+  - T-105-Bodenlogik: Die Kraftanhebung greift nur bei gesetzter `exitRate`, und die setzt bisher kein anderer Aufrufer (Boost übergibt `endRate = nil`).
+  - T-004-Regel „Schub-Tempo wird nie Schwung“: Kein Pfad gefunden, auf dem Haken-Tempo zu **Schwung** wird.
+    - Landen und Abheben: `carry` mit der Grenze 60 + `stored`.
+    - Boden und Abheben: `carry.fast`.
+    - Bremse: `brakeHeld` = `stored`.
+    - Kehre: Hold × 0,39 und `ScaleStored`.
+    - Zustandswechsel: `keepRate` behält Ziel und Rate.
+  - T-006-Regeln: Die Bremse hat Vorrang (ein Haken bei Bremse wird abgelehnt). Eine Kehre beendet den Override mit Hold.
+- **Sturzflug-Deckel:** `heldSpeed` = min(Ist, 60 + 0,9 × Überschuss). Aus 100 im Sturz werden ≈ 96, kein Anstieg über 100. Die Gesamtklemme liegt bei 150, der Haken im Sturz waagrecht bei ≈ 136.
+- **Haken-Ketten bauen nichts auf:** Pro Zyklus gilt e → 0,9·e − Verfall. Der Wert fällt also monoton. Die Begründung in Annahme 6 stimmt trotzdem nicht ganz (K3).
+- **Respawn:** `onSession(false)` setzt `IsDashing` auf false und die Abklingzeit zurück.
+  - Boost setzt `carry`, `carryHoldUntil` und `tailUntil` zurück.
+  - `GroundMovement.Reset` läuft bei `CharacterRemoving`.
+  - Alle Verbindungen in Dash sind modulweit und werden einmal angelegt (`started`), es gibt kein Leck.
+- **Attribute:** `IsDashing` und `LastDashTime` (`GetServerTimeNow`) liegen nur lokal am LocalPlayer, die Namen kommen aus `FlightConfig.Attributes`. Die fehlende Replikation ist in den Notizen für T-012 festgehalten. Zu einer kleinen Ungenauigkeit siehe K5.
+- **Konventionen:**
+  - `--!strict` ist gesetzt, `task`-API und Services stehen oben.
+  - Es gibt keine neuen Remotes und keine deprecated APIs.
+  - `init.client.luau` liegt außerhalb der Ownership-Liste. Die eine Zeile ist nötig und im PR-Hinweis erwähnt.
+  - Die Shared-Änderungen in `FlightConfig` sind für den PR-Text notiert.
+- **Scope:** Es gibt keinen Mehrumfang. Unverwundbarkeit und Konter-Haken sind nicht gebaut.
+- **IP:** Es kommen keine Original-Namen oder -Inhalte vor.
+
+#### Mängel
+
+**Kritisch**
+- **M1 – Haken-Tempo wird zu Schub-Tempo (Boden und Segelabstieg). Im Segelabstieg verletzt das den T-004-Deckel von 115.**
+  - Ort Segelabstieg: `src/client/Movement/Boost.luau:176-177`.
+    - `current` ist dort das waagrechte Ist-Tempo, während eines Hakens also 140.
+    - Daraus folgt `horizontalSpeed = max(min(110, capped), 140) = 140`.
+    - Der Schub läuft dann 0,6 s mit ≈ 140,5 gesamt, obwohl `maxBoostSpeed()` = 115 gilt. Danach läuft er mit `Dive.RecoverRate` 60 etwa 2 s aus.
+    - Strecke grob: ≈ 240 Studs statt ≈ 164 Studs mit einem normalen Segel-Schub.
+  - Ort Boden: `src/client/Movement/Boost.luau:143-144`.
+    - `before` ist das Haken-Tempo 140, also wird der Schub `max(110, 140) = 140`.
+    - Er hält 140 für 0,6 s und baut dann mit `OverspeedDecel` 100 ab (≈ 1,24 s).
+    - Haken plus Schub am Boden ergibt so ≈ 195 Studs statt ≈ 125 Studs mit Schub allein. Der schnelle Haken-Auslauf (450) entfällt dabei.
+    - Derselbe Weg öffnet sich nach dem Landen während eines Luft-Hakens (M2).
+  - Die Exploit-Liste der Umsetzung prüft „Haken + Schub“ nur im Flug.
+  - **Lösung:**
+    - Segelabstieg: `current = math.min(current, FlightController.GetDashHeldSpeed() or math.huge)`. Zusätzlich `horizontalSpeed` auf `capped` begrenzen, damit der 115-Deckel unabhängig vom Ist-Tempo gilt.
+    - Boden: Mit `carry` (Tempo vor dem Stoß) gilt `before = math.min(before, carry.limit)`.
+    - Alternative: kein Schub, solange `Dash.IsDashing()` oder der Haken-Auslauf läuft. Das kostet dann keine Energie.
+    - Prüfschritt ergänzen: Haken und sofort Schub in jedem Zustand. Danach höchstens Schub-Tempo des Zustands, im Segelabstieg ≤ 115.
+
+**Wichtig**
+- **M2 – Landen während eines Luft-Hakens: Statt mit 450 läuft das Tempo mit 100 aus („Haken-Rutschen“).**
+  - Ort: `src/client/Movement/Boost.luau:352-356` (`carry` mit `fast = false`) und `src/client/Movement/GroundMovement.luau:318` (`Enter` setzt `exitRate = nil`).
+  - Ablauf: Man fliegt knapp über dem Boden, drückt Q (seitlich oder schräg nach unten) und landet per Doppeltipp (`foldOrLand` → `landOnGround`). Der Bodengang übernimmt bis zu 140 waagrecht und baut sie mit `Walk.OverspeedDecel` 100 ab.
+  - Folgen:
+    - Ergebnis: ≈ 1,24 s Rutschen und ≈ 97 Studs statt ≈ 22 Studs Auslauf. Ein Boden-Haken ist damit 2- bis 3-mal so weit wie vorgesehen.
+    - Das widerspricht dem Umfang: „Ende … mit `Dash.EndDecel` … in **allen** Zuständen gleich“.
+    - Abheben danach: `fast` ist false, also läuft der Auslauf mit 171 statt 450.
+    - Der Fall steht als Annahme 5 in der Umsetzung, ist aber kein vertretbares Verhalten. Zusammen mit M1 wird daraus ein Schub mit 140.
+  - **Lösung:**
+    - `Boost.NoteDashAir` merkt sich zusätzlich `dashTailUntil`.
+    - Bei Luft → Ground innerhalb dieses Fensters gilt `carry.fast = true`. Der Bodengang bekommt die Auslauf-Rate `Dash.EndDecel`, etwa über einen neuen Parameter für `GroundMovement.Enter` oder `GroundMovement.SetExitRate(rate)`. Bereich Patrick.
+    - Prüfschritt ergänzen: Luft-Haken knapp über dem Boden und Landen. Das Bodentempo fällt dann in ≤ 0,35 s auf Lauftempo.
+- **M3 – Die Kraftanhebung im Boden-Auslauf drückt auch gegen Gegner und Teile, nicht nur beim Bremsen.**
+  - Ort: `src/client/Movement/GroundMovement.luau:216-220`. Dazu die Konstante `EXIT_FORCE_HEADROOM` in `:43`.
+  - Die Anhebung gilt, solange `exitRate` gesetzt ist, also ≈ 0,28 s. Sie wirkt in jede Richtung der Ebene.
+  - Wenn das Soll über dem Ist liegt (man läuft in einen Gegner oder in ein unverankertes Teil), drückt die Constraint mit bis zu 675 × Masse statt 150 × Masse.
+  - Die Blockade-Erkennung greift erst nach 0,15 s. Gibt das Hindernis nach, so dass die Lücke unter 8 Studs/s bleibt, greift sie gar nicht.
+  - Teile in Spielernähe gehen per Auto-Ownership an diesen Client und lassen sich so wegschleudern. Bei 4v4 ist das ein ungewollter Knockback ohne Kampfsystem.
+  - Das Zurücksetzen ist sicher: Die Kraft wird jeden Frame aus `exitRate` neu berechnet, und `Enter`, `Exit`, `Reset`, Sitzen/Ragdoll sowie `exitRate = nil` unter Lauftempo führen zurück auf `Walk.MaxForce`.
+  - `EXIT_FORCE_HEADROOM` ist ein Balancing-Wert (Schiebekraft) im Code. Laut CLAUDE.md gehört er in die Daten.
+  - **Lösung:**
+    - Die erhöhte Kraft nur verwenden, wenn gebremst werden muss: Ist längs der Bewegung ≥ Soll, also `actualHorizontal(root):Dot(unit) >= velocity.Magnitude`. Sonst gilt `Walk.MaxForce`.
+    - Den Faktor als `Walk.ExitForceHeadroom` nach `FlightConfig` (shared) verschieben.
+    - Im Playtest prüfen: Boden-Haken in ein unverankertes Teil und in einen zweiten Spieler. Kein Wegschleudern.
+- **M4 – Balance 4v4 (Planner-Entscheidung, kein Umsetzungsfehler): Haken-Spam vorwärts ist eine kostenlose Reise-Beschleunigung.**
+  - Ort: Umfang und `src/shared/Data/FlightConfig.luau` (`Dash`). Im Code: `src/client/Movement/Dash.luau:104-107`, die Richtung darf die Flugrichtung sein.
+  - Rechnung: Mit Q + W jede Sekunde ergibt sich ein Zyklus aus 0,2 s mit 140 (28 Studs), dem Auslauf 140 → 60 (0,18 s, ≈ 18 Studs) und 0,62 s mit 60 (≈ 37 Studs).
+  - Das macht ⌀ ≈ 83 Studs/s aus dem Stand (+38 %), ohne Energie.
+  - Zum Vergleich im GDD (Schwung-Modell, Rechnung):
+    - Anfänger mit voller Schub-Uptime ⌀ ≈ 79 Studs/s.
+    - Profi-Vorteil durch Schwung 15–30 %.
+  - Mit Schwung 85 kommt der Haken-Spam auf ⌀ ≈ 96 Studs/s.
+  - Das liegt über dem Rahmen „Schwung und Schub multiplizieren keinen Vorteil“.
+  - **Vorschlag an Planner und Patrick:** Eine der folgenden Optionen wählen und im GDD festhalten.
+    - F3 neu entscheiden (`EnergyCost` > 0).
+    - Kein Haken-Anteil in Flugrichtung, etwa nur der Querteil oder vorwärts gedeckelt.
+    - Längere Abklingzeit.
+    - Das Verhalten bewusst akzeptieren.
+  - Allein blockiert dieser Punkt die Umsetzung nicht.
+
+**Kosmetisch**
+- **K1 – Prüfschritt 2 (`docs/tasks/T-007-haken.md:137`): Bei gehaltenem W geht Q + D diagonal.**
+  - Mit W + D zeigt die Eingabe nach vorn-rechts (45°).
+  - Der Auslauf von 140 diagonal auf 82,5 vorwärts dauert ≈ 0,22 s, nicht 0,36 s. Die 0,36 s gelten nur für einen reinen Rechts-Haken.
+  - Lösung: Zahl korrigieren oder „W kurz loslassen, Q + D“ vorgeben. Das Kriterium im Umfang ebenso präzisieren.
+- **K2 – Prüfschritt 7 (`docs/tasks/T-007-haken.md:143`) und `src/client/Movement/Dash.luau:165`: Seitenweg und Gleitbewegung im Segelabstieg.**
+  - Die 28 ±4 Studs gelten nur für die Impulsphase. Insgesamt sind es ≈ 50 Studs (Auslauf 140 → Segel-Ziel in ≈ 0,28 s).
+  - Die Vorwärts-Gleitbewegung (20 Studs/s) wird während des Stoßes ersetzt, nicht addiert. Das Kriterium sagt „zusätzlich zur Vorwärts-Gleitbewegung“.
+  - Lösung: Den Prüfschritt präzisieren (Impulsphase 28, gesamt ≈ 50). Ob die Gleitbewegung erhalten bleiben soll, entscheidet Planner. Falls ja: Haken-Vektor = Seitenrichtung × 140 + Gleitanteil, gedeckelt.
+- **K3 – Annahme 6 (`:112`) und Prüfschritt 16 (`:153`): Rechnung falsch.**
+  - Q + W bei 85: Der Auslauf 140 → 82,5 dauert nur ≈ 0,13 s, der Verfall läuft also ≈ 0,72 s × 5 = 3,6 pro Zyklus.
+  - Erwartung damit: 82,5 / ≈ 77 / ≈ 72, nicht 82,5 / 80 / 78.
+  - Bei kleinem Überschuss verlängern Ketten den Schwung. Bei 10 Überschuss verliert eine Kette ≈ 3,2 pro s statt 5. Mit Q + S (Auslauf ≈ 0,49 s) dauert der Schwung etwa doppelt so lange.
+  - Das ist kein Aufbau, aber „hält nicht mehr als Fliegen ohne Haken“ stimmt nicht. GDD-konform ist es vermutlich („Ketten halten das Tempo“), Planner sollte es bestätigen.
+  - Lösung: Text und Zahlen korrigieren.
+- **K4 – Prüfschritt 1 (`:136`): Die Eingabe muss nach dem Druck losgelassen werden.**
+  - „< 1 Stud/s nach 0,31 s“ gilt nur, wenn D losgelassen wird. Mit gehaltenem D läuft der Haken auf 60 nach rechts aus.
+  - Lösung: „D nach Q loslassen“ ergänzen.
+- **K5 – `src/client/Movement/Dash.luau:225`: `IsDashing` endet vorzeitig nur im Flug.**
+  - Im Segelabstieg beendet eine Kehre den Override, und am Boden verwirft Sitzen oder Ragdoll den Impuls. `IsDashing` bleibt dann bis zu 0,2 s true.
+  - Für die späteren i-frames ist das relevant.
+  - Lösung: Die Override-Prüfung auf `dashState ~= "Ground"` ausweiten. Für den Boden eine Abfrage nach dem Muster `GroundMovement.IsImpulseActive()` ergänzen.
+- **K6 – `src/client/Movement/Dash.luau:206`: Das Ergebnis von `Boost.SpendEnergy` wird ignoriert.**
+  - Ist `alive` in Boost schon false, läuft der Haken trotzdem und kostet nichts. Das ist praktisch irrelevant (Kosten 0, gleiche Session-Rückrufe).
+  - Lösung: Das Ergebnis prüfen oder den Abzug vor dem Auslösen reservieren.
+- **K7 – Umsetzungstext (`:80`): „`SetActive(false)` löscht `exitHold` (K-R2-2)“ ist irreführend.**
+  - Die Zeile existierte schon, im Diff ist nur ein Kommentar dazugekommen.
+  - Lösung: Den Text korrigieren.
+
+#### Auflagen für Runde 2
+- M1–M3 beheben und die Prüfanleitung um die neuen Prüfschritte ergänzen (Haken plus Schub je Zustand, Landen im Haken, Schieben).
+- M4 von Planner und Patrick entscheiden lassen.
+- K1–K4 und K7 in der Task-Datei korrigieren.
+- Vor der Freigabe des PRs ist ein Playtest nötig. Bisher ist kein Kriterium im Spiel geprüft, auch nicht die physische Wirkung der Bodenkraft (Annahme 9).
