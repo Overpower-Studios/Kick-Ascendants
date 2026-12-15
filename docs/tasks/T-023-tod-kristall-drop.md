@@ -1,6 +1,6 @@
 # T-023: Tod mit Kristallen – Drop am Todesort
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Fabian
 - **Branch:** feature/T-023-tod-kristall-drop
 - **Abhängig von:** T-018, T-019
@@ -67,3 +67,42 @@ In `src/shared/Data/CrystalMode.luau` (aus T-015):
 
 ## Review
 <!-- reviewer -->
+## Review (2026-12-15)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft: `git show 3d033bc` (T-023-Anteil; T-019 ist bereits freigegeben), Playtest per Studio-MCP (Server-Datamodel,
+Rojo-Stand vorab per Quelltextvergleich bestätigt). Hinweis: Code aus `execute_luau` hat einen eigenen `require`-Cache,
+deshalb wurde nur über Tags/Attribute beobachtet und über echte Spielereignisse ausgelöst (Health = 0, Fallen-Parts-Höhe,
+Kick), nicht über Modulfunktionen.
+
+### Akzeptanzkriterien
+- **6 Kristalle, Tod → 6 Drops innerhalb 6 Studs, Carried = 0:** erfüllt. 6 Drops, max. Abstand 5,95 Studs, Carried 6 → 0, Feld 44 → 50.
+- **Anderer Spieler (beliebiges Team) sammelt ein:** erfüllt (eingeschränkt). Kein echter Zweitspieler möglich; Teamwechsel Rot → Blau, 5/5 Drops eingesammelt, Summe 50. Im Code hängt das Einsammeln weder von Team noch von `IsDrop` ab.
+- **Ablauf nach 15 s ± 0,5 s, Wiedererscheinen an leeren Fundorten:** erfüllt. Letzte Drops waren nach 15,04 s weg. Danach lagen alle Kristalle auf ihrem Marker, kein Fundort war doppelt belegt.
+- **Erhaltung 50:** erfüllt. Die Summe aus Feld und Getragenen war nach jedem Tod, jedem Ablauf, beim Abgang, beim Rundenende und in der Folgerunde 50 (insgesamt 6 Tode/Abgänge). Eingelagerte Kristalle gibt es auf diesem Branch noch nicht (T-021).
+- **Tod ohne Kristalle → keine Drops:** erfüllt (`dropCarried` bricht bei carried <= 0 ab; beim Fall-Tod nach Respawn bestätigt).
+- **Tod ausserhalb der Arena: keine Drops ausserhalb:** formal erfüllt, inhaltlich mangelhaft (siehe wichtiger Mangel 1). Bei einem echten Tod unter der Fallen-Parts-Höhe (Y = -520, HRP zerstört) kamen 0 Drops, alles lag am Fundort, Summe 50. Bei Z = 200 (normaler Flugraum) kamen aber ebenfalls 0 Drops: 7 Kristalle wurden direkt heimgeschickt, nicht geklemmt.
+- **Keine Errors/Warnings:** erfüllt. In der Console nur die bekannte Asset-Meldung 203785492.
+
+Zusätzlich geprüft:
+- **Abgang ohne Charakter (Kick):** 5 getragene Kristalle gingen an freie Fundorte. Summe 50, keine nicht-endlichen Positionen, keine Warnung.
+- **Abgang mit Charakter:** nicht prüfbar. Studio beendet die Solo-Sitzung beim Kick des letzten Spielers, bevor ausgewertet werden kann (zweimal versucht). Der Code-Pfad ist derselbe wie beim Tod und nur gelesen.
+- **Rundenende mit offenen Drops:** 9 Drops bei Zeit <= 8 s, in Ended waren 0 Kristalle da und Carried = 0. Die alten `task.delay`-Abläufe trafen in die neue Runde. Sie liefen dank der `contains`/`DropId`-Prüfung ohne Wirkung ab. Neue Runde: 50 Kristalle, alle auf dem Marker, keine Drops, keine Errors.
+- **Race Ablauf gegen Einsammeln:** per Code geprüft. Luau läuft single-threaded. Das Einsammeln entfernt den Kristall aus `crystals`, also gibt `contains` false zurück. `clearAll` leert die Tabelle. `DropId` ist pro Drop eindeutig. Ein veralteter Timer kann keinen fremden oder neuen Kristall bewegen. Korrekt.
+- **Sicherheit:** kein neues Remote. Es geht nur Server → Client (`CrystalFeedback`), es gibt keine Client-Eingabe. Unkritisch.
+- **Scope:** Der `PlayerRemoving`-Drop war im T-019-Review ausdrücklich an T-023 verwiesen, also kein Scope-Überschuss. Ownership ist ok (Modes = Fabian). `src/shared` ist unverändert.
+- **IP:** keine Original-Namen oder -Inhalte.
+- **Konventionen:** `--!strict`, `task.*`, Services oben, Connections gesammelt. Nichts Deprecated.
+
+### Mängel
+**wichtig**
+- `src/server/Modes/CrystalMode/CrystalDrops.luau:75`: `direct = not inBounds(position)`. Jeder Tod ausserhalb von `TestArena.Bounds` (X ±260, Y 50–250, Z ±160) schickt alle Kristalle sofort heim. Der erlaubte Flugraum (`ArenaConfig`: Zylinder R400, Y 10–300) ist aber deutlich grösser: Z 160–360, unter Y 50 (unter den Inseln) und über Y 250. Im Playtest bei (-150, 100, 200) gingen 7 Kristalle ohne Drop heim. Damit fehlt in einem grossen, normal erreichbaren Teil der Arena die K-1-Mechanik, und Träger können ihre Kristalle durch einen Tod am Rand „retten“, statt sie dem Gegner zu überlassen. Das Kriterium nennt als Mittel zuerst „geklemmt auf Arena-Bounds“.
+  **Lösung:** Den Todesort selbst klemmen (`clampToBounds(position)` als Streumittelpunkt), wenn er endlich ist und im Flugraum liegt (z. B. horizontal innerhalb `ArenaConfig.Radius + HardLimitMargin`, Y zwischen `MinHeight - HardLimitMargin` und `MaxHeight + HardLimitMargin`). Nur bei nicht-endlicher Position oder weit ausserhalb (Fallen-Parts-Tod, Abgrund) direkt `returnHome`. Nachtest: Tod bei Z = 200 → Drops innerhalb von 6 Studs um den geklemmten Punkt (Z <= 160).
+
+**klein**
+- `CrystalDrops.luau:121`: Für den Abgang ohne Charakter wird `Vector3.new(math.huge, ...)` als Signal genutzt, und `spawnAt` setzt `Part.Position` kurz auf inf (Zeile 82), bevor `returnHome` den Kristall versetzt. Im Test ohne Warnung, aber fragil. Besser `position: Vector3?` übergeben und bei nil direkt am Fundort-Marker erzeugen.
+- `CrystalDrops.luau:97`: `Dropped`-Feedback meldet `amount`, auch wenn die Schleife vorher abbricht (Zeile 80/85). Die tatsächlich erzeugte Anzahl zählen und melden.
+- `CrystalDrops.luau:67`: String-Literal `"HomeSpawn"` statt einer Konstante wie `ATTR_HOME_SPAWN` (Konsistenz mit den übrigen Attributnamen).
+- `CrystalDrops.luau:65`: `pickFreeSpawn` beim Ablauf zählt die eigene `HomeSpawn` des Drops als belegt. Der Drop wechselt dadurch unnötig den Fundort, wenn sein reservierter frei wäre. Er könnte einfach seinen beim Erzeugen reservierten `HomeSpawn` behalten (der ist bereits exklusiv). Funktional harmlos.
+- `CrystalDrops.luau:139`: `CrystalDrops.stop()` wird nirgends aufgerufen. Entweder aus `CrystalMode` nutzen oder entfernen.
+- Hinweis ausserhalb des Tasks (kein Mangel von T-023): Ein per Server auf Y = -470 versetzter Charakter blieb dort ohne Rückdruck schweben. Die Arena-Grenzen aus `ArenaConfig` scheinen serverseitig nicht durchgesetzt zu werden. An Patrick (Movement) bzw. T-012 weitergeben.
