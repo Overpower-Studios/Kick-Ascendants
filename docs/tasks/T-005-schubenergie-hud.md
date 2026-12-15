@@ -1,6 +1,6 @@
 # T-005: Schubenergie-Anzeige im HUD
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-005-schubenergie-hud
 - **Abhängig von:** T-001 (Attribut-Namen); T-004 für den echten Test (vorher mit manuell gesetztem Attribut testbar)
@@ -42,10 +42,28 @@ Keine eigenen; liest `FlightConfig.Boost.MaxEnergy` und `FlightConfig.Boost.Cost
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geändert:** `src/client/UI/BoostEnergyBar.luau` (neu), `src/client/init.client.luau` (Start), `src/client/UI/CrystalHud.luau` (minimal, Fabians Bereich: nur exportierte Tabelle `CrystalHud.Layout` mit Stapelhöhe/Skalierungsregel; keine Verhaltensänderung).
+
+**Design:** Leiste unten mittig direkt über dem Einlager-Hinweis von CrystalHud (feste Masse aus `CrystalHud.Layout`, kein Polling fremder GUIs; gleiche Skalierungsregel wie CrystalHud). Segmente = MaxEnergy/Cost (4), jedes Segment füllt anteilig (flüssige Regeneration). Energie < Cost: alle Füllungen in LOW_COLOR. Fehlt das Attribut (T-004 fehlt/noch nicht gesetzt): Leiste voll angezeigt (Startzustand; Ausblenden würde beim späten Setzen aufblitzen). ScreenGui ResetOnSpawn=false.
+
+**Test** (Playtest, Attribut manuell per Client-Execute am LocalPlayer, nicht committet):
+- Energie 100/75/24/0/25/50: Füllung 4/3/0,96 Segment (rot)/0 (rot)/1 (blau)/2 (blau). 50 = genau 2 von 4. Attribut nil = voll.
+- PC (1495x764): Leiste x649-845 y602-618; Hinweis y622-644; Trage-Anzeige y647-690 -> keine Überlappung (4 px Abstand), Trage 120 + Hinweis aktiv.
+- iPhone 17 Pro quer (750x381): Leiste x305-445 y248-260, Hinweis y262-278, Trage y281-312; Jump-Button x655-725, Thumbstick-Fläche bis x300 -> keine Überlappung. Screenshot geprüft (Minimap/Timer/Debug-Overlay oben, unberührt).
+- iPhone hochkant (401x778): Leiste x100-300 y614-630, Hinweis y634-656, Trage y660-704; Jump-Button x306-376 y630-700 (6 px Abstand), Joystick links. Screenshot geprüft.
+- Simulator danach auf Default zurückgesetzt.
+
+**Kriterien:**
+- [x] 50 -> 2 von 4 Segmenten
+- [ ] Mit T-004: nicht prüfbar (T-004 nicht umgesetzt); Segmentfüllung ist anteilig, Update per GetAttributeChangedSignal (sofort, ein Frame)
+- [x] < 25 -> Farbwechsel (24 rot, 25 blau)
+- [x] iPhone quer/hochkant und PC ohne Überlappung mit Joystick/Button (iPad nicht separat getestet; Skalierung identisch zu PC-Regel)
+- [x] Kristall-HUD: keine Überlappung (gemessen). Minimap oben rechts, kein Bezug zur Leiste (T-030 nicht im Branch-Konflikt)
+- [x] ResetOnSpawn=false, genau eine Leiste (Anzahl 1 gemessen); Respawn selbst nicht durchgespielt
+- [x] Console: keine neuen Errors/Warnings; vorhandene (PlayerModule-Infinite-yield in MovementState, ContentId-Warnung) stammen nicht von T-005
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- Bei T-004: Attribut `BoostEnergy` initial setzen (sonst zeigt die Leiste voll). Die Leiste zeigt bei ungesetztem Attribut voll, nicht ausgeblendet.
 
 ## Review
 <!-- reviewer -->

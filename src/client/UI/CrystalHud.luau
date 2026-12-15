@@ -126,6 +126,16 @@ local ALERT_COLOR = Color3.fromRGB(190, 40, 40)
 
 local CrystalHud = {}
 
+-- Abgestimmtes Layout fuer andere Bottom-Center-HUDs (T-005 Schubleiste): Hoehe des Stapels aus
+-- Trage-Anzeige + Einlager-Hinweis (virtuelle Pixel, ab Bildschirmunterkante) und Skalierungsregel.
+CrystalHud.Layout = table.freeze({
+	BottomStackHeight = CARRY_BOTTOM_MARGIN + CARRY_SIZE.Y + STACK_PADDING + HEAVY_HINT_HEIGHT,
+	ReferenceHeight = REFERENCE_HEIGHT,
+	MinScale = MIN_SCALE,
+	MaxScale = MAX_SCALE,
+	Gap = STACK_PADDING,
+})
+
 type ScoreBox = {
 	frame: Frame,
 	label: TextLabel,
