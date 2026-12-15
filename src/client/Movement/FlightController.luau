@@ -552,12 +552,45 @@ function FlightController.SetSpeedOverride(
 end
 
 -- Hebt einen laufenden Tempo-Override vorzeitig auf (weiche Rampe ab dem aktuellen Tempo) und loescht eine
--- noch laufende Auslauf-Rate.
+-- noch laufende Auslauf-Rate. Ausnahme (T-004): Ein Override MIT gemerktem Schwung (endExcess, Schub) wird nicht abgeschnitten,
+-- sondern laeuft mit seiner endRate stetig auf den gespeicherten Schwung aus (RetargetBoostExit stellt die Rate fuer den
+-- neuen Zustand ein); sonst wuerde das Schub-Tempo als Ueberschuss in den neuen Zustand uebernommen.
 function FlightController.ClearSpeedOverride()
-	if session then
-		session.override = nil
-		session.exitRate = nil
+	local current = session
+	if current == nil then
+		return
 	end
+	local override = current.override
+	current.override = nil
+	if override and override.hold and override.endRate then
+		current.exitRate = override.endRate
+		current.exitHold = override.hold
+	else
+		current.exitRate = nil
+	end
+end
+
+-- Zustandswechsel waehrend eines Schubs oder seines Auslaufs (T-004): wandelt den laufenden Schub-Override in einen stetigen
+-- Auslauf auf den gespeicherten Schwung um bzw. stellt einen laufenden Schub-Auslauf auf `endRate` (Schub-Rate des NEUEN
+-- Zustands). So haengt das Verhalten nicht davon ab, ob man kurz vor oder nach dem Stoss-Ende wechselt. Gibt false zurueck, wenn
+-- weder ein Schub-Override noch ein Schub-Auslauf laeuft (oder keine Flug-Session / ungueltige Rate).
+function FlightController.RetargetBoostExit(endRate: number): boolean
+	local current = session
+	if current == nil or not current.active or not (isFinite(endRate) and endRate > 0) then
+		return false
+	end
+	local override = current.override
+	if override and override.hold then
+		current.override = nil
+		current.exitHold = override.hold
+		current.exitRate = endRate
+		return true
+	end
+	if current.exitRate ~= nil and current.exitHold ~= nil then
+		current.exitRate = endRate
+		return true
+	end
+	return false
 end
 
 -- Gehaltener Schwung (T-004 Schub): Ueberschuss (Studs/s ueber Move.BaseSpeed) und Richtung, OHNE den Schub-Anteil eines
@@ -618,7 +651,10 @@ function FlightController.BlendFromCurrent(duration: number): boolean
 	if current == nil or not current.active or not (isFinite(duration) and duration > 0) then
 		return false
 	end
-	current.exitRate = nil
+	-- Ein Schub-Auslauf mit gemerktem Schwung (T-004) laeuft stetig zu Ende (Rate hat Vorrang vor dem Blend); der Blend wartet.
+	if current.exitHold == nil then
+		current.exitRate = nil
+	end
 	current.blend = {
 		duration = duration,
 		armUntil = os.clock() + duration,

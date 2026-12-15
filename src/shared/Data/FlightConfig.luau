@@ -47,6 +47,7 @@ export type BoostConfig = {
 	MaxEnergy: number,
 	RegenPerSecond: number,
 	RegenDelay: number,
+	AttributeStep: number,
 }
 
 export type BrakeConfig = {
@@ -216,6 +217,7 @@ local config: FlightConfig = {
 		MaxEnergy = 100, -- Energie; Maximum Schubenergie -- Tuning (R)
 		RegenPerSecond = 15, -- Energie/s; Regeneration -- Tuning (R)
 		RegenDelay = 0.8, -- s; Pause nach Schub vor Regeneration -- Tuning (R)
+		AttributeStep = 0.5, -- Energie; Attribut BoostEnergy wird bei der Regeneration erst ab dieser Aenderung neu gesetzt (HUD-Refresh, T-004) -- Tuning (P)
 	}),
 
 	Brake = table.freeze({
@@ -377,8 +379,9 @@ assert(
 		and config.Boost.Cost > 0
 		and config.Boost.MaxEnergy >= config.Boost.Cost
 		and config.Boost.RegenPerSecond > 0
-		and config.Boost.RegenDelay >= 0,
-	"FlightConfig: Boost.Speed, Duration, Cost, RegenPerSecond > 0, MaxEnergy >= Cost, RegenDelay und MomentumBonus >= 0, GroundSpeed > Walk.Speed erwartet"
+		and config.Boost.RegenDelay >= 0
+		and config.Boost.AttributeStep > 0,
+	"FlightConfig: Boost.Speed, Duration, Cost, RegenPerSecond > 0, MaxEnergy >= Cost, RegenDelay und MomentumBonus >= 0, AttributeStep > 0, GroundSpeed > Walk.Speed erwartet"
 )
 assert(
 	math.max(config.Boost.Speed, config.Momentum.MaxDiveSpeed + config.Boost.MomentumBonus) <= config.Momentum.AbsoluteMaxSpeed

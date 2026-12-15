@@ -14,7 +14,7 @@
 --               (kein Schub-Ueberschuss im Sturz). Ende: zurueck auf das Segel-Ziel mit Dive.RecoverRate.
 -- Schwung-Grenzen: Schub baut nie Schwung auf (gehaltener Schwung wird OHNE den Schub-Anteil gelesen, siehe
 -- FlightController.GetHeldMomentum), kein Schub waehrend eines Schubs, Gesamtklemme Momentum.AbsoluteMaxSpeed gilt immer.
--- Ein Zustandswechsel beendet den Schub; das aktuelle Tempo bleibt als Schwung (kein Stopp).
+-- Ein Zustandswechsel beendet den Schub; er laeuft stetig auf den gespeicherten Schwung aus (nie als Schub-Tempo uebernommen).
 --
 -- Zustand fuer andere Systeme (nur lokal, am LocalPlayer; Namen aus FlightConfig.Attributes):
 --   BoostEnergy (0..Boost.MaxEnergy), IsBoosting (true genau waehrend des Stosses). HUD (T-005) und Effekte (T-013) lesen nur diese.
@@ -54,8 +54,17 @@ local function horizontalUnit(vector: Vector3): Vector3
 	return flat.Unit
 end
 
-local function setEnergy(value: number)
-	energy = math.clamp(value, 0, FlightConfig.Boost.MaxEnergy)
+-- Zuletzt am LocalPlayer veroeffentlichter Wert. Die Regeneration veroeffentlicht nur Aenderungen ab Boost.AttributeStep (statt
+-- jeden Frame); Kosten, Auffuellen, Respawn sowie Leer und Voll sofort.
+local publishedEnergy = FlightConfig.Boost.MaxEnergy
+
+local function setEnergy(value: number, throttled: boolean?)
+	local config = FlightConfig.Boost
+	energy = math.clamp(value, 0, config.MaxEnergy)
+	if throttled and energy > 0 and energy < config.MaxEnergy and math.abs(energy - publishedEnergy) < config.AttributeStep then
+		return
+	end
+	publishedEnergy = energy
 	player:SetAttribute(FlightConfig.Attributes.BoostEnergy, energy)
 end
 
@@ -95,13 +104,15 @@ local function triggerFlight(): boolean
 		local angle = math.acos(math.clamp(heldDirection:Dot(direction), -1, 1))
 		stored = held * math.exp(-FlightConfig.Momentum.TurnExcessLossPerRad * angle)
 	end
-	local speed = math.min(math.max(config.Speed, base + held + config.MomentumBonus), maxBoostSpeed())
+	-- Tempo mit dem (kurvengeminderten) gespeicherten Schwung, konsistent zur Rueckkehr.
+	local speed = math.min(math.max(config.Speed, base + stored + config.MomentumBonus), maxBoostSpeed())
 	return FlightController.SetSpeedOverride(speed, config.Duration, direction, base / FlightConfig.Move.AccelTime, stored)
 end
 
 local function triggerGround(): boolean
 	local camera = workspace.CurrentCamera
-	if camera == nil then
+	-- Sitzen, Klettern, Ragdoll: GroundMovement verwirft den Impuls sofort, also kein Schub (keine Kosten, kein IsBoosting).
+	if camera == nil or not GroundMovement.CanImpulse() then
 		return false
 	end
 	local move = FlightInput.GetMove()
@@ -142,7 +153,9 @@ local function triggerDescent(): boolean
 	local current = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
 	local horizontalSpeed = math.max(math.min(config.GroundSpeed, capped), current)
 	local boosted = direction * horizontalSpeed + Vector3.yAxis * sink
-	return FlightController.SetSpeedOverride(boosted.Magnitude, config.Duration, boosted.Unit, FlightConfig.Dive.RecoverRate, nil)
+	-- Gespeicherter Schwung = Ueberschuss VOR dem Stoss: beim Ausklinken mitten im Schub gilt nur er (nicht das Schub-Tempo).
+	local held = FlightController.GetHeldMomentum()
+	return FlightController.SetSpeedOverride(boosted.Magnitude, config.Duration, boosted.Unit, FlightConfig.Dive.RecoverRate, held)
 end
 
 -- Loest einen Schub aus (Taste, Debug). Gibt true zurueck, wenn er gestartet wurde. Ohne Charakter, waehrend eines Schubs
@@ -203,7 +216,7 @@ local function step(dt: number)
 	end
 	-- Regeneration erst RegenDelay nach dem Ende des letzten Schubs.
 	if not boosting and energy < config.MaxEnergy and now - lastEndedAt >= config.RegenDelay then
-		setEnergy(energy + config.RegenPerSecond * dt)
+		setEnergy(energy + config.RegenPerSecond * dt, true)
 	end
 end
 
@@ -217,12 +230,20 @@ local function onSession(active: boolean, _humanoid: Humanoid?, _root: BasePart?
 	end
 end
 
--- Zustandswechsel (Doppeltipp, Ausklinken, Aufsetzen, Auffangen) beendet den Schub; das Tempo bleibt als Schwung.
-local function onStateChanged(_newState: string, _oldState: string)
-	if not boosting then
-		return
+-- Zustandswechsel (Doppeltipp, Ausklinken, Aufsetzen, Auffangen) beendet den Schub.
+-- Der laufende Schub (oder sein Auslauf) wird NICHT abgeschnitten und nicht als Ueberschuss uebernommen: er laeuft stetig auf
+-- den gespeicherten Schwung aus, mit der Schub-Rate des NEUEN Zustands (Flug 171, Segelabstieg Dive.RecoverRate). Danach gelten
+-- die normalen Regeln des neuen Zustands (Blend/Ausklinken). Gleiches Verhalten, ob der Stoss noch laeuft oder gerade endete.
+local function onStateChanged(newState: string, _oldState: string)
+	local rate: number? = nil
+	if newState == "Flight" then
+		rate = FlightConfig.Move.BaseSpeed / FlightConfig.Move.AccelTime
+	elseif newState == "Descent" then
+		rate = FlightConfig.Dive.RecoverRate
 	end
-	FlightController.ClearSpeedOverride()
+	if rate then
+		FlightController.RetargetBoostExit(rate)
+	end
 	endBoost(os.clock())
 end
 
