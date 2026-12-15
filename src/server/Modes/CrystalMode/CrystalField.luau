@@ -13,6 +13,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrystalData = require(Shared.Data.CrystalMode)
+local FlightConfig = require(Shared.Data.FlightConfig)
 local Remotes = require(Shared.Remotes)
 local VaultService = require(script.Parent.VaultService)
 
@@ -24,7 +25,6 @@ local ATTR_IS_DROP = "IsDrop"
 local FOLDER_NAME = "Crystals"
 local CRYSTAL_SIZE = Vector3.new(1.5, 2.5, 1.5) -- Platzhalter
 local CRYSTAL_COLOR = Color3.fromRGB(190, 230, 235) -- neutral, keine Teamfarbe
-local FlightConfig = require(Shared.Data.FlightConfig)
 
 type Track = { position: Vector3, character: Model, team: Team, time: number }
 
@@ -202,12 +202,13 @@ local function distanceToSegment(point: Vector3, a: Vector3, b: Vector3): number
 end
 
 -- Segmenttest: Kristalle zwischen letzter und aktueller Position zaehlen mit, damit schnelle
--- Durchfluege (Schub/Haken) bei 10 Hz nicht durchrutschen. Ist die Strecke laenger als plausibel
--- (Teleport), zaehlt nur der aktuelle Punkt. Track entfaellt bei Tod, Respawn, Teamwechsel, Abgang.
+-- Durchfluege bis zum absoluten Hoechsttempo (Momentum.AbsoluteMaxSpeed, wie der Server-Validator)
+-- bei 10 Hz nicht durchrutschen. Ist die Strecke laenger als plausibel (Teleport), zaehlt nur der
+-- aktuelle Punkt. Der Tempo-Multiplikator (T-014) wird bewusst nicht eingerechnet. Track entfaellt bei Tod, Respawn, Teamwechsel, Abgang.
 local function checkPickups()
 	local radius = CrystalData.PickupRadius
 	local now = os.clock()
-	local maxSpeed = FlightConfig.Dash.Speed * FlightConfig.Validation.SpeedToleranceFactor
+	local maxSpeed = FlightConfig.Momentum.AbsoluteMaxSpeed * FlightConfig.Validation.SpeedToleranceFactor
 	for _, player in Players:GetPlayers() do
 		local root = getRoot(player)
 		if not root then

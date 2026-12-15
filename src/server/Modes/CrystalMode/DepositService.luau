@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrystalData = require(Shared.Data.CrystalMode)
+local InputConfig = require(Shared.Data.InputConfig)
 local Remotes = require(Shared.Remotes)
 local MatchService = require(script.Parent.Parent.Parent.Match.MatchService)
 local VaultService = require(script.Parent.VaultService)
@@ -17,6 +18,8 @@ local TAG_VAULT = "Vault"
 local ATTR_TEAM = "Team"
 local ATTR_CARRIED = "CarriedCrystals"
 local PROMPT_NAME = "DepositPrompt"
+local PROMPT_ACTION_TEXT = "Einlagern"
+local PROMPT_OBJECT_TEXT = "Hort – zum Einlagern abbremsen"
 
 type Hold = { vault: BasePart, startTime: number, endTime: number? }
 
@@ -125,8 +128,10 @@ local function registerVault(vault: Instance)
 	end
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = PROMPT_NAME
-	prompt.ActionText = "Einlagern"
-	prompt.ObjectText = "Hort"
+	prompt.ActionText = PROMPT_ACTION_TEXT
+	prompt.ObjectText = PROMPT_OBJECT_TEXT
+	prompt.KeyboardKeyCode = InputConfig.Keyboard.Interact
+	prompt.GamepadKeyCode = InputConfig.Gamepad.Interact
 	prompt.HoldDuration = CrystalData.DepositHoldTime
 	prompt.MaxActivationDistance = CrystalData.DepositZoneRadius
 	prompt.RequiresLineOfSight = false
