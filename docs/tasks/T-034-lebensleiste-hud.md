@@ -1,6 +1,6 @@
 # T-034: Eigene Lebensleiste im HUD
 
-- **Status:** geplant
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-034-lebensleiste-hud
 - **Abhängig von:** T-028 (CrystalHud.Layout), T-031 (keine Regeneration) – beide gemerged
@@ -74,10 +74,60 @@ Farben als benannte Konstanten oben im Modul (wie in CrystalHud). Rechenbeispiel
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien:** `src/client/UI/HealthBar.luau` (neu), `src/shared/Data/HudConfig.luau` (neu, shared, Abschnitt `Health`),
+`src/client/UI/BoostEnergyBar.luau` (nur `BoostEnergyBar.Layout = { Height }`), `src/client/init.client.luau` (eine Zeile).
+Standardanzeige: `SetCoreGuiEnabled(Health, false)` mit bis zu 10 Wiederholungen (pcall), da der Aufruf kurz nach Start fehlschlagen kann.
+
+**Test:** Rojo-Stand im Studio verifiziert, Playtest mit 1 Spieler; Client-Sampler (`execute_luau` Client) las Text/Füllung/Nachlauf/Farbe
+alle 0,05–0,5 s, Schaden/Tod per `execute_luau` Server (`TakeDamage`, `Health = …`, `MaxHealth = 150`).
+
+**Ergebnis pro Kriterium**
+- [x] Spawn: „100 / 100“, Füllung 1,0.
+- [x] `TakeDamage(25)`: „75 / 100“ und Füllung 0,75 im ersten Messpunkt nach dem Schaden (<0,1 s). Nachlauf blieb ca. 0,4 s bei 1,0, erreichte 0,75 nach ca. 0,7 s.
+- [x] Health 30/100: Normalfarbe (0,37/0,84/0,47); 29/100: Warnfarbe (1/0,35/0,27).
+- [x] Keine Regeneration: nach Schaden stand die Leiste über 12 s unverändert (125/150 bzw. 75/100).
+- [x] `MaxHealth = 150; Health = 150`: „150 / 150“, Füllung 1,0, Nachlauf 1,0.
+- [x] Tod: Leiste unsichtbar nach <0,2 s (Health=0 → 0,15 s im Messraster); Respawn nach ca. 10 s mit „100 / 100“. Drei Tode nacheinander, danach ein `TakeDamage(20)`: genau 1 Aufblitzen gemessen.
+- [x] Standardanzeige: `GetCoreGuiEnabled(Health)` = false. Optisch nicht per Screenshot geprüft (Studio-Playtest zeigt die Core-Leiste ohnehin nur teils).
+- [~] Layout Phone: im Device Simulator **nicht** geprüft (nur Desktop-Viewport 1495×706 gemessen: Lebensleiste y 580,5–598,1, Schubleiste y 602,1–617,8, x 678,5–815,8 → 4 px Abstand, keine Überlappung). Rechnerisch aus CrystalHud.Layout (unterer Abstand 110 virt. px): Hochkant 401×778 (Skalierung 1,08): y ≈ 640–659, x ≈ 125–276; quer 750×381 (Skalierung 0,7, geklemmt): y ≈ 291–304, x ≈ 326–424. Gleiche Breite/Mitte wie Schubleiste, Joystick/Knöpfe liegen ausserhalb. Einlager-Hinweis mit `CarriedCrystals = 10` nicht visuell geprüft.
+- [~] Matchende-Overlay: nicht live geprüft; HealthBar hat DisplayOrder 3 (CrystalHud 6, dort liegt das Overlay) → liegt darunter.
+- [x] Console: keine Errors/Warnings von HealthBar. Vorhanden (nicht von T-034): „Infinite yield … PlayerModule“ aus MovementState (Line 151) bei Spawn/Respawn, ContentId-Warnung 203785492.
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- Device-Simulator-Test (quer/hochkant, Einlager-Hinweis) und Matchende-Overlay stehen noch aus (menschlich prüfen).
+- MovementState.disableDefaultControls: Infinite yield auf PlayerModule bei jedem Respawn (Patrick).
 
-## Review
-<!-- reviewer -->
+## Review (2026-12-15)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff origin/plan/game-ui-tasks...HEAD` (5 Dateien), Rojo-Stand in Studio (HealthBar, HudConfig, BoostEnergyBar.Layout vorhanden),
+eigener Playtest mit 1 Spieler. Messung per Client-Sampler (RenderStepped), Schaden/Tod per Server-`execute_luau`.
+Device Simulator: eigenes Phone-Profil 778×401 (Viewport hochkant 400×756, quer 776×380), `CarriedCrystals = 10` nur clientseitig gesetzt.
+
+### Akzeptanzkriterien
+- [x] Spawn „100 / 100“, Füllung 1,0 – erfüllt.
+- [x] `TakeDamage(25)`: „75 / 100“ + Füllung 0,75 im ersten Frame nach der Änderung; Nachlauf bei 1,0 bis ca. 0,4 s, 0,75 erreicht nach ca. 0,70 s – erfüllt. Aufblitzen sichtbar (Füllung startet fast weiss, nach 0,25 s Normalfarbe).
+- [x] 30 / 100 Normalfarbe (0,37/0,84/0,47), 29 / 100 Warnfarbe (1,00/0,35/0,27) – erfüllt.
+- [x] Keine Regeneration: 29 / 100 auch nach 11 s unverändert – erfüllt.
+- [x] `MaxHealth = 150; Health = 150`: „150 / 150“, Füllung und Nachlauf 1,0 – erfüllt.
+- [x] Tod: Leiste unsichtbar ca. 0,1 s nach `Health = 0`; Respawn nach ca. 10 s mit „100 / 100“. Drei Tode hintereinander, danach `TakeDamage(20)`: genau ein Aufblitzen, Text „80 / 100“ – erfüllt.
+- [x] Standardanzeige: `GetCoreGuiEnabled(Health)` = false nach Schaden – erfüllt (Core-Leiste in Studio optisch nur eingeschränkt prüfbar).
+- [x] Device Simulator (gemessene AbsolutePosition in Viewport-Pixeln):
+  - Hochkant 400×756: Lebensleiste x 132–268, y 574–591; Schubleiste y 595–611; Einlager-Hinweis y 615–636 (Text 206 px breit, zentriert ≈ x 97–303); Trage-Anzeige y 640–682; Sprungknopf x 305–375 / y 608–678; Thumbstick x 29–103. Keine Überlappung der Lebensleiste.
+  - Quer 776×380: Lebensleiste x 339–437, y 232–245; Schubleiste y 248–259; Hinweis y 262–277; Trage-Anzeige y 280–311; Sprungknopf x 681–751; Thumbstick x 29–103 (Aktivierungszone bis x 310). Keine Überlappung.
+  - Screenshots beider Lagen bestätigen: Leiste vollständig im Bild.
+- [x] Matchende: regulärer Ablauf (Zeitablauf 0:0 → SuddenDeath → „Unentschieden“). Ergebnis-Overlay (CrystalHud, DisplayOrder 6, Dimmung 0,45) liegt über der Lebensleiste (DisplayOrder 3); Screenshot bestätigt die abgedunkelte Leiste unter dem Overlay – erfüllt (Overlay ist bewusst halbtransparent, wie bei der Schubleiste).
+- [x] Console: keine Errors/Warnings aus HealthBar. Vorhanden, nicht von T-034: ContentId-Warnung 203785492, „Infinite yield … PlayerModule“ (MovementState Line 151, Patrick).
+
+### Regeln
+- `--!strict` in beiden neuen Modulen, Services oben, `task.*`, keine deprecated APIs, Farben als benannte Konstanten, Tuning-Werte in `HudConfig.Health`.
+- Ownership: nur `src/client/UI/` (Fabian), `src/shared/Data/HudConfig.luau` (shared → im PR-Text erwähnen), `init.client.luau` eine Zeile. Keine Remotes, keine Server-Logik → keine Sicherheitsfläche.
+- Connections: Humanoid-Verbindungen werden bei jedem `onCharacter` getrennt (im Playtest bestätigt), Tweens/Verzögerungen über `animationId` entwertet.
+- Scope: nichts über den Task hinaus. IP: keine Original-Namen oder -Inhalte.
+
+### Mängel (nach Schwere: kritisch / wichtig / klein)
+Keine kritischen oder wichtigen Mängel.
+- klein – `src/client/UI/HealthBar.luau:203` – `WaitForChild("Humanoid", 10)`: Magic Number. Als Konstante oben (z. B. `HUMANOID_WAIT_TIMEOUT = 10`).
+- klein – `src/client/UI/HealthBar.luau:52` / `:167` – `humanoid` wird gesetzt, aber nie gelesen (toter Zustand). Entfernen.
+- klein – `src/client/UI/HealthBar.luau:124` – Bei einem zweiten Treffer innerhalb von `TrailDelay + TrailDrainTime` springt der Nachlauf vom noch sichtbaren älteren Wert auf `shownFraction` (Wert nach dem ersten Treffer); bei schnellen Kick-Serien geht der kumulierte Nachlauf verloren. Vorschlag: aktuellen Stand beibehalten, z. B. `trailFrame.Size = UDim2.fromScale(math.max(trailFrame.Size.X.Scale, shownFraction), 1)`. Für die Kriterien nicht relevant, beim nächsten Anfassen mitnehmen.
+- Hinweis (nicht T-034): Der Einlager-Hinweis aus T-028 endet hochkant bei x ≈ 303, der Sprungknopf beginnt bei 305 – knapp, aber ohne Überlappung.
