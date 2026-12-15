@@ -39,6 +39,7 @@ local VELOCITY_NAME = "GroundLinearVelocity"
 local DIRECTION_EPSILON = 1e-3
 local SPEED_EPSILON = 1e-3 -- Studs/s; darunter gilt das Tempo als "steht"
 local MIN_WALK_SPEED = 0.1 -- Humanoid.WalkSpeed im Stand; > 0, damit der Humanoid sich zur Eingabe drehen kann
+local BLOCKED_RELEASE_FACTOR = 0.5 -- Anteil von Walk.BlockedSpeedGap; darunter endet die Blockade (Hysterese)
 
 local GroundMovement = {}
 
@@ -186,8 +187,18 @@ local function step(dt: number)
 	end
 
 	-- Sitzen/Ragdoll/Klettern ...: Constraint aus, Soll folgt dem Ist (keine Fremdsteuerung, kein Sprung beim Zurueckkehren).
-	if currentHumanoid.SeatPart ~= nil or not ALLOWED_STATES[currentHumanoid:GetState()] then
+	-- Ausnahmen vom Zustandstest: der erste Frame nach Enter (impulsePending; der Humanoid-Zustand wechselt nach SetActive(false)
+	-- erst im naechsten Physikschritt, unabhaengig von der Heartbeat-Reihenfolge) und PlatformStanding, solange PlatformStand
+	-- schon aus ist (Uebergangsframe nach der Landung).
+	local humanoidState = currentHumanoid:GetState()
+	local stateOk = impulsePending
+		or ALLOWED_STATES[humanoidState] == true
+		or (humanoidState == Enum.HumanoidStateType.PlatformStanding and not currentHumanoid.PlatformStand)
+	if currentHumanoid.SeatPart ~= nil or not stateOk then
 		constraint.Enabled = false
+		-- Der Humanoid bekommt weiter die Eingabe (Klettern, Schwimmen brauchen Move/WalkSpeed).
+		currentHumanoid.WalkSpeed = FlightConfig.Walk.Speed * speedMultiplier
+		currentHumanoid:Move(inputDirection(), false)
 		local before = velocity
 		velocity = actualHorizontal(currentRoot)
 		override = nil
@@ -256,14 +267,18 @@ local function step(dt: number)
 		-- dem Ist, damit man nicht klebt oder hinter dem Hindernis "aufgeladen" davonschiesst.
 		local unit = velocity.Unit
 		local along = actualHorizontal(currentRoot):Dot(unit)
-		if velocity.Magnitude - along > config.BlockedSpeedGap then
-			blockedTime += dt
+		local gap = velocity.Magnitude - along
+		-- Hysterese: ein (Walk.BlockedTime lang) bestehender Rueckstand loest die Blockade aus; sie haelt, solange die Luecke
+		-- ueber dem Freigabe-Anteil bleibt. Das Soll wird dann auf Ist + BlockedSpeedGap begrenzt (nicht auf das Ist), damit
+		-- kein Saegezahn entsteht (Soll/WalkSpeed/Animation bleiben ruhig).
+		local blocked = blockedTime >= config.BlockedTime
+		if gap > config.BlockedSpeedGap or (blocked and gap > config.BlockedSpeedGap * BLOCKED_RELEASE_FACTOR) then
+			blockedTime = math.min(blockedTime + dt, config.BlockedTime)
 			if blockedTime >= config.BlockedTime then
-				blockedTime = 0
-				local actual = actualHorizontal(currentRoot)
-				if actual.Magnitude < velocity.Magnitude then
-					velocity = actual
-					isImpulse = true -- gewollter Sprung im Soll (auf den Ist-Wert), kein Zaehler-Treffer
+				local limited = math.max(along, 0) + config.BlockedSpeedGap
+				if limited < velocity.Magnitude then
+					velocity = unit * limited
+					isImpulse = true -- gewollte Begrenzung des Soll, kein Zaehler-Treffer
 				end
 			end
 		else

@@ -1,6 +1,6 @@
 # T-105: Bodengang mit Schwung (Trägheit, Lande-Schwung, Boden-Überschuss)
 
-- **Status:** in-arbeit
+- **Status:** umgesetzt
 - **Owner:** Patrick
 - **Branch:** feature/T-105-bodengang-schwung
 - **Abhängig von:** T-103 (Sturzflug zum Testen der Landung; bringt T-101/T-102/T-104/T-106 mit)
@@ -96,8 +96,8 @@ Zaehler zuruecksetzen mit `P`. Messung: `Numpad 4` druecken ("scharf"), dann Ein
 2. **Umkehr:** W halten, Numpad 4, dann S: Tempo faellt stetig durch 0, nach 0,5 ±0,1 s 16 rueckwaerts. Zaehler 0.
 3. **Sprung:** W halten, Leertaste: waagrechtes Tempo in der Luft 16 ±1 (Overlay "Horizontal"); in der Luft S druecken: Umkehr mit derselben Traegheit (0,5 s). Hoehe laut Output (T-101) 7,2 ±1.
 4. **Treppe/Rampe:** hoch und runter laufen, auch schraeg und mit W gehalten bis in die Stufe: kein Haengenbleiben, kein Abheben an Kanten. Danach direkt nach Numpad 6 (85) die Treppe hinauf: der Impuls bremst an den Stufen ab (Soll folgt nach ca. 0,15 s dem Ist), kein Klemmen.
-4b. **Wand/Kleben:** in der Luft (Sprung) mit W gegen eine senkrechte Wand: man rutscht ab, bleibt nicht kleben. Am Boden mit W gegen die Wand: nach ca. 0,15 s zeigt "Boden-Soll" im Overlay (nahezu) das Ist; von der Wand weglaufen setzt sofort mit normaler Rampe an. Gegen einen Gegner/losen Teil laufen: er wird mit begrenzter Kraft (nicht mit Soll-Tempo) geschoben.
-5. **Landung aus Sturz:** Turm hoch, Doppeltipp (Flug), Doppeltipp (Segeln), W halten (Sturz auf 100 bei 40° = ca. 77 waagrecht) bis zum Boden, ohne W loszulassen: Zustand `Ground`, Overlay "Horizontal" im ersten Frame >= 72, danach Abbau auf 16 ±1 in 0,6 ±0,1 s; kein Zurueckprallen > 1 Stud. Wiederholen ohne Eingabe nach der Landung: < 0,5 in 0,8 ±0,15 s. Zaehler 0.
+4b. **Wand/Kleben:** in der Luft (Sprung) mit W gegen eine senkrechte Wand: man rutscht ab, bleibt nicht kleben. Am Boden mit W gegen die Wand: nach ca. 0,15 s zeigt "Boden-Soll" im Overlay (nahezu) das Ist; von der Wand weglaufen setzt sofort mit normaler Rampe an. Gegen einen Gegner/losen Teil laufen: er wird mit begrenzter Kraft (nicht mit Soll-Tempo) geschoben. Laufanimation und "Boden-Soll" bleiben dabei ruhig (kein Saegezahn: das Soll haelt bei Ist + BlockedSpeedGap).
+5. **Landung aus Sturz:** Turm hoch, Doppeltipp (Flug), Doppeltipp (Segeln), W halten (Sturz auf 100 bei 40° = ca. 77 waagrecht) bis zum Boden, ohne W loszulassen: Zustand `Ground`, Overlay "Horizontal" im ersten Frame >= 72, danach Abbau auf 16 ±1 in 0,6 ±0,1 s; kein Zurueckprallen > 1 Stud. Wiederholen ohne Eingabe nach der Landung: < 0,5 in 0,8 ±0,15 s. Zaehler 0. Im Uebergangs-Output (Descent -> Ground) duerfen Soll und Ist in den ersten 0,1 s um hoechstens ca. 2 Studs/s auseinanderlaufen (keine Tempo-Delle durch Humanoid-Zustandswechsel).
 6. **Landung aus Segeln:** im Segelabstieg landen: erstes Frame ca. 20 ±2, dann Abbau auf Lauftempo.
 7. **Schnelltest ohne Turm:** am Boden Numpad 6 (Impuls 85 in Blickrichtung) mit/ohne W: Abbau wie in 5 (mit W 85 -> 16 in 0,69 s; ohne W 0,89 s), Zaehler 0 (Impuls geflaggt). Numpad 6 und 7 starten am Boden selbst die Messung ("Impuls"); der Output zeigt "Boden: t(Tempo <= 17)" (Abbau auf Lauftempo) und t(Tempo < 0,5). Numpad 6 und 7 geben am Boden denselben waagrechten Betrag 85.
 8. **Doppeltipp knapp ueber Boden:** im Flug mit 60 Studs/s auf < 8 Studs Hoehe Doppeltipp: man faellt, landet, rutscht mit stetigem Abbau aus (100 Studs/s^2); kein Tempo-Sprung.
@@ -116,6 +116,10 @@ Alle zehn Kriterien plus Console: **nicht geprueft** (kein Studio). Rojo-Build f
 3. `FlightDebugTools`: Messung am Boden mit `Walk.Speed - 1` und Stopp < 0,5 (plus "Ueberschuss abgebaut"), Uebergangs-Aufzeichnung mit Boden-Soll und waagrechtem Ist (Auswertung Lauftempo/< 0,5), Numpad 6/7 am Boden starten die Messung.
 4. Schritt 7: 0,89 s. 5. Numpad 7 am Boden: Blick waagrecht normiert, dann x 85. 6. Constraint aus bei `SeatPart` oder Zustand ausser Running/RunningNoPhysics/Jumping/Freefall/Landed/GettingUp; bewegliche Plattformen als Notiz fuer den Planner. 7. Overlay zeigt am Boden die echte Beschleunigung.
 Weiterhin **nicht im Studio getestet**; rojo build fehlerfrei. Offenes Risiko: ob `GettingUp` nach `SetActive(false)` im Spiel kurz auftritt (dann bleibt die Constraint an, harmlos) und ob 150 pro Masse an Setzstufen reicht (Tuning `Walk.MaxForce`).
+
+### Nachbesserung nach Review Runde 2
+1. Zweig "kein Lauf-Zustand": Humanoid bekommt weiter `WalkSpeed` und `Move(Eingabe)` (Klettern/Schwimmen); der Zustandstest wird im ersten Frame nach `Enter` (`impulsePending`) uebersprungen, und `PlatformStanding` gilt als erlaubt, solange `PlatformStand == false` ist; beides unabhaengig von der Heartbeat-Reihenfolge. Pruefschritt 5 ergaenzt.
+2. Blockade ohne Saegezahn: nach `BlockedTime` wird das Soll auf `Ist + BlockedSpeedGap` begrenzt (statt auf das Ist) und bleibt begrenzt, solange die Luecke ueber dem halben `BlockedSpeedGap` liegt (Hysterese `BLOCKED_RELEASE_FACTOR`). Weiter nicht im Studio getestet; rojo build fehlerfrei.
 
 ### Hinweise für den PR-Text (shared)
 - `src/shared/Data/FlightConfig.luau`: neu `Walk.AccelTime`, `Walk.DecelTime`, `Walk.OverspeedDecel`, `Walk.MaxForce` (150 Studs/s^2 pro Masse; Kraftgrenze der Boden-Constraint = AssemblyMass x Wert), `Walk.BlockedSpeedGap` (8), `Walk.BlockedTime` (0,15) plus Asserts; keine bestehenden Werte geaendert.
