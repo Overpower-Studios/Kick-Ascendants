@@ -102,8 +102,11 @@ local function onScoreChanged()
 	end
 	local winner, scores = evaluate()
 	if winner then
-		report(winner, scores, REASON.SuddenDeath)
+		-- Erst Phase auf Ended (sperrt Einlagern sofort), dann MatchEnded. Entwaffnen, damit onPhase(Ended)
+		-- das Match nicht als Draw meldet.
+		suddenDeathArmed = false
 		MatchService.finish()
+		report(winner, scores, REASON.SuddenDeath)
 	end
 end
 

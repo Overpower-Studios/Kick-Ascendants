@@ -34,7 +34,8 @@ local phaseEvent = Instance.new("BindableEvent")
 MatchService.PhaseChanged = phaseEvent.Event
 
 local phase: Phase = "Waiting"
-local finishRequested = false -- finish() beendet Running/SuddenDeath vorzeitig
+local finishRequested = false -- finish() hat SuddenDeath vorzeitig beendet
+local endedAt: number? = nil -- os.clock() des Wechsels zu Ended durch finish()
 local timeUpHandler: (() -> TimeUpResult)? = nil
 local started = false
 local runId = 0 -- erhoeht bei stop(); beendet die Phasenschleife
@@ -68,11 +69,16 @@ function MatchService.setTimeUpHandler(handler: (() -> TimeUpResult)?)
 	timeUpHandler = handler
 end
 
--- Beendet Running/SuddenDeath sofort (Phase wechselt zu Ended). Ausserhalb davon wirkungslos.
+-- Beendet SuddenDeath sofort: Phase wechselt synchron zu Ended (PhaseChanged feuert einmal, Ended-Dauer
+-- zaehlt ab jetzt). Nur in SuddenDeath wirksam; in Running erzeugt ein Aufruf nichts (Ergebnis/MatchEnded
+-- bei Zeitablauf kommen aus dem TimeUpHandler).
 function MatchService.finish()
-	if MatchService.isFightPhase() then
-		finishRequested = true
+	if phase ~= "SuddenDeath" then
+		return
 	end
+	finishRequested = true
+	endedAt = os.clock()
+	setPhase("Ended", MatchData.EndScreenDuration)
 end
 
 -- Team-Objekte aus den Arena-Daten (einzige Definition von Name/Farbe).
@@ -179,9 +185,18 @@ end
 
 -- Wartet Sekunde fuer Sekunde auf eine Phase. Gibt false zurueck, wenn abgebrochen
 -- (stop() oder Abbruchbedingung). Zeit wird aus os.clock abgeleitet, damit kein Drift entsteht.
-local function runTimedPhase(myRun: number, newPhase: Phase, duration: number, keepGoing: (() -> boolean)?): boolean
-	local endTime = os.clock() + duration
-	setPhase(newPhase, duration)
+-- enteredAt: Phase wurde schon frueher gesetzt (durch finish()); dann kein erneutes setPhase.
+local function runTimedPhase(
+	myRun: number,
+	newPhase: Phase,
+	duration: number,
+	keepGoing: (() -> boolean)?,
+	enteredAt: number?
+): boolean
+	local endTime = (enteredAt or os.clock()) + duration
+	if not enteredAt then
+		setPhase(newPhase, duration)
+	end
 	while runId == myRun do
 		local remaining = endTime - os.clock()
 		if remaining <= 0 then
@@ -217,6 +232,7 @@ local function loop(myRun: number)
 			continue
 		end
 		finishRequested = false
+		endedAt = nil
 		local notFinished = function(): boolean
 			return not finishRequested
 		end
@@ -237,7 +253,8 @@ local function loop(myRun: number)
 				end
 			end
 		end
-		runTimedPhase(myRun, "Ended", MatchData.EndScreenDuration, nil)
+		-- Nach finish() steht die Phase schon auf Ended; nur die Restzeit weiterlaufen lassen.
+		runTimedPhase(myRun, "Ended", MatchData.EndScreenDuration, nil, endedAt)
 	end
 end
 

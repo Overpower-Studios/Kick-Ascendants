@@ -61,6 +61,7 @@ In `src/shared/Data/Match.luau` / `CrystalMode.luau` (aus T-015):
 - 0:0 → SuddenDeath, nach 59.96 s Ended, winner nil, reason Draw. OK (Gleichstand ≠ 0 nicht separat geprüft, identischer Codepfad)
 - Nach Ended: Kristallfeld leer (0 Kristalle), Aufsammeln gestoppt. Einlagern ist per Code gesperrt (`isFightPhase`), aber **nicht** mit echtem Prompt-Halten getestet.
 - Auf gemergtem Stand (T-023/T-024): Hort-Abwehr feuert (Beams) in Running (25) und SuddenDeath (29), keine in Countdown/Ended. Tod mit 1 getragenem Kristall in SuddenDeath: Kristall wird gedroppt (Feld 49 -> 50, carried 0). Zeit-Sieg erneut OK (Blau 2 : Rot 1, reason Time), Draw erneut OK.
+- Review-Runde 1: `finish()` setzt jetzt synchron `Ended` (ein PhaseChanged, Ended-Dauer 10,0 s ab Sieg); CrystalOutcome ruft erst `finish()`, dann `MatchEnded` (Client sieht MatchPhase = Ended bereits beim Event). SD-Sieg, nächster Zyklus (Countdown/Running) sauber getestet. `CountsCarriedAtEnd = true` getestet (Rot trägt 5, Blau 1 eingelagert → Rot gewinnt 5:1, reason Time; Wert wieder auf false). Einlagern nach dem Sieg ist per Phase Ended (`isFightPhase` false) gesperrt, nicht mit echtem Prompt geprüft.
 - Console: keine Errors/Warnings aus dem Projekt (nur vorhandene ContentId-Meldung 203785492, nicht aus T-027).
 - `CountsCarriedAtEnd = true` nicht getestet. Kein Analyzer verfügbar.
 
@@ -68,6 +69,8 @@ In `src/shared/Data/Match.luau` / `CrystalMode.luau` (aus T-015):
 - **ERLEDIGT (VaultDefense, T-024):** Hort-Abwehr soll nur feuern, wenn `MatchService.isFightPhase()` true ist (Running/SuddenDeath), nicht in Waiting/Countdown/Ended. Alternativ `MatchService.getPhase()`/`PhaseChanged`. VaultDefense und CrystalDrops (Drop beim Tod) prüfen jetzt `isFightPhase()`.
 - Neue Phase `SuddenDeath`: andere Systeme, die auf `== "Running"` prüfen (T-023 Drops, T-025 Schaden, T-028 Anzeige, Respawn), müssen `SuddenDeath` mitbehandeln (`isFightPhase()`); in der Codebasis erledigt für DepositService, CrystalDrops, VaultDefense (Respawn prüft `~= "Ended"`, passt). Offen: T-025, T-028; T-028 muss `MatchEnded` und `MatchPhase == "SuddenDeath"` anzeigen.
 - `MatchService.finish()` ist ein generischer Haken zum vorzeitigen Beenden.
+- Gleichzeitige Einlagerungen beider Teams im selben Frame, die den Gleichstand erhalten: Sudden Death läuft weiter, `ScoreChanged` wird erneut bewertet (bewusst so).
+- `MatchService.finish()` wirkt nur in SuddenDeath (setzt die Phase synchron auf Ended). In Running erzeugt es kein Ende/`MatchEnded`; das kommt dort aus dem TimeUpHandler.
 
 ## Review
 ## Review (2026-12-15)
