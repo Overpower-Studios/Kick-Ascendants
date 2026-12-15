@@ -35,7 +35,7 @@ Vorbeiflug/-lauf ein und tragen sie – ohne Obergrenze (GDD K-5).
 - [x] Spieler läuft/fliegt durch eine Reihe aus 5 Kristallen → `CarriedCrystals` steigt um 5, alle 5 sind verschwunden.
 - [x] Kein Limit: Mit `CarriedCrystals = 20` (per Command Bar gesetzt) wird ein weiterer berührter Kristall aufgesammelt → 21.
 - [x] Ein Spieler ohne Team (Zuschauer) sammelt nichts.
-- [x] Ein per Client-Script verschobener Kristall (nur lokal) hat keinen Einfluss: Der Server zählt nur Server-Positionen.
+- [ ] Ein per Client-Script verschobener Kristall (nur lokal) hat keinen Einfluss: Der Server zählt nur Server-Positionen.
 - [x] Bei Matchende + neuem Zyklus haben alle Spieler `CarriedCrystals = 0` und es liegen wieder 50 Kristalle.
 - [x] Keine Errors/Warnings in der Console
 
