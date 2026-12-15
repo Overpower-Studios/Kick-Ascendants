@@ -1,6 +1,6 @@
 # T-025: Hort-Schaden setzt Kristalle frei (Server-API)
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-025-hort-schaden-freigabe
 - **Abhängig von:** T-021, T-023
@@ -52,10 +52,25 @@ In `src/shared/Data/CrystalMode.luau` (aus T-015):
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien:** `src/server/Modes/CrystalMode/VaultService.luau` (applyDamage, VaultAlert-Drosselung), `src/server/Modes/CrystalMode/DebugCommands.luau` (neu, Studio-only `/vaultdmg <n>`), `src/server/init.server.luau` (DebugCommands.start), `src/shared/Data/CrystalMode.luau` (VaultAlertCooldown = 3). Remote `VaultAlert` existierte bereits. `CrystalDrops.spawnDrops` wiederverwendet (lazy require in applyDamage wegen Zyklus VaultService -> CrystalDrops -> CrystalField -> VaultService). Drop-Ort: ueber dem Hort (Hort-Oberkante + halber Streuradius), damit sie nicht im Modell liegen.
+
+**Test:** Playtest in Studio mit temporaerem Server-/Client-Testskript (nicht committet), Aufrufe von applyDamage mit Angreifer Rot gegen Hort Blau; Werte aus der Console:
+- [x] 8 Kristalle + 130 Schaden -> Stored 6, Pending 10, Health 350, 2 Drops im Feld, CrystalScore 8 -> 6.
+- [x] +50 -> Stored 5, Health 300 (Feld 3 Drops).
+- [x] 2 Kristalle + 500 -> Stored 0, Health 0, 2 Drops, kein Fehler.
+- [x] Leerer Hort + Schaden -> unveraendert.
+- [x] 10 s ohne Schaden -> Health unveraendert.
+- [x] Stored 5, Pending 20, +3 eingelagert -> Health 460.
+- [x] Schaden von Teammitglied (Rot auf Rot) -> unveraendert (Stored 4, Pending 0).
+- [x] VaultAlert: Hort-Schaden bei t=0, 1, 3,5 s -> Client erhielt Alerts bei 0 und 3,5 s (der bei 1 s gedrosselt).
+- [x] Debug-Befehl: Code-Pruefung (`RunService:IsStudio()` in start()). Den Chat-Befehl selbst konnte ich nicht ausloesen (kein Chat-Input per MCP); getestet wurde applyDamage direkt.
+- [x] Erhaltung: totalStored + Feld <= 50 in allen Schritten (spawnAt-Regel). Console ohne neue Errors/Warnings (nur bestehende ContentId-/PlayerModule-Meldungen).
+- Nicht geprueft: Verhalten im SuddenDeath (siehe Notizen).
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- applyDamage senkt den Teamscore (Stored) und feuert VaultService.ScoreChanged. Im SuddenDeath beendet CrystalOutcome das Match sofort, sobald ein Team vorne liegt: Hort-Schaden kann also bei Gleichstand dem Angreifer den Sieg bringen (oder ihn per Drop-Verlust). Technisch konsistent, aber GDD sagt dazu nichts. Entscheidung noetig, ob gewollt.
+- Hort-Schaden wird nur in Kampfphasen (MatchService.isFightPhase) angenommen; aus T-027 uebernommen, im Task nicht erwaehnt.
+- Ein Debug-Chatbefehl nutzt Player.Chatted; unter TextChatService nicht in diesem Playtest verifiziert.
 
 ## Review
 <!-- reviewer -->

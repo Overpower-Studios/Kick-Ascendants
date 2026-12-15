@@ -11,6 +11,7 @@ local Teams = game:GetService("Teams")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrystalModeData = require(Shared.Data.CrystalMode)
+local Remotes = require(Shared.Remotes)
 local MatchService = require(script.Parent.Parent.Parent.Match.MatchService)
 
 local TAG_VAULT = "Vault"
@@ -29,6 +30,7 @@ VaultService.ScoreChanged = scoreEvent.Event
 local started = false
 local connections: { RBXScriptConnection } = {}
 local vaults: { [string]: BasePart } = {} -- Teamname -> Hort
+local lastAlert: { [string]: number } = {} -- Teamname -> os.clock() des letzten VaultAlert
 
 local function findTeam(name: string): Team?
 	local team = Teams:FindFirstChild(name)
@@ -139,6 +141,55 @@ function VaultService.removeCrystals(vault: BasePart, n: number): number
 	return amount
 end
 
+-- Schaden am Hort (T-025). Je VaultHealthPerCrystal Schaden faellt ein eingelagerter Kristall als Drop neben den
+-- Hort. Angefangener Schaden bleibt (PendingDamage), keine Regeneration. Nur in Kampfphasen; keine Eigenschaeden;
+-- leerer Hort ignoriert. attacker == nil (z. B. Debug) ist erlaubt.
+function VaultService.applyDamage(vault: BasePart, amount: number, attacker: Player?)
+	if amount ~= amount or amount <= 0 or amount == math.huge then
+		return
+	end
+	if not MatchService.isFightPhase() then
+		return
+	end
+	local teamName = vault:GetAttribute(ATTR_TEAM)
+	if type(teamName) ~= "string" or vaults[teamName] ~= vault then
+		return
+	end
+	if attacker and attacker.Team ~= nil and attacker.Team.Name == teamName then
+		return
+	end
+	local stored = getStored(vault)
+	if stored <= 0 then
+		return
+	end
+
+	local perCrystal = CrystalModeData.VaultHealthPerCrystal
+	local pending = getPending(vault) + amount
+	local released = math.min(stored, math.floor(pending / perCrystal))
+	pending -= released * perCrystal
+	-- Erst Bestand senken (Erhaltungsregel), danach Drops spawnen. Leer -> apply() verwirft den Restschaden.
+	-- Nur ein apply()-Aufruf: ScoreChanged feuert einmal (CrystalOutcome im SuddenDeath).
+	apply(vault, stored - released, pending)
+
+	if released > 0 and MatchService.isFightPhase() then -- ScoreChanged kann das Match beendet haben
+		local CrystalDrops = require(script.Parent.CrystalDrops) -- lazy: CrystalDrops -> CrystalField -> VaultService
+		local center = vault.Position + Vector3.yAxis * (vault.Size.Y / 2 + CrystalModeData.DropScatterRadius / 2)
+		CrystalDrops.spawnDrops(center, released)
+	end
+
+	local now = os.clock()
+	local last = lastAlert[teamName]
+	if last == nil or now - last >= CrystalModeData.VaultAlertCooldown then
+		lastAlert[teamName] = now
+		local team = findTeam(teamName)
+		if team then
+			for _, player in team:GetPlayers() do
+				Remotes.VaultAlert:FireClient(player, vault:GetAttribute(ATTR_HEALTH))
+			end
+		end
+	end
+end
+
 -- Muss nach ArenaBuilder.build() und MatchService.start() (Team-Objekte) laufen.
 function VaultService.start()
 	if started then
@@ -162,6 +213,7 @@ function VaultService.stop()
 	end
 	table.clear(connections)
 	table.clear(vaults)
+	table.clear(lastAlert)
 end
 
 return VaultService
