@@ -41,6 +41,9 @@ local CrystalMode = {
 	DropLifetime = 15,
 	CountsCarriedAtEnd = false,
 
+	-- HUD (T-028)
+	VaultAlertBannerDuration = 2, -- Sekunden, Warnbanner bei VaultAlert
+
 	-- Minimap (T-030)
 	MinimapUpdateRate = 10, -- Hz, feste Aktualisierungsrate der Marker
 }
