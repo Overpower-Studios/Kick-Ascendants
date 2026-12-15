@@ -45,7 +45,7 @@ ist das die wichtigste lernbare Technik: Höhe in Schwung umwandeln.
 - `src/client/Movement/FlightDebugOverlay.luau`
 - `src/shared/Data/FlightConfig.luau` (shared, im PR erwähnen)
 
-## Akzeptanzkriterien (im Playtest prüfbar; Start jeweils ≥ 250 Studs über dem Boden im Segelabstieg)
+## Akzeptanzkriterien (im Playtest prüfbar; Start jeweils ≥ 250 Studs über dem Boden im Segelabstieg, „Ausklinken ohne Eingabe“ ≥ 450 Studs)
 Übergänge (Sprung-Zähler aus T-104 vor jedem Test zurücksetzen, er muss 0 bleiben):
 - [ ] **Segeln → Sturzflug:** W halten: Tempo steigt stetig, erreicht 100 ±3 Studs/s nach 3,0 ±0,3 s und einem Höhenverlust von 118 ±15 Studs; danach nie mehr als 100; Verhältnis Sinkrate/Horizontaltempo dann 0,84 ±0,05 (40°).
 - [ ] **Sturzflug → Segeln:** W loslassen bei 100: nach 1,3 ±0,2 s wieder 20 ±1 / 12 ±1 Studs/s.
@@ -53,7 +53,7 @@ ist das die wichtigste lernbare Technik: Höhe in Schwung umwandeln.
 - [ ] **Segeln → Anbremsen und zurück:** S halten → nach 0,5 ±0,1 s 5 ±1 / 6 ±1 Studs/s, nie rückwärts; S loslassen → nach 0,5 ±0,1 s Segel-Werte.
 - [ ] **Anbremsen → Sturzflug direkt:** S los + W halten: Tempo steigt stetig von ≈ 8 Studs/s an, erreicht 100 nach ≈ 3,6 s.
 - [ ] **Sturzflug → Anbremsen direkt:** bei 100 W los + S halten: Tempo fällt stetig, erst mit 60 Studs/s² bis ≈ 23, dann auf 5 ±1 waagrecht.
-- [ ] **Sturzflug → Flug (Ausklinken) mit W:** bei 100 Leertaste **einmal** tippen, W gehalten: Zustand `Flight` ≤ 0,1 s nach dem Tipp; im Flug zuerst ≥ 95, nach 0,6 ±0,15 s 85 ±2, danach langsamer Verfall (5 Studs/s²).
+- [ ] **Sturzflug → Flug (Ausklinken) mit W:** bei 100 Leertaste **einmal** tippen, W gehalten: Zustand `Flight` ≤ 0,1 s nach dem Tipp; im Flug zuerst ≥ 95, nach ≈ 0,65–0,75 s 85 ±2 (Kurvenverlust aus dem 40°-Winkel, Rand der Toleranz ist ok), danach langsamer Verfall (5 Studs/s²).
 - [ ] **Sturzflug → Flug (Ausklinken) ohne Eingabe:** bei 100 einmal tippen, keine Taste halten: über 85 schneller Abbau (wie oben), dann Ausgleiten (GDD F29): 85 → 60 mit ≈ 10 Studs/s², 60 → 0 mit ≈ 20 Studs/s²; Schweben erst nach 6,0 ±1,0 s nach dem Tipp; kein Ruck nach oben; Zähler 0.
 - [ ] **Ausklinken aus dem Anbremsen:** S gehalten, einmal tippen: Zustand `Flight`, Tempo startet bei ≈ 8 Studs/s (kein Sprung); Zähler 0.
 - [ ] **Sturzflug → Bodengang (Aufsetzen):** Zustand `Ground` ≤ 0,2 s nach Bodenkontakt, kein Zurückprallen > 1 Stud, keine HP verloren (waagrechter Lande-Schwung: T-105).
@@ -118,8 +118,8 @@ Zustandswechsel-Aufzeichnung (3 s) startet automatisch.
 4. **Anbremsen:** S halten: nach 0,5 ±0,1 s Horizontal 5 ±1 / Vertikal −6 ±1, nie rückwärts; S loslassen: nach 0,5 ±0,1 s 20 / 12.
 5. **Anbremsen → Sturz:** S halten, dann S los + W: Tempo steigt stetig ab ≈ 8, 100 nach ≈ 3,6 s.
 6. **Sturz → Anbremsen:** bei 100 W los + S: Tempo fällt mit ≈ 60 Studs/s² bis ≈ 23, dann waagrecht auf 5.
-7. **Ausklinken mit W:** bei 100 Leertaste einmal tippen, W halten: Zustand `Flight` ≤ 0,1 s; Tempo erst ≥ 95, nach 0,6 ±0,15 s 85 ±2, dann ≈ −5 Studs/s². Zähler 0.
-8. **Ausklinken ohne Eingabe:** bei 100 tippen, nichts halten: schneller Abbau auf 85, dann Ausgleiten (85 → 60 mit ≈ 10, 60 → 0 mit ≈ 20 Studs/s²), Schweben nach 6 ±1 s; kein Ruck nach oben; Zähler 0.
+7. **Ausklinken mit W:** Kamera waagrecht halten (Flug folgt der Kamera-Neigung; bei Blick nach unten bleibt man auf 100). Bei 100 Leertaste einmal tippen, W halten: Zustand `Flight` ≤ 0,1 s; Tempo erst ≥ 95, nach ≈ 0,65–0,75 s 85 ±2 (Kurvenverlust aus dem 40°-Winkel ≈ 7–8 Studs/s; Rand der Toleranz ist kein Fehler), dann ≈ −5 Studs/s². Zähler 0.
+8. **Ausklinken ohne Eingabe** (Start **≥ 450 Studs** über dem Boden – Sturz ≈ 118 + Ausgleiten ≈ 210 Studs): bei 100 tippen, nichts halten: schneller Abbau auf 85, dann Ausgleiten (85 → 60 mit ≈ 10, 60 → 0 mit ≈ 20 Studs/s²), Schweben nach 6 ±1 s; kein Ruck nach oben; Zähler 0.
 9. **Ausklinken aus Anbremsen:** S halten, einmal tippen: `Flight`, Tempo startet ≈ 8, kein Sprung.
 10. **Aufsetzen im Sturz:** `Ground` ≤ 0,2 s nach Bodenkontakt, kein Zurückprallen > 1 Stud, HP unverändert.
 11. W + S gleichzeitig: 20 / 12. Im Sturz D halten: driftet nach rechts, Neigung bleibt. Kamera steil nach unten: Verhältnis bleibt 0,84.
