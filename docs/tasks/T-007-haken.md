@@ -374,3 +374,99 @@ Typecheck und Linter waren nicht verfügbar.
 - M4 von Planner und Patrick entscheiden lassen.
 - K1–K4 und K7 in der Task-Datei korrigieren.
 - Vor der Freigabe des PRs ist ein Playtest nötig. Bisher ist kein Kriterium im Spiel geprüft, auch nicht die physische Wirkung der Bodenkraft (Annahme 9).
+
+### Review Runde 2 (2026-12-15)
+Urteil: **ÄNDERUNGEN NÖTIG**
+
+Geprüft: Commit 43eba6d gegen 696989e, also `Boost`, `Dash`, `GroundMovement`, `FlightConfig` und die Task-Datei. Es gab wieder **kein Studio-MCP**
+und keinen Playtest, alle Urteile sind statisch. `rojo build -o .../scratchpad/t007r2.rbxlx` läuft ohne Fehler durch.
+Die Reihenfolge stimmt: `MovementState.setState` ruft `GroundMovement.Enter` **vor** den `OnChanged`-Rückrufen auf. `LimitSpeed` greift beim Landen also auf einen aktiven Bodengang zu.
+
+#### Mängel aus Runde 1
+| # | Stand | Begründung |
+|---|---|---|
+| M1 | behoben | Segelabstieg: `current` ≤ `GetDashHeldSpeed()`, die Basis ist auf `capped` begrenzt. Haken plus Schub ergibt dann 110 waagrecht beim Segeln, im Sturz 115 gesamt. Boden: Bei `carry.fast` gilt `before ≤ carry.limit`, der Schub startet also mit 110. Prüfschritte 19–21 rechnen richtig (≈ 125 bzw. ≈ 164 Studs). |
+| M2 | teilweise | Das Rutschen ist weg, dafür schneidet die Landung das Tempo jetzt hart ab, siehe R2-1. `dashTailUntil` und `carry.fast` sind korrekt gesetzt und werden zurückgesetzt: bei Schub, Landung und Respawn. |
+| M3 | behoben | Die Kraft steigt nur bei `exitRate` und Ist ≥ Soll. Beim Schieben (Soll > Ist) gilt `Walk.MaxForce`. Der Faktor steht als `Walk.ExitForceHeadroom` in der Config, mit Assert. Physisch ist das nicht verifiziert (Prüfschritte 5 und 23). |
+| M4 | behoben, Patrick entscheidet endgültig | Mit `ForwardFactor` = 0 bleibt vom Haken-Spam kein Tempo-Werkzeug. Zu `ForwardFactor` zwischen 0 und 1 siehe R2-2. |
+| K1 | behoben | Prüfschritt 2 rechnet für einen reinen Rechts-Haken: 0,36 s stimmt. Eine Rest-Bedingung steht in R2-4. |
+| K2 | behoben | Prüfschritt 7 und Annahme 12 sind präzisiert. Ob die Gleitbewegung erhalten bleiben soll, entscheidet weiter der Planner. |
+| K3 | behoben | 82,5 / 78 / 74 nachgerechnet und richtig (Q + W + D, Auslauf 0,36 s, Verfall 2,45 pro Zyklus). |
+| K4 | behoben | – |
+| K5 | behoben | Boden: `IsImpulseActive`, Segelabstieg: `IsSpeedOverrideActive`, dazu der Schub-Start (`OnStarted`). |
+| K6 | behoben | Reservieren und Erstatten ist umgesetzt. Ein Rest steht in R2-5. |
+| K7 | behoben | – |
+
+#### Neue Teile ohne Mangel
+- **`IsImpulseActive`** ist korrekt: `active and override ~= nil`. Das Sitzen-, Ragdoll-, `Exit`- und `Reset`-Verhalten löscht `override`.
+- **`RefundEnergy`** ist korrekt: `setEnergy` begrenzt auf `MaxEnergy`, bei Kosten 0 passiert nichts.
+- **`ForwardFactor` = 0 und die Bezugsrichtung:**
+  - Flug: 3D-Ist-Tempo, im Stand (< 1 Stud/s) die Kamera.
+  - Boden und Segelabstieg: waagrechtes Tempo bzw. die waagrechte Kamerarichtung.
+  - Q + W allein (`pureForward`) geht nach hinten, Q + W + D rein seitlich.
+  - Q + W + Leertaste geht im Geradeausflug rein nach oben. Im Stand geht der Haken senkrecht zur Kamera, nach oben und leicht zurück. Das ist plausibel.
+  - Bei senkrechtem Blick am Boden ist die Bezugsrichtung der Nullvektor, die Richtung bleibt dann ungeändert. Kein Fehler.
+- **Haken-Spam nachgerechnet** (Annahme 11): Mit Q + D bei W, D sofort losgelassen, ergeben sich vorwärts ≈ 39 Studs/s und seitlich ≈ 49 Studs/s. Das stimmt.
+  - Der **resultierende** Versatz liegt aber bei √(39² + 49²) ≈ 63 Studs/s, und zwar schräg.
+  - Bestes Muster: Tempo längs A, Haken quer nach B, Auslauf zurück auf A. Das ergibt ≈ 64 Studs/s in fester Richtung, also ≈ +4–7 % gegenüber 60.
+  - Der Haken muss immer senkrecht zur aktuellen Bewegung oder nach hinten gehen. Dadurch bringen weder Zickzack noch der Trick „erst senkrecht steigen, dann Q + W + Leertaste“ mehr; der Trick liegt bei ≈ 51 vorwärts.
+  - Gegenüber +38 % in Runde 1 ist das unkritisch. Den Satz „nicht schneller als normales Fliegen“ siehe R2-6.
+- **Keine Regressionen gefunden:**
+  - Flug-Schub, T-004 und T-006 sind unberührt.
+  - `GroundMovement.step` ändert sich nur in der Kraftzeile.
+  - Ein Boden-Schub ohne Haken (`carry.fast` = false) ist unverändert.
+  - Die Abklingzeit wird erst nach erfolgreichem Start gesetzt.
+- **Neue Exploit-Pfade:** keine gefunden.
+  - Geprüft: Haken plus Schub je Zustand.
+  - Landen bzw. Aufsetzen aus Flug und Segelabstieg im Haken, danach Abheben.
+  - Schub zwischen Haken und Landung (`dashTailUntil` wird gelöscht, `tailUntil` des Schubs übernimmt).
+  - Kehre bzw. Sitzen im Stoß.
+  - Haken-Spam mit wechselnder Bezugsrichtung.
+- Unverändert geblieben (geprüft): A1, W2–W5, K1, das T-103-Ausklinken, die T-105-Bodenlogik außer der Kraftzeile (M3), die T-004- und die T-006-Regeln.
+- **Ownership, Konventionen, IP:**
+  - Es wurden nur Patricks Bereiche und `src/shared` (für den PR notiert) geändert.
+  - `--!strict` ist gesetzt.
+  - `MOVING_SPEED` ist eine numerische Schwelle und kein Balancing-Wert. Das ist vertretbar.
+  - Es gibt keine Original-Namen.
+- **Scope:** `ForwardFactor` geht über den Task hinaus, ist aber eine Orchestrator-Entscheidung zu M4 und für den PR dokumentiert.
+
+#### Mängel Runde 2
+
+**Wichtig**
+- **R2-1 – Landen im Luft-Haken schneidet das Tempo jetzt hart ab, statt es weich auslaufen zu lassen.**
+  - Ort: `src/client/Movement/GroundMovement.luau:426-430` (`LimitSpeed`) und `src/client/Movement/Boost.luau:380`.
+  - `LimitSpeed` setzt Soll **und** `AssemblyLinearVelocity` in einem Schritt von bis zu 140 auf `carry.limit` (60 bzw. 60 + Schwung).
+  - Das verletzt den Umfang („Ende = weich … **kein abruptes Abschneiden**“) und GDD F22 (der waagrechte Schwung bleibt bei der Landung).
+  - Der Sprung-Zähler sieht es nicht: Das Soll wird außerhalb von `step` geändert, und `previous` ist dann schon der begrenzte Wert.
+  - Prüfschritt 22 erwartet ≈ 22 Studs und ≤ 0,35 s. Das wäre der weiche Auslauf 140 → 16 mit 450 (0,28 s, ≈ 21 Studs). Der Code liefert dagegen einen Sprung auf 60 und dann 60 → 16 in ≈ 0,1 s mit ≈ 4 Studs. Erwartung und Code passen nicht zusammen.
+  - Die Begrenzung ist auch nicht nötig: Das Abheben sichert schon `carry` (Grenze 60 + Schwung, `fast` mit 450). Das Tempo am Boden ist dann wie beim Boden-Haken Haken-Tempo, das mit 450 abgebaut wird.
+  - **Lösung:** Beim Landen im Haken nur die Auslauf-Rate setzen, also `GroundMovement.SetExitRate(Dash.EndDecel)`, ohne Betrag und `AssemblyLinearVelocity` zu ändern. Die Kraftanhebung aus M3 greift dann beim Bremsen von selbst. Prüfschritt 22 bleibt so wie er ist.
+- **R2-2 – `ForwardFactor` zwischen 0 und 1 wirkt nicht monoton. Bei reinem W ergibt jeder Wert > 0 den vollen Vorwärts-Haken.**
+  - Ort: `src/client/Movement/Dash.luau:76-87`.
+  - Ursache: Die skalierte Richtung wird neu normiert (`scaled.Unit`). Bei Q + W bleibt nur der Vorwärtsanteil übrig, also wieder 140 vorwärts, egal ob der Faktor 0,1 oder 1 ist.
+  - Bei Q + W + D und Faktor 0,5 ergibt sich ≈ 63 vorwärts, also **weniger** als bei Q + W allein.
+  - Patrick soll den Wert festlegen. Als Stellschraube taugt er so nur für 0 und 1. Die Config-Beschreibung („Faktor auf den Vorwärtsanteil“) trifft nicht zu.
+  - **Lösung:** Den Vorwärtsanteil der Haken-**Geschwindigkeit** skalieren, ohne neu zu normieren: `velocity = Speed × (dir − ref × fwd × (1 − factor))`. Den Seitenanteil dabei nicht verkleinern. Bei reinem W gilt dann `factor × Speed`, darunter der Rückfall „nach hinten“ wie heute.
+  - Alternative: im Assert nur 0 oder 1 zulassen und den Wert als Schalter beschreiben.
+
+**Kosmetisch**
+- **R2-3 – `pureForward` funktioniert nur mit Tastatur** (`src/client/Movement/Dash.luau:76-78`, `:110`, `:146`).
+  - Ein Analogstick (T-008) liefert bei „W“ fast nie `move.X == 0`. Der kleine Rest quer wird neu normiert und ergibt einen vollen Seiten-Haken in eine zufällige Richtung.
+  - Lösung: Den Vergleich mit einer Totzone machen (z. B. `math.abs(move.X) < Descent.InputThreshold` oder ein eigener Wert in `InputConfig`), oder die Lösung aus R2-2 übernehmen. Spätestens mit T-008 erledigen.
+- **R2-4 – Prüfschritte 2, 16 und 24 (`docs/tasks/T-007-haken.md:171`, `:188`, `:199`): D nach dem Druck loslassen.**
+  - Wer D hält, lenkt nach dem Auslauf im Schwung-Modus schräg. Das kostet Kurvenverlust (45° ≈ −21 % Überschuss) bzw. verschiebt das Auslaufziel.
+  - Dann passen weder 82,5 noch 78 / 74 noch 39 Studs/s vorwärts.
+  - Lösung: „D nur mit Q antippen, W halten“ ergänzen.
+- **R2-5 – Ein abgelehnter Haken bei Kosten > 0 verzögert die Regeneration** (`src/client/Movement/Boost.luau:274`, `Dash.luau:247-252`).
+  - `SpendEnergy` setzt `lastEndedAt`, `RefundEnergy` nimmt das nicht zurück. Jedes Q bei gehaltenem X verschiebt die Regeneration um 0,8 s.
+  - Bei Kosten 0 hat das keine Wirkung.
+  - Lösung: `lastEndedAt` beim Erstatten wiederherstellen, oder Abzug und Regenerationspause erst nach dem erfolgreichen Start setzen.
+- **R2-6 – Annahme 11 (`:139`): Die Aussage „nicht schneller als normales Fliegen“ gilt nur für den Vorwärtsanteil.**
+  - Schräg beträgt der Versatz beim Spam ≈ 63–64 Studs/s, also +4–7 %.
+  - Das ist unkritisch, sollte aber so im Text stehen.
+
+#### Auflagen für Runde 3
+- R2-1 und R2-2 beheben.
+- R2-3 bis R2-6 sind optional, R2-3 spätestens mit T-008.
+- Patrick entscheidet `ForwardFactor` und K2 (Gleitbewegung im Segelabstieg).
+- Vor der Freigabe des PRs ist ein Playtest nötig, mit den Prüfschritten 1–25, besonders 5, 22 und 23 (Bodenkraft).
