@@ -212,7 +212,7 @@ Wir übersetzen die Funktionen auf Roblox-übliche Eingaben. Wischgesten des Ori
 | Vollbremsung | X | L2 / LT | Button |
 | Kehre | R | L1 / LB | Button |
 | Reserviert für Kampf (nicht belegen!) | Linke/rechte Maustaste, E, F | X/Quadrat, Y/Dreieck, R3 | Platz für 2 Buttons |
-| Interaktion halten (Modus, z. B. Einlagern – Vorschlag, F34) | G | Steuerkreuz oben | Prompt antippen und halten |
+| Interaktion halten (Modus, z. B. Einlagern – entschieden, F34; Werte `InputConfig.Keyboard.Interact` / `InputConfig.Gamepad.Interact`, T-032) | G | Steuerkreuz oben | Prompt antippen und halten |
 
 #### Arena-Grenzen
 - Weiche Grenze: In einer Randzone (oben und seitlich) wird der Spieler im Flug und im Segelabstieg sanft
@@ -223,7 +223,8 @@ Wir übersetzen die Funktionen auf Roblox-übliche Eingaben. Wischgesten des Ori
 - Harte Grenze nur serverseitig als Sicherheitsnetz: Wer deutlich ausserhalb ist (Exploit/Bug), wird zurückgesetzt.
 - Bis es eine echte Arena gibt, gilt ein Platzhalter-Volumen (Zylinder um einen Mittelpunkt) aus `ArenaConfig`.
   Fabians Testarena (`TestArena.Bounds`) liegt vollständig darin; Bounds begrenzen den Modus, nicht den Flug.
-- Absturz mit getragenen Kristallen: offene Entscheidung F32.
+- Absturz mit getragenen Kristallen (entschieden, F32): Die Kristalle fallen wie beim Tod an der letzten Position
+  (geklemmt auf `TestArena.Bounds`), der Spieler wird weiter ohne Tod zurückgesetzt. Umsetzung T-033.
 
 #### Balancing-Startwerte Flug (alle: Tuning-Werte)
 Quelle „R“ = markierter Vorschlag in `docs/research/flugsteuerung.md`, „P“ = Annahme des Planners.
@@ -417,7 +418,10 @@ Kristall-Fundorte der einen Hälfte entsprechen exakt denen der anderen.
 | Hervorhebung „schwerer Träger“ (UI) | ab 10 Kristallen | (V) |
 | Einsammel-Radius | 4 Studs | (V) |
 | Einlager-Haltedauer | 1,5 s, Abbruch bei Schaden oder Verlassen der Zone | (V) |
-| Radius Einlagerzone | 12 Studs um den Hort | (V) |
+| Radius Einlagerzone | 12 Studs um den Hort | (V); nach erstem Playtest mit Bodengang/Schwung neu bewerten (F34) |
+| Einlager-Taste | G / Steuerkreuz oben, Prompt-Hinweis „Zum Einlagern abbremsen“ | entschieden, F34 |
+| Spawn-Plattform (Testarena) | 20 × 20 Studs | entschieden, F33 |
+| Absturz mit Kristallen | Kristalle fallen wie beim Tod, kein Tod | entschieden, F32 |
 | Horte pro Team | 1, nahe am Team-Spawn | entschieden, K-11 |
 | Hort-HP | eingelagerte Kristalle × 60 | entschieden, K-6 |
 | Hort-Schadensschritt | 60 Schaden = 1 Kristall fällt heraus | entschieden, K-6 |
@@ -588,7 +592,7 @@ anpassen. Bei abweichender Entscheidung bitte hier abhaken und Wert/Regel eintra
 - [x] **F17 – Abgrund / kein Boden.** Was passiert unter der Absturzgrenze (`ArenaConfig.MinHeight`)?
       **Entschieden (Freigabe 2026-12-14):** Server setzt den Spieler auf einen Spawnpunkt zurück, ohne Tod. Alternative: Tod/Respawn
       (würde getragene Objekte fallen lassen – Modus-Thema, Fabian). Hängt an der Arena-Gestaltung (F7).
-      Zurückgesetzt wird an den eigenen Team-Spawn (`MatchService.moveToSpawn`). Folgefrage zu getragenen Kristallen: F32.
+      Zurückgesetzt wird an den eigenen Team-Spawn (`MatchService.moveToSpawn`). Getragene Kristalle: F32 (entschieden, fallen wie beim Tod).
 - [x] **F18 – Tempo-Modifikator überall?** **Entschieden (Freigabe 2026-12-14):** Er skaliert alle Tempi
       **und alle Schwung-Grenzen** (Grundtempo, Lauftempo, Segel-Horizontaltempo, Schwung-Deckel, Sturz-Höchsttempo,
       Schub, Haken, absolutes Höchsttempo). Sprunghöhe und Segel-Sinkrate bleiben gleich. Beispiel: Ein Kristallträger
@@ -639,11 +643,17 @@ Stand: Fabians T-015–T-018 sind gemerged (Remotes, Testarena, Match, Respawn).
 - **Remotes:** Flug-Remotes kommen in das bestehende `src/shared/Remotes.luau` (Muster: Feld in `RemotesMap` +
   Eintrag im Literal). Neu durch T-012: `MovementCorrection` (Server → Client, CFrame + Grund).
 - **Spieler versetzen:** Server-Code versetzt Spieler über `ServerTeleport.teleport` (T-012), damit Server-Prüfung
-  und Client-Schwung zurückgesetzt werden. Fabians `MatchService.moveToSpawn` soll das nutzen (Abstimmung in T-012).
-- **Spawn:** Team-Spawns der Testarena sind begehbare Plattformen in der Luft; Spieler stehen dort im Bodengang (F14).
+  und Client-Schwung zurückgesetzt werden. **Entschieden (Fabian, 2026-12-15):** T-012 ersetzt in Fabians
+  `MatchService.moveToSpawn` die Zeile `character:PivotTo(...)` durch `ServerTeleport.teleport(player, ...)`
+  (ausdrückliche Erlaubnis für diese eine Zeile in `src/server/Match/`). Neuer Server-Code versetzt Spieler nur
+  noch über `ServerTeleport`.
+- **Spawn:** Team-Spawns der Testarena sind begehbare Plattformen in der Luft (20 × 20 Studs, F33); Spieler stehen
+  dort im Bodengang (F14).
 - **Tempo-Abzug:** Der Kristall-Modus setzt den Trage-Abzug serverseitig über `SpeedModifiers.SetModifier(player,
   "CrystalCarry", CrystalMode.getSpeedMultiplier(n))` (T-014). Attribut `FlightSpeedMultiplier` liest der Client.
-  Ein zweiter, nur client-seitiger Mechanismus (bisher in Fabians T-020 geplant) entfällt.
+  **Entschieden (Fabian, 2026-12-15):** T-020 (Owner Patrick) ist darauf umgeschnitten – nur dieser Server-Aufruf
+  bei jeder Änderung von `CarriedCrystals`, abhängig von T-014. Der früher geplante client-seitige Mechanismus und
+  die Übergangslösung über `Humanoid.WalkSpeed` entfallen.
 - **Grenzen:** `ArenaConfig` = Flug-Grenzen (Rückdruck, Absturzgrenze); `TestArena.Bounds` = Spielbereich des Modus
   (Kristalle, Drops, Minimap). Bounds liegen innerhalb der Flug-Grenzen.
 - **Attribute für UI:** `BoostEnergy`, `IsBoosting`, `IsDashing`, `MovementState` setzt der Client – sie sind nur
@@ -654,22 +664,30 @@ Stand: Fabians T-015–T-018 sind gemerged (Remotes, Testarena, Match, Respawn).
   ca. 19 Studs, aus denselben Config-Werten abgeleitet, nicht fest codiert. Nach Teleports (`ServerTeleport.Teleported`,
   Respawn, Korrektur) wird der Segment-Start neu gesetzt. Kurven sind unkritisch: Bei 85 Studs/s (Radius ≈ 42 Studs)
   weicht ein 15-Studs-Segment höchstens ≈ 0,7 Studs vom echten Bogen ab – deutlich unter dem Einsammel-Radius von 4.
+  Stand 2026-12-15: Die Grenze in `CrystalField` rechnet noch mit `Dash.Speed` (140 × 1,25 × 0,1 s + 10 ≈ 27,5 Studs
+  bei 10 Hz) – reicht, wird aber auf `Momentum.AbsoluteMaxSpeed` umgestellt (150 × 1,25 × 0,1 s + 10 ≈ 28,75 Studs),
+  Test auf 150 Studs/s (T-032). Segment-Reset bei `ServerTeleport.Teleported`: T-033 (nach T-012).
+  Der Tempo-Multiplikator (T-014) wird dabei bewusst **nicht** eingerechnet (höhere Grenze = kein verpasster Pickup;
+  Teleports erkennt T-012).
 
-- [ ] **F32 – Absturz mit getragenen Kristallen.** F17 setzt Abgestürzte ohne Tod an den **eigenen** Team-Spawn.
+- [x] **F32 – Absturz mit getragenen Kristallen.** F17 setzt Abgestürzte ohne Tod an den **eigenen** Team-Spawn.
       Der Hort steht nur 30 Studs neben dem Spawn – ein Träger könnte sich absichtlich fallen lassen, um mit allen
-      Kristallen nach Hause „teleportiert“ zu werden. *Vorschlag:* Beim Absturz (Signal `FlightValidator.FellOut`)
-      lässt der Kristall-Modus die getragenen Kristalle fallen wie beim Tod (Drop an der letzten Position innerhalb
-      von `TestArena.Bounds`, Fabians T-023), der Spieler selbst wird weiter ohne Tod zurückgesetzt. Alternative:
-      Absturz = Tod (Respawn-Wartezeit 5 s). **Entscheidung: Fabian (Modus) + Patrick (F17).**
-- [ ] **F33 – Spawn-Plattform.** Die Team-Spawns (10 × 10 Studs) sind die einzige Fläche in Spawn-Höhe; wer sie
+      Kristallen nach Hause „teleportiert“ zu werden.
+      **Entschieden (Fabian, 2026-12-15) – Vorschlag 1:** Beim Absturz (Signal `FlightValidator.FellOut`, T-012)
+      fallen die getragenen Kristalle wie beim Tod (T-023): Drop an der letzten Position, geklemmt auf
+      `TestArena.Bounds`. Der Spieler wird weiter ohne Tod zurückgesetzt. Begründung: kein Heimweg-Exploit, kein
+      zusätzlicher Strafen-Respawn. Verworfen: Absturz = Tod. Umsetzung: T-033.
+- [x] **F33 – Spawn-Plattform.** Die Team-Spawns (10 × 10 Studs) sind die einzige Fläche in Spawn-Höhe; wer sie
       verlässt, wird nach ca. 8 Studs Fall aufgefangen und segelt (gewollt). Reicht 10 × 10 zum Stehen für 4 Spieler
-      gleichzeitig (Spawnschutz, Überlappung)? *Vorschlag:* auf 20 × 20 vergrössern (Fabians Daten, `SpawnMarkerSize`).
-      **Entscheidung: Fabian.**
-- [ ] **F34 – Taste für Halte-Interaktionen (Einlagern).** Ein `ProximityPrompt` nutzt standardmässig E bzw.
-      Controller-X – beides ist für den Kampf reserviert. *Vorschlag:* G / Steuerkreuz oben (Tabelle „Steuerung pro
-      Plattform“). Ausserdem: Wer im Flug alle Tasten loslässt, gleitet aus (F29) und verlässt die 12-Studs-Einlagerzone
-      in unter 1 s. *Vorschlag:* Beim Einlagern vorher Vollbremsung (X) bzw. S – im Tutorial/Prompt-Hinweis erklären;
-      alternativ Einlagerzone grösser. **Entscheidung: Fabian (T-022) + Patrick (F4).**
+      gleichzeitig (Spawnschutz, Überlappung)?
+      **Entschieden (Fabian, 2026-12-15):** auf 20 × 20 Studs vergrössern (`TestArena.SpawnMarkerSize`). Umsetzung: T-032.
+- [x] **F34 – Taste für Halte-Interaktionen (Einlagern).** Ein `ProximityPrompt` nutzt standardmässig E bzw.
+      Controller-X – beides ist für den Kampf reserviert. Ausserdem: Wer im Flug alle Tasten loslässt, gleitet aus
+      (F29) und verlässt die 12-Studs-Einlagerzone in unter 1 s.
+      **Entschieden (Fabian, 2026-12-15):** Prompt-Taste **G** (Tastatur) bzw. **Steuerkreuz oben** (Controller), Werte
+      in `InputConfig` (`Keyboard.Interact`, `Gamepad.Interact`; Tabelle „Steuerung pro Plattform“). Einlagerzone
+      bleibt vorerst 12 Studs; der Prompt bekommt den Hinweis „Zum Einlagern abbremsen“. Nach dem ersten Playtest
+      mit Bodengang/Schwung neu bewerten (Zonengrösse). Umsetzung: T-032. Die übrige Tastenbelegung bleibt offen (F4).
 
 ### Kampf (Leitplanken, 2026-12-14)
 - [ ] **K1 – Schadensbonus durch Tempo?** Vorschlag: keiner, höchstens klein (z. B. +10 % Knockback ab Schwung-Deckel).

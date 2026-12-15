@@ -32,6 +32,15 @@
 
 Alles andere machen die Agents.
 
+## Task-Nummern (entschieden 2026-12-15, Fabian/Patrick)
+Damit beide Planner parallel Tasks anlegen können, ohne dass Nummern kollidieren:
+- **Patrick** (Movement/Combat/Kamera): Tasks ab **T-101**, jeweils die nächste freie Nummer ab 101.
+- **Fabian** (Match/Modus/UI): Tasks **unter T-100**, jeweils die nächste freie Nummer unter 100.
+- **T-001 – T-014** behalten ihre Nummern (auch Patricks Flug-Tasks in diesem Bereich). Ebenso behalten bereits
+  angelegte Tasks ihre Nummer, wenn der Owner wechselt (z. B. T-020, jetzt Patrick).
+- Massgeblich ist der Owner des Tasks, nicht wer ihn plant. Die nächste freie Nummer vor dem Anlegen in
+  `docs/tasks/` (auf aktuellem `main`) nachsehen.
+
 ## Warum diese Stopps nicht wegfallen
 - **Plan-Freigabe:** Ein falsch geschnittener Plan erzeugt drei Tasks voll falschem Code. Billigster Punkt zum Korrigieren.
 - **Merge:** Zwei Claude-Konten, zwei Menschen – ohne Merge-Gate überschreiben sich eure Agents gegenseitig.
