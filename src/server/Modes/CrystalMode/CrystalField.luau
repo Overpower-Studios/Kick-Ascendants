@@ -19,6 +19,7 @@ local TAG_CRYSTAL = "Crystal"
 local TAG_CRYSTAL_SPAWN = "CrystalSpawn"
 local ATTR_HOME_SPAWN = "HomeSpawn"
 local ATTR_CARRIED = "CarriedCrystals"
+local ATTR_IS_DROP = "IsDrop"
 local FOLDER_NAME = "Crystals"
 local CRYSTAL_SIZE = Vector3.new(1.5, 2.5, 1.5) -- Platzhalter
 local CRYSTAL_COLOR = Color3.fromRGB(190, 230, 235) -- neutral, keine Teamfarbe
@@ -27,6 +28,7 @@ local FlightConfig = require(Shared.Data.FlightConfig)
 type Track = { position: Vector3, character: Model, team: Team, time: number }
 
 local CrystalField = {}
+CrystalField.ATTR_HOME_SPAWN = ATTR_HOME_SPAWN -- geteilt mit CrystalDrops
 
 local crystals: { [BasePart]: boolean } = {}
 local count = 0
@@ -98,11 +100,48 @@ function CrystalField.spawnAt(position: Vector3, homeSpawn: string): BasePart?
 	return crystal
 end
 
--- Setzt einen Kristall an seinen Fundort zurueck.
+-- Gibt true zurueck, solange der Kristall im Feld liegt (nicht eingesammelt, nicht geloescht).
+function CrystalField.contains(crystal: BasePart): boolean
+	return crystals[crystal] == true
+end
+
+-- Name eines Fundorts, den aktuell kein Kristall im Feld (ausser `ignore`) als Heimat beansprucht.
+-- `prefer` wird bevorzugt, falls frei; sonst zufaellig.
+-- Sind alle beansprucht, wird irgendein Fundort geliefert (Kristalle stapeln sich dann).
+function CrystalField.pickFreeSpawn(prefer: string?, ignore: BasePart?): string?
+	local claimed: { [string]: boolean } = {}
+	for crystal in crystals do
+		local home = if crystal == ignore then nil else crystal:GetAttribute(ATTR_HOME_SPAWN)
+		if type(home) == "string" then
+			claimed[home] = true
+		end
+	end
+	local free: { string } = {}
+	if prefer ~= nil and not claimed[prefer] and findSpawn(prefer) then
+		return prefer
+	end
+	local all: { string } = {}
+	for _, marker in CollectionService:GetTagged(TAG_CRYSTAL_SPAWN) do
+		if marker:IsA("BasePart") then
+			table.insert(all, marker.Name)
+			if not claimed[marker.Name] then
+				table.insert(free, marker.Name)
+			end
+		end
+	end
+	local pool = if #free > 0 then free else all
+	if #pool == 0 then
+		return nil
+	end
+	return pool[math.random(1, #pool)]
+end
+
+-- Setzt einen Kristall an seinen Fundort zurueck (und macht ihn wieder zu einem normalen Kristall).
 function CrystalField.returnHome(crystal: BasePart)
 	if not crystals[crystal] then
 		return
 	end
+	crystal:SetAttribute(ATTR_IS_DROP, nil)
 	local home = crystal:GetAttribute(ATTR_HOME_SPAWN)
 	local marker = if type(home) == "string" then findSpawn(home) else nil
 	if marker then

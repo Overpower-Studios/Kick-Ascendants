@@ -30,7 +30,8 @@ Rechtsklick halten zu müssen. Weil die Flugrichtung kamerarelativ ist, lenkt di
 ## Akzeptanzkriterien (im Playtest prüfbar)
 - [ ] Mausbewegung dreht die Kamera ohne gedrückte Taste; Mauszeiger ist im Flug unsichtbar und zentriert.
 - [ ] 360° Drehung um die Hochachse ist ohne Absetzen möglich; Neigung stoppt bei ±80° (kein Überschlag).
-- [ ] Kamera-Abstand zum Charakter beträgt im freien Raum 14 ±0,5 Studs, Charakter ist rechts-unterhalb der Bildmitte sichtbar.
+- [ ] Kamera-Abstand zum Charakter beträgt im freien Raum 14 ±0,5 Studs, Charakter ist links-unterhalb der Bildmitte sichtbar (Kamera über der rechten Schulter; Änderungswunsch Patrick).
+- [ ] **Änderungswunsch Patrick:** Linke Alt-Taste schaltet die Maus um (Toggle): frei = Zeiger sichtbar und beweglich, Kamera dreht nicht, folgt dem Charakter aber weiter in der zuletzt gewählten Richtung, WASD fliegt weiter kamerarelativ; erneut Alt = wieder gesperrt ohne Ruck. Respawn setzt auf gesperrt zurück.
 - [ ] Fliegt der Spieler mit dem Rücken an eine Wand, schiebt sich die Kamera vor die Wand (sie zeigt nie das Innere einer Wand).
 - [ ] W fliegt immer in Richtung Bildmitte (Fadenkreuz-Richtung) – geprüft in 4 verschiedenen Blickrichtungen.
 - [ ] Escape öffnet das Roblox-Menü mit sichtbarem Mauszeiger; nach Schliessen ist der Zeiger wieder gesperrt.
@@ -61,7 +62,7 @@ In `src/shared/Data/CameraConfig.luau` (aus T-001):
 
 ### Design
 - Namen der Config-Werte weichen vom Task ab (so in T-001 umgesetzt): `MaxPitchDegrees` (statt PitchLimit), `ShoulderOffsetRight`/`ShoulderOffsetUp` (statt ShoulderOffset).
-- Position: `Wurzel + R(pitch,yaw) * (-ShoulderOffsetRight, ShoulderOffsetUp, Distance)`. Kamera links-oberhalb, Charakter erscheint rechts-unterhalb der Bildmitte. Tatsächlicher Abstand sqrt(2²+2²+14²) = 14,28 Studs (innerhalb 14 ±0,5).
+- Position (Änderungswunsch Patrick: rechte Schulter): `Wurzel + R(pitch,yaw) * (+ShoulderOffsetRight, ShoulderOffsetUp, Distance)`. Kamera rechts-oberhalb, Charakter erscheint links-unterhalb der Bildmitte. Tatsächlicher Abstand sqrt(2²+2²+14²) = 14,28 Studs (innerhalb 14 ±0,5).
 - Kollision (Review W1, R2-1, R2-2): `Spherecast` (Radius `CollisionPadding`) **und** zusätzlich dünner `Raycast`, jeweils Charakter ausgeschlossen, `RespectCanCollide = true`. Abstand = `min(Wunschabstand, sphere.Distance, max(ray.Distance - CollisionPadding, 0))`. Die Kamera ist nie weiter vom Charakter entfernt als der Treffer. Der Strahl ist nötig, weil Spherecast Teile nicht meldet, die die Kugel schon am Startpunkt schneidet. Unterschreitet der Abstand `MinDistance` (1,5), wird der eigene Charakter per `LocalTransparencyModifier = 1` lokal ausgeblendet (Teile einmal gesammelt) und beim Wiederherstellen/`cleanup` auf 0 zurückgesetzt.
 - Durchgerechnete Fälle (Wunschabstand 14,28): (1) freier Raum: beide Casts nil, Abstand 14,28, Charakter sichtbar. (2) Rückenkontakt, Wand 0,3 Studs hinter der Wurzel, Strahl trifft bei 0,3: Abstand = max(0,3-0,5, 0) = 0, Kamera in der Wurzel, nicht dahinter; Charakter ausgeblendet. (3) Start-Überlappung (Wand schneidet die Kugel am Start): Spherecast nil, Strahl trifft (z. B. bei 0,2) -> Abstand 0, kein Durchfallen auf 14 Studs; liegt der Strahl-Ursprung selbst im Teil, meldet auch der Strahl nichts (ungeprüfter Restfall). (4) Kante: Mittelstrahl geht knapp vorbei, Kugel (Radius 0,5) trifft die Kante, Abstand = Kugeldistanz, Bildecken bleiben frei. (Alles gerechnet, nicht im Spiel geprüft.)
 - Maus: jedes Frame `LockCenter` + `MouseIconEnabled=false`. Zeiger frei und keine Drehung bei offenem Roblox-Menü (`GuiService.MenuIsOpen`), fokussiertem Textfeld (`GetFocusedTextBox`) oder fokussierter TextChatService-Eingabe (`ChatInputBarConfiguration.IsFocused`, K7; **ungeprüftes Risiko**, ob das den Chat sicher erkennt). Nach dem Sperren werden Mausdeltas verworfen, bis `MouseBehavior == LockCenter` plus `MOUSE_SETTLE_FRAMES` (2) Frames (K6).
@@ -69,6 +70,7 @@ In `src/shared/Data/CameraConfig.luau` (aus T-001):
 - Render-Priorität `Enum.RenderPriority.Camera.Value + 1` als Konstante `RENDER_PRIORITY` (K2), läuft nach dem Standard-CameraModule.
 - Lebenszyklus: Eine Sitzung pro Charakter. Nach den `WaitForChild` wird geprüft, ob `player.Character == character` noch gilt (sonst Abbruch), dann `cleanup()` direkt vor dem Anlegen (K4). `cleanup` löst die Bindung `KickAscendantsFlightCamera`, trennt Verbindungen, gibt die Maus frei und setzt CameraType auf Custom. Pro Frame wird `Scriptable` erzwungen.
 - Chat-Konfiguration (`ChatInputBarConfiguration`) wird einmal in `setup` gecacht (R2-5); toter Zweig in der Mauslogik entfernt (R2-4).
+- **Alt-Toggle (Änderungswunsch Patrick):** `InputConfig.Keyboard.FreeMouse = LeftAlt` (shared; keine Kollision: Alt ist weder in InputConfig noch als reserviert belegt, Maustasten/E/F bleiben für Kampf frei). `UserInputService.InputBegan` (ignoriert `gameProcessed`) schaltet `session.freeMouse` um. Frei: Zeiger sichtbar, kein Mausdelta, Kamera-Update/Folgen läuft weiter mit gespeichertem Yaw/Pitch, FlightController unverändert (liest weiter die Kamera). Zurück auf gesperrt: `settleFrames` verwirft Deltas (kein Ruck). Menü/Chat wie bisher (zusätzlich frei). **Entscheidung:** Respawn setzt auf gesperrt zurück (neue Sitzung, Verbindung wird in cleanup getrennt). Ungeprüft: ob Windows/Roblox Alt allein abfängt (Alt+Tab, Fenstermenü) und ein InputBegan ausbleibt oder der Fokus verloren geht.
 - Schnittstelle: `FlightCamera.AddRotation(yawDegrees, pitchDegrees): boolean` (Yaw + = rechts, Pitch + = hoch, geklemmt auf ±MaxPitchDegrees) – für Kehre (T-006) und Stick/Touch (T-008/T-009: Aufrufer rechnet Stick × GamepadTurnSpeed × dt bzw. Pixel × TouchSensitivity in Grad um). `GetLookVector()` entfernt (K9).
 
 ### Manuelle Prüfanleitung
@@ -76,9 +78,10 @@ Vorbereitung: `rojo serve`, Plugin in Studio verbinden, **Play (F5) neu starten*
 
 1. **Maus dreht ohne Taste / Zeiger unsichtbar und zentriert:** Play, Maus bewegen ohne Taste. Erwartung: Ansicht dreht sofort; Zeiger nicht sichtbar. Maus rechts = Blick rechts, Maus hoch = Blick nach oben.
 2. **360° und Pitch ±80°:** Maus mehrfach in eine Richtung wischen, volle Umdrehungen ohne Absetzen. Maus nach oben/unten ziehen: Blick stoppt bei ca. 80°, kein Überschlag. Optional Client-Command-Bar: `print(math.deg(math.asin(workspace.CurrentCamera.CFrame.LookVector.Y)))` ≈ ±80 am Anschlag.
-3. **Abstand 14 ±0,5 und Charakter rechts-unterhalb:** im freien Raum (Höhe >20, weit von Wänden), Client-Command-Bar: `print((workspace.CurrentCamera.CFrame.Position - game.Players.LocalPlayer.Character.HumanoidRootPart.Position).Magnitude)`. Erwartung ≈ 14,28. Sichtprüfung: Charakter rechts und unterhalb der Bildmitte.
+3. **Abstand 14 ±0,5 und Charakter links-unterhalb:** im freien Raum (Höhe >20, weit von Wänden), Client-Command-Bar: `print((workspace.CurrentCamera.CFrame.Position - game.Players.LocalPlayer.Character.HumanoidRootPart.Position).Magnitude)`. Erwartung ≈ 14,28. Sichtprüfung: Charakter links und unterhalb der Bildmitte.
 4. **Wand und Hindernisse:** (a) Mit dem Rücken zu einer Wand fliegen, bis die Kamera hineinragen würde: Kamera schiebt sich davor, nie Wandinneres sichtbar. (b) Wand im flachen Winkel (Kamera schräg zur Wand drehen, entlang der Wand fliegen): kein Wandinneres in den Bildecken. (c) An einer Kante/Ecke vorbeifliegen: kein Hineinragen, kein starkes Zittern. (d) Unter einer Decke fliegen und steil nach oben schauen: Kamera bleibt unter der Decke. (e) Nahe am Boden (wenige Studs) steil nach oben schauen: Kamera zeigt nie das Innere der Baseplate. (f) Die Kamera ist nie in oder hinter der Wand; sehr nah am Charakter (unter 1,5 Studs) wird dieser ausgeblendet, danach wieder sichtbar. (g) Mit voller Geschwindigkeit rückwärts gegen eine Wand fliegen und dort halten (S bzw. Kamera von der Wand weg drehen, W/Rückwärts gegen die Wand): Kamera nie hinter der Wand, kein Wandinneres, Charakter ausgeblendet/wieder sichtbar beim Wegfliegen.
-5. **W = Fadenkreuz-Richtung:** In 4 Blickrichtungen (z. B. Norden, Osten, hoch, runter) W halten. Erwartung: Der Charakter fliegt **parallel** zur Blickrichtung (Richtung der Bildmitte); er bleibt dabei an derselben Bildschirmposition (rechts-unterhalb), kein Abdriften nach unten/seitlich, kein Verschieben auf dem Bildschirm.
+5. **W = Fadenkreuz-Richtung:** In 4 Blickrichtungen (z. B. Norden, Osten, hoch, runter) W halten. Erwartung: Der Charakter fliegt **parallel** zur Blickrichtung (Richtung der Bildmitte); er bleibt dabei an derselben Bildschirmposition (links-unterhalb), kein Abdriften nach unten/seitlich, kein Verschieben auf dem Bildschirm.
+5b. **Alt-Toggle (Änderungswunsch Patrick):** Linke Alt drücken: Zeiger erscheint und ist frei beweglich, Mausbewegung dreht die Kamera nicht. Fliegen mit WASD: Richtung weiter relativ zur eingefrorenen Kamera, Kamera folgt dem Charakter. Erneut Alt: Zeiger weg, Kamera dreht wieder ohne Ruck (Maus vorher bewegen/bei freier Maus an den Rand fahren, dann Alt: kein Sprung). Alt bei offenem Menü/Chat: keine Wirkung. Alt-frei drücken, dann Charakter resetten: Maus nach Respawn wieder gesperrt. Prüfen, dass Alt keine Fensterleiste/Menü öffnet.
 6. **Escape und Shift-Lock:** Esc: Roblox-Menü offen, Zeiger sichtbar und frei, Kamera dreht nicht. Menü schließen: Zeiger wieder gesperrt, Kamera dreht ohne Sprung/Ruck (beim Schließen auf einen Ruck achten, K6). Shift-Lock: In den Roblox-Einstellungen (Esc → Settings) darf kein „Shift Lock Switch“ mehr angeboten sein bzw. LeftShift darf keine Kameraänderung auslösen.
 7. **Chat-Fokus:** „/“ drücken (oder auf das Chatfeld klicken): Zeiger wird frei, Kamera dreht nicht; nach Enter/Esc wieder gesperrt. Falls nicht: als Fehler melden (K7-Risiko).
 8. **Respawn:** Charakter resetten (Esc → Reset Character), mehrfach. Erwartung: Kamera funktioniert sofort wieder; die Drehgeschwindigkeit pro Mausbewegung bleibt gleich (doppelte Bindungen würden die Drehung verdoppeln); beim Tod kurz Standardkamera (CameraType Custom) ist erwartet.
@@ -309,3 +312,41 @@ Schlägt ein Schritt fehl, geht der Task zurück auf `in-arbeit`.
   `MinDistance + CollisionPadding`. Eine zusätzliche Schwelle gehört in `CameraConfig`.
 - R3-2 – PR-Text muss die Änderungen an gemeinsamen bzw. projektweiten Dateien nennen (`CameraConfig.luau`,
   `default.project.json`). Nicht prüfbar, weil `gh` nicht installiert ist.
+
+### Änderungswunsch Patrick (2026-12-14, Commits 38c6bc2, 1766802; geprüft: `git diff 2ed7c1f..HEAD`)
+Urteil: FREIGEGEBEN, mit derselben Auflage wie in Runde 3: Ein Mensch spielt die Prüfanleitung vor dem Merge
+durch, **einschliesslich 5b**. Geprüft wurde nur statisch, ohne Studio.
+
+#### Geprüft
+- **Position (FlightCamera.luau:129):** Der Versatz (+2, 2, 14) im Kamera-Raum ergibt eine Kamera rechts-oben
+  hinter dem Charakter. Der Charakter liegt im Kamera-Raum bei (-2, -2, -14), also links-unterhalb der Bildmitte.
+  Der Abstand bleibt 14,28. Vorzeichen korrekt, Kriterium 3 und Prüfschritt 3/5 sind passend angepasst. Kollision
+  und Ausblenden hängen nicht vom Vorzeichen ab und sind unverändert korrekt.
+- **Alt-Handling (:213-225):** `gameProcessed` wird beachtet. Alt in einem fokussierten Textfeld (Chat) schaltet
+  also nicht um. Die Verbindung liegt in `connections` und wird in `cleanup` getrennt (kein Leak).
+  `freeMouse = false` in `setup` setzt beim Respawn auf „gesperrt“ zurück. Das Umschalten setzt `settleFrames`.
+  Solange die Maus frei ist, wird `settleFrames` jedes Frame neu gesetzt (:113). Beim Zurückschalten verfallen
+  also 2 Frames Mausdelta, der Sprung zur Bildmitte erzeugt keinen Ruck.
+- **Freie Maus und Menü:** Ist `freeMouse` an und das Menü wird geschlossen, bleibt die Maus frei. Das ist
+  konsistent, weil der Toggle Vorrang hat (:111). Es geht kein Zustand verloren.
+- **Regeln:** Taste in `InputConfig`, keine Magic Numbers, `--!strict`, Services oben. Alt kollidiert nicht mit
+  den für den Kampf reservierten Tasten.
+
+#### Mängel
+**Kritisch:** keine. **Wichtig:** keine.
+
+**Klein**
+- P-1 – src/client/Camera/FlightCamera.luau:215 – Kein Schutz bei offenem Roblox-Menü. Ob LeftAlt bei offenem
+  Menü mit `gameProcessed = true` ankommt, ist nicht gesichert. Sonst kippt der Zustand unsichtbar und ist nach
+  dem Schliessen umgekehrt. Prüfschritt 5b erwartet aber „keine Wirkung“. **Vorschlag:** im Handler zusätzlich
+  `if isMouseNeededByUi(session.chatInput) then return end`.
+- P-2 – src/client/Camera/FlightCamera.luau:213-225 – Alt+Tab und Alt+F4 lösen ebenfalls InputBegan(LeftAlt) aus
+  und schalten dabei die freie Maus um. Nach dem Zurückwechseln ist der Zustand zufällig, aber per Alt behebbar.
+  Windows öffnet bei Alt allein im Roblox-Fenster kein Menü (kein Fenstermenü), das bleibt aber eine
+  Playtest-Frage. **Vorschlag:** In Prüfschritt 5b „Alt+Tab hin und zurück“ aufnehmen. Optional erst beim
+  Loslassen (InputEnded) umschalten und nur, wenn zwischendurch keine andere Taste gedrückt wurde.
+- P-3 – src/shared/Data/InputConfig.luau:5 – Der Kommentar „Maus-Zeigersperre sind keine KeyCodes“ ist jetzt
+  teilweise überholt (FreeMouse ist ein KeyCode). In docs/design/GDD.md fehlt Alt in der Tabelle „Steuerung pro
+  Plattform“ (Entscheidung F4). **Vorschlag:** Kommentar anpassen. Die GDD-Zeile ergänzt der Planner.
+- P-4 – PR-Text: Neben `CameraConfig.luau` und `default.project.json` ist jetzt auch `InputConfig.luau`
+  (gemeinsamer Bereich) geändert und muss im PR-Text erwähnt werden.

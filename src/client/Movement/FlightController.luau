@@ -1,12 +1,21 @@
 --!strict
--- Gleitflug (T-002): LinearVelocity + AlignOrientation am HumanoidRootPart, kamerarelativ, Schweben ohne Eingabe.
--- Laeuft komplett clientseitig (Network Ownership beim Spieler). Server-Pruefung kommt in einem eigenen Task.
+-- Gleitflug (T-002) mit Schwung-Kern (T-104): LinearVelocity + AlignOrientation am HumanoidRootPart,
+-- kamerarelativ, Schweben ohne Eingabe. Laeuft komplett clientseitig (Network Ownership beim Spieler).
+-- Server-Pruefung kommt in einem eigenen Task.
+--
+-- Schwung-Prinzip: currentVelocity wird NIE zurueckgesetzt oder an der Rampe vorbei geschrieben. Jede Aenderung
+-- laeuft ueber moveToward() (Rampe mit Maximalrate) oder ist ein als Impuls gekennzeichneter Sprung
+-- (SetSpeedOverride-Start, ApplyImpulse). Das Debug-Overlay zaehlt nicht gekennzeichnete Spruenge.
+-- Fuer T-106 (Schwung mit Ueberschuss) bleibt currentVelocity ein Vektor; Betrag und Richtung lassen sich
+-- spaeter getrennt fuehren, weil alle Schreibzugriffe in step() an einer Stelle zusammenlaufen.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = game:GetService("ReplicatedStorage").Shared
 local FlightConfig = require(Shared.Data.FlightConfig)
+local InputConfig = require(Shared.Data.InputConfig)
 
 local FlightInput = require(script.Parent.FlightInput)
 local FlightDebugOverlay = require(script.Parent.FlightDebugOverlay)
@@ -17,12 +26,31 @@ local ALIGN_NAME = "FlightAlignOrientation"
 -- Numerische Schwellen (keine Balancing-Werte)
 local DIRECTION_EPSILON = 1e-3
 local HIDDEN_SPEED_EPSILON = 1e-3
+local OVERRIDE_DIRECTION_SPEED_EPSILON = 1e-3 -- Studs/s; darunter gilt das Tempo als "steht" (Richtung aus Kamera)
 
 local FlightController = {}
 
-export type State = "Schweben" | "Flug" | "Override"
+-- "Schweben" | "Flug" | "Override" oder ein vom Ziel-Provider gesetzter Name (z. B. "Bodengang", "Segel").
+export type State = string
+
+-- Vorgabe eines Zustands-Moduls pro Frame (siehe SetTargetProvider).
+export type TargetSpec = {
+	target: Vector3, -- Zielgeschwindigkeit (Welt, Studs/s)
+	maxRate: number, -- maximale Aenderungsrate der Geschwindigkeit (Studs/s^2), > 0
+	facing: Vector3?, -- gewuenschte Blickrichtung (nur horizontale Anteile zaehlen), nil = unveraendert
+	state: State?, -- Name fuer Overlay/GetState, nil = Standardname
+}
+-- inputTarget/inputMaxRate: Ziel und Rate, die die normale Eingabe in diesem Frame ergeben haetten (ohne Provider).
+-- So kann ein Zustands-Modul die Eingabe ergaenzen (z. B. Abheb-Sprung als Zusatz) statt sie zu ersetzen.
+export type TargetProvider = (dt: number, inputTarget: Vector3, inputMaxRate: number) -> TargetSpec?
+export type SessionCallback = (active: boolean, humanoid: Humanoid?, root: BasePart?) -> ()
 
 local player = Players.LocalPlayer
+
+-- Ziel-Provider ueberlebt Respawn (Modul-Ebene); wird von dem Modul gesetzt/geloescht, dem er gehoert.
+local targetProvider: TargetProvider? = nil
+-- Rueckrufe bei Session-Start/-Ende (Respawn); Modul-Ebene, damit MovementState sie einmal registrieren kann.
+local sessionCallbacks: { SessionCallback } = {}
 
 -- Laufzeitzustand des aktuell gesteuerten Charakters (nil = kein Charakter aktiv)
 local session: {
@@ -30,11 +58,20 @@ local session: {
 	linearVelocity: LinearVelocity,
 	align: AlignOrientation,
 	attachment: Attachment,
+	humanoid: Humanoid,
+	active: boolean, -- true = Flug-Constraints laufen (Zustand Flight/Descent), false = Humanoid steuert (Ground)
+	label: string, -- Bewegungszustand (Code-ID) fuer das Overlay
 	overlay: FlightDebugOverlay.Overlay?,
 	currentVelocity: Vector3,
 	facing: Vector3, -- horizontale, normierte Blickrichtung
-	override: { velocity: Vector3, expiresAt: number }?,
+	override: { velocity: Vector3, expiresAt: number, endRate: number?, fresh: boolean }?,
+	exitRate: number?, -- Auslauf-Rate nach einem Override, gilt bis das Eingabe-Ziel erreicht ist
+	blend: { duration: number, armUntil: number, expiresAt: number?, rate: number?, refTarget: Vector3 }?,
+	pendingInstant: { velocity: Vector3, impulse: boolean }?, -- sofortige Aenderung, wird im naechsten step angewandt
 	state: State,
+	accel: number, -- Studs/s^2, dieser Frame
+	peakAccel: number, -- Studs/s^2, Spitze der nicht als Impuls markierten Frames
+	jumps: number, -- Frames ueber MaxSmoothAcceleration ohne Impuls-Kennzeichnung
 	connections: { RBXScriptConnection },
 }? = nil
 
@@ -53,6 +90,9 @@ local function cleanup()
 	current.linearVelocity:Destroy()
 	current.align:Destroy()
 	current.attachment:Destroy()
+	for _, callback in sessionCallbacks do
+		task.spawn(callback, false, nil, nil)
+	end
 end
 
 local function horizontal(vector: Vector3): Vector3
@@ -61,6 +101,24 @@ local function horizontal(vector: Vector3): Vector3
 		return Vector3.zero
 	end
 	return flat.Unit
+end
+
+-- true, wenn die Zahl weder NaN noch unendlich ist.
+local function isFinite(value: number): boolean
+	return value == value and value > -math.huge and value < math.huge
+end
+
+local function isFiniteVector(vector: Vector3): boolean
+	return isFinite(vector.X) and isFinite(vector.Y) and isFinite(vector.Z)
+end
+
+-- Bewegt `from` hoechstens um `maxStep` auf `to` zu (Vektor-Rampe, nie ein Sprung).
+local function moveToward(from: Vector3, to: Vector3, maxStep: number): Vector3
+	local delta = to - from
+	if delta.Magnitude <= maxStep then
+		return to
+	end
+	return from + delta.Unit * maxStep
 end
 
 -- Zielgeschwindigkeit + gewuenschte Blickrichtung aus Eingabe und Kamera.
@@ -91,35 +149,137 @@ end
 local function step(dt: number)
 	local current = session
 	local camera = workspace.CurrentCamera
-	if current == nil or camera == nil then
+	if current == nil or camera == nil or dt <= 0 then
 		return
+	end
+
+	-- Ground: der Humanoid steuert (MovementState), hier laeuft keine Rampe; nur Overlay aktualisieren.
+	if not current.active then
+		current.accel = 0
+		current.state = current.label
+		if current.overlay then
+			local actual = current.root.AssemblyLinearVelocity
+			current.overlay:Update(
+				actual.Magnitude,
+				current.root.Position.Y,
+				current.state,
+				current.label,
+				0,
+				current.peakAccel,
+				current.jumps
+			)
+		end
+		return
+	end
+
+	local previous = current.currentVelocity
+	local now = os.clock()
+	local isImpulse = false
+
+	-- Sofortige Aenderungen (ApplyImpulse / Debug-Sprung) vor der Rampe anwenden.
+	local pending = current.pendingInstant
+	if pending then
+		current.pendingInstant = nil
+		current.currentVelocity = pending.velocity
+		isImpulse = pending.impulse
 	end
 
 	local target, facing = computeTarget(camera, FlightInput.GetMove())
 	local state: State = if target == Vector3.zero then "Schweben" else "Flug"
+	-- Rampe: Beschleunigen in AccelTime auf Grundtempo, Abbremsen ohne Eingabe in DecelTime.
+	local maxRate = if target == Vector3.zero
+		then FlightConfig.Move.BaseSpeed / FlightConfig.Move.DecelTime
+		else FlightConfig.Move.BaseSpeed / FlightConfig.Move.AccelTime
+	local inputTarget, inputMaxRate = target, maxRate
 
-	local override = current.override
-	if override then
-		if os.clock() >= override.expiresAt then
-			current.override = nil
-		else
-			-- Override setzt das Tempo sofort (keine Beschleunigungsrampe).
-			current.currentVelocity = override.velocity
-			state = "Override"
+	-- Zustands-Modul (Bodengang, Segelabstieg, ...) darf Ziel, Rate und Blickrichtung vorgeben.
+	-- Ein Fehler im Provider wird einmal gemeldet und der Provider entfernt (sonst Error in jedem Frame).
+	local provider = targetProvider
+	if provider then
+		local ok, spec = pcall(provider, dt, inputTarget, inputMaxRate)
+		if not ok then
+			warn("FlightController: Ziel-Provider hat einen Fehler geworfen und wurde entfernt: " .. tostring(spec))
+			targetProvider = nil
+		elseif spec and isFiniteVector(spec.target) and isFinite(spec.maxRate) and spec.maxRate > 0 then
+			target = spec.target
+			maxRate = spec.maxRate
+			if spec.facing then
+				facing = horizontal(spec.facing)
+			end
+			if spec.state then
+				state = spec.state
+			end
 		end
 	end
 
-	if current.override == nil then
-		-- Rampe: Beschleunigen in AccelTime auf Grundtempo, Abbremsen ohne Eingabe in DecelTime.
-		local rate = if target == Vector3.zero
-			then FlightConfig.Move.BaseSpeed / FlightConfig.Move.DecelTime
-			else FlightConfig.Move.BaseSpeed / FlightConfig.Move.AccelTime
-		local delta = target - current.currentVelocity
-		local maxStep = rate * dt
-		if delta.Magnitude <= maxStep then
-			current.currentVelocity = target
-		else
-			current.currentVelocity += delta.Unit * maxStep
+	local override = current.override
+	if override and now >= override.expiresAt then
+		-- Override-Ende: weiche Rampe ab dem Override-Tempo, optional mit eigener Auslauf-Rate.
+		current.override = nil
+		current.exitRate = override.endRate
+		override = nil
+	end
+
+	-- Ein nie gestarteter Blend verfaellt `duration` nach dem Aufruf, auch waehrend eines Overrides.
+	local blend = current.blend
+	if blend and blend.expiresAt == nil and now >= blend.armUntil then
+		current.blend = nil
+		blend = nil
+	end
+
+	if override then
+		-- Override setzt das Tempo sofort; der Start ist ein Impuls, danach bleibt das Tempo konstant.
+		-- Ein wartender Blend startet erst nach dem Override (falls er bis dahin nicht verfallen ist).
+		current.currentVelocity = override.velocity
+		if override.fresh then
+			override.fresh = false
+			isImpulse = true
+		end
+		state = "Override"
+	else
+		if blend then
+			local distance = (target - current.currentVelocity).Magnitude
+			if blend.expiresAt == nil then
+				-- Scharfstellen: erst bei merklichem Abstand zum Ziel (sonst winzige Rate, die den Spieler festhaelt).
+				if distance > FlightConfig.Blend.ArmThreshold then
+					blend.rate = distance / blend.duration
+					blend.expiresAt = now + blend.duration
+					blend.refTarget = target
+				end
+			elseif now >= blend.expiresAt then
+				current.blend = nil
+				blend = nil
+			elseif (target - blend.refTarget).Magnitude > FlightConfig.Blend.RetargetThreshold then
+				-- Ziel hat sich deutlich geaendert (Loslassen, Zustandswechsel): Rate nur ERHOEHEN, Ende bleibt
+				-- unveraendert (spaetestens `duration` nach dem Scharfstellen). Obergrenze der neuen Rate ist
+				-- Abstand / duration (<= ca. 2 * Hoechsttempo / duration, bei duration >= 0,4 s unter 600).
+				blend.rate = math.max(blend.rate or 0, distance / blend.duration)
+				blend.refTarget = target
+			end
+		end
+
+		-- Vorrang der Rate: Auslauf-Rate (exitRate) > laufender Blend > Provider-/Standard-Rate.
+		local rate = maxRate
+		local exitRate = current.exitRate
+		if exitRate then
+			rate = exitRate
+		elseif blend and blend.rate then
+			rate = blend.rate
+		end
+
+		current.currentVelocity = moveToward(current.currentVelocity, target, rate * dt)
+		if exitRate and current.currentVelocity == target then
+			current.exitRate = nil
+		end
+	end
+
+	-- Sprung-Zaehler (Debug): Soll-Aenderungsrate dieses Frames, nicht gekennzeichnete Ueberschreitungen zaehlen.
+	local accel = (current.currentVelocity - previous).Magnitude / dt
+	current.accel = accel
+	if not isImpulse then
+		current.peakAccel = math.max(current.peakAccel, accel)
+		if accel > FlightConfig.Debug.MaxSmoothAcceleration then
+			current.jumps += 1
 		end
 	end
 
@@ -133,24 +293,40 @@ local function step(dt: number)
 
 	if current.overlay then
 		local actual = current.root.AssemblyLinearVelocity
-		current.overlay:Update(actual.Magnitude, current.root.Position.Y, state)
+		current.overlay:Update(actual.Magnitude, current.root.Position.Y, state, current.label, accel, current.peakAccel, current.jumps)
 	end
 end
 
 local function setup(character: Model)
 	cleanup()
 
-	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
-	local root = character:WaitForChild("HumanoidRootPart") :: BasePart
-	if not character:IsDescendantOf(workspace) then
+	local timeout = FlightConfig.Setup.CharacterWaitTimeout
+	local humanoid = character:WaitForChild("Humanoid", timeout) :: Humanoid?
+	local root = character:WaitForChild("HumanoidRootPart", timeout) :: BasePart?
+	-- Ersetzter oder entfernter Charakter (schneller Respawn): still abbrechen.
+	if player.Character ~= character or not character:IsDescendantOf(workspace) then
+		return
+	end
+	if humanoid == nil or root == nil then
+		warn("FlightController: Charakter nach bis zu " .. timeout * 2 .. " s unvollstaendig (Humanoid/HumanoidRootPart fehlt), kein Flug")
 		return
 	end
 
-	-- Schwerkraft/Laufen: PlatformStand schaltet die Humanoid-Bewegung und das Aufrichten ab (kein Laufen,
-	-- kein Springen, kein Bodenkontakt-Zustand); die Gravitation wird vom LinearVelocity (hohe MaxForce,
-	-- Soll-Geschwindigkeit 0 im Schweben) kompensiert. Das Character-Rig bleibt dabei intakt.
-	humanoid.PlatformStand = true
-	humanoid.AutoRotate = false
+	-- Overlay vor dem Anlegen der Instanzen erzeugen (kann auf PlayerGui warten); danach Charakter erneut pruefen.
+	local overlay = FlightDebugOverlay.new()
+	if player.Character ~= character or not character:IsDescendantOf(workspace) then
+		if overlay then
+			overlay:Destroy()
+		end
+		return
+	end
+	-- Waehrend der Wartezeit kann ein ueberlappendes setup() eine Session angelegt haben.
+	cleanup()
+
+	-- Constraints werden einmal angelegt und bleiben deaktiviert (Ground); SetActive schaltet sie je Zustand um.
+	-- Im Flug schaltet PlatformStand die Humanoid-Bewegung und das Aufrichten ab (kein Laufen, kein Springen,
+	-- kein Bodenkontakt-Zustand); die Gravitation wird vom LinearVelocity (hohe MaxForce, Soll 0 im Schweben)
+	-- kompensiert. Das Character-Rig bleibt dabei intakt.
 
 	local attachment = Instance.new("Attachment")
 	attachment.Name = ATTACHMENT_NAME
@@ -163,6 +339,7 @@ local function setup(character: Model)
 	linearVelocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
 	linearVelocity.MaxForce = FlightConfig.Physics.LinearMaxForce
 	linearVelocity.VectorVelocity = Vector3.zero
+	linearVelocity.Enabled = false
 	linearVelocity.Parent = root
 
 	local initialFacing = horizontal(root.CFrame.LookVector)
@@ -178,6 +355,7 @@ local function setup(character: Model)
 	align.MaxTorque = FlightConfig.Physics.AlignMaxTorque
 	align.Responsiveness = FlightConfig.Physics.AlignResponsiveness
 	align.CFrame = CFrame.lookAt(Vector3.zero, initialFacing)
+	align.Enabled = false
 	align.Parent = root
 
 	local connections: { RBXScriptConnection } = {}
@@ -186,16 +364,41 @@ local function setup(character: Model)
 		linearVelocity = linearVelocity,
 		align = align,
 		attachment = attachment,
-		overlay = FlightDebugOverlay.new(),
+		humanoid = humanoid,
+		active = false,
+		label = "Ground",
+		overlay = overlay,
 		currentVelocity = Vector3.zero,
 		facing = initialFacing,
 		override = nil,
+		exitRate = nil,
+		blend = nil,
+		pendingInstant = nil,
+		accel = 0,
+		peakAccel = 0,
+		jumps = 0,
 		state = "Schweben",
 		connections = connections,
 	}
 
 	table.insert(connections, RunService.Heartbeat:Connect(step))
 	table.insert(connections, humanoid.Died:Connect(cleanup))
+	-- Debug: Sprung-Zaehler per Taste zuruecksetzen (nur mit Overlay, ohne Chat-/GUI-Fokus).
+	if FlightConfig.Debug.ShowOverlay then
+		table.insert(
+			connections,
+			UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+				if gameProcessed or input.KeyCode ~= InputConfig.Debug.ResetJumpCounter then
+					return
+				end
+				local active = session
+				if active then
+					active.jumps = 0
+					active.peakAccel = 0
+				end
+			end)
+		)
+	end
 	table.insert(
 		connections,
 		character.AncestryChanged:Connect(function()
@@ -204,27 +407,197 @@ local function setup(character: Model)
 			end
 		end)
 	)
+
+	-- Session steht: MovementState setzt den Start-Zustand.
+	for _, callback in sessionCallbacks do
+		task.spawn(callback, true, humanoid, root)
+	end
 end
 
--- Oeffentliche Schnittstelle fuer Folge-Tasks (Schub, Haken, Bremse):
--- SetSpeedOverride(speed, duration, direction?) ueberschreibt das Flugtempo fuer `duration` Sekunden.
--- Das Tempo gilt sofort (ohne Rampe) in `direction` (Welt, Default: aktuelle horizontale Blickrichtung).
--- speed = 0 ergibt eine Vollbremsung/Halten. Danach laeuft die normale Rampe vom Override-Tempo zum Eingabeziel.
--- Ein neuer Aufruf ersetzt einen laufenden Override. Gibt false zurueck, wenn kein Charakter aktiv ist.
-function FlightController.SetSpeedOverride(speed: number, duration: number, direction: Vector3?): boolean
+-- ---------------------------------------------------------------------------
+-- Oeffentliche Schnittstelle fuer Folge-Tasks
+-- ---------------------------------------------------------------------------
+
+-- SetSpeedOverride(speed, duration, direction?, endRate?) ueberschreibt das Flugtempo fuer `duration` Sekunden.
+-- Der Start ist ein Impuls (Tempo gilt sofort, kein Sprung-Zaehler-Treffer) in `direction` (Welt). Ohne Richtung:
+-- Richtung von currentVelocity (3D), wenn das Tempo > Epsilon, sonst Kamera-Blickrichtung (3D).
+-- Danach laeuft die Rampe vom Override-Tempo zum Eingabeziel (weich); mit `endRate` (Studs/s^2) mit dieser eigenen
+-- Auslauf-Rate, bis das Ziel erreicht ist (Haken: FlightConfig.Dash.EndDecel, T-007).
+-- speed = 0 ist KEINE sanfte Vollbremsung: es setzt das Tempo hart auf 0 (als Impuls markiert). Die Bremse
+-- kommt als Verzoegerungsrate (T-006), z. B. ueber SetTargetProvider.
+-- Ein neuer Aufruf ersetzt einen laufenden Override. Gibt false zurueck, wenn kein Charakter aktiv ist oder ein
+-- Argument ungueltig ist (NaN/unendlich, speed < 0, duration <= 0, endRate <= 0).
+function FlightController.SetSpeedOverride(speed: number, duration: number, direction: Vector3?, endRate: number?): boolean
 	local current = session
-	if current == nil then
+	if current == nil or not current.active then
 		return false
 	end
-	local dir = if direction and direction.Magnitude > DIRECTION_EPSILON then direction.Unit else current.facing
-	current.override = { velocity = dir * speed, expiresAt = os.clock() + duration }
+	if not (isFinite(speed) and speed >= 0 and isFinite(duration) and duration > 0) then
+		return false
+	end
+	if endRate ~= nil and not (isFinite(endRate) and endRate > 0) then
+		return false
+	end
+	if direction ~= nil and not isFiniteVector(direction) then
+		return false
+	end
+
+	local dir: Vector3
+	if direction and direction.Magnitude > DIRECTION_EPSILON then
+		dir = direction.Unit
+	elseif current.currentVelocity.Magnitude > OVERRIDE_DIRECTION_SPEED_EPSILON then
+		dir = current.currentVelocity.Unit
+	else
+		local camera = workspace.CurrentCamera
+		dir = if camera then camera.CFrame.LookVector else current.facing
+	end
+	current.override = { velocity = dir * speed, expiresAt = os.clock() + duration, endRate = endRate, fresh = true }
+	current.exitRate = nil
 	return true
 end
 
--- Hebt einen laufenden Tempo-Override vorzeitig auf.
+-- Hebt einen laufenden Tempo-Override vorzeitig auf (weiche Rampe ab dem aktuellen Tempo) und loescht eine
+-- noch laufende Auslauf-Rate.
 function FlightController.ClearSpeedOverride()
 	if session then
 		session.override = nil
+		session.exitRate = nil
+	end
+end
+
+-- BlendFromCurrent(duration): fuer `duration` s gilt als Rampenrate |currentVelocity - Ziel| / duration.
+-- * Scharfstellen: erst im ersten Frame, in dem der Abstand zum Ziel > FlightConfig.Blend.ArmThreshold ist
+--   (spaetestens `duration` nach dem Aufruf; ohne solchen Frame verfaellt der Blend wirkungslos).
+-- * Aendert sich das Ziel waehrend des Blends um > FlightConfig.Blend.RetargetThreshold (Loslassen, Zustandswechsel),
+--   wird die Rate nur ERHOEHT (max(alt, Abstand / duration)); das Ende bleibt `duration` nach dem Scharfstellen, der
+--   Blend wird nie verlaengert (kein Tiefpass beim Lenken). Danach gilt wieder die Standardrate. Wurde der Blend frueher
+--   scharf als das Ziel sich aendert, kann er vor dem Erreichen des Ziels enden; der Rest laeuft mit Standardrate (stetig).
+-- * Waehrend eines Overrides startet der Blend nicht; er verfaellt `duration` nach dem Aufruf, auch wenn der Override
+--   laenger dauert. Ein Aufruf loescht eine laufende Auslauf-Rate (endRate) und ersetzt einen laufenden Blend.
+-- * Vorrang der Rate: Auslauf-Rate (endRate) > Blend > Provider-/Standard-Rate.
+-- NUTZUNGSVERTRAG: Aufrufen, wenn das neue Ziel gilt, also im selben Frame wie der Zustands-/Provider-Wechsel (oder
+-- unmittelbar danach). Frueher aufgerufen verfaellt der Blend evtl. vor dem Wechsel oder wird auf das alte Ziel scharf;
+-- spaeter aufgerufen hat bis dahin schon die Standardrate gewirkt. Im Zustand Ground (Constraints aus): false.
+-- currentVelocity wird nie zurueckgesetzt. Fuer Uebergaenge (Abheben T-101, Flug <-> Segelabstieg T-102,
+-- Auffangen T-103). Gibt false bei ungueltiger Dauer oder ohne Charakter zurueck.
+function FlightController.BlendFromCurrent(duration: number): boolean
+	local current = session
+	if current == nil or not current.active or not (isFinite(duration) and duration > 0) then
+		return false
+	end
+	current.exitRate = nil
+	current.blend = {
+		duration = duration,
+		armUntil = os.clock() + duration,
+		expiresAt = nil,
+		rate = nil,
+		refTarget = Vector3.zero,
+	}
+	return true
+end
+
+-- ApplyImpulse(velocity): setzt die Geschwindigkeit sofort (Welt, Studs/s) und kennzeichnet die Aenderung als Impuls,
+-- damit der Sprung-Zaehler sie nicht zaehlt. Fuer Manoever mit erlaubtem Richtungssprung (Kehre T-006).
+-- Wirkt im naechsten Frame; ein Override ueberschreibt sie. Gibt false ohne Charakter / bei ungueltigem Wert zurueck.
+function FlightController.ApplyImpulse(velocity: Vector3): boolean
+	local current = session
+	if current == nil or not current.active or not isFiniteVector(velocity) then
+		return false
+	end
+	current.pendingInstant = { velocity = velocity, impulse = true }
+	return true
+end
+
+-- SetTargetProvider(provider): Ein Zustands-Modul (Bodengang T-105, Segelabstieg T-102/T-103) gibt pro Frame
+-- Zielgeschwindigkeit + maximale Aenderungsrate (+ optional Blickrichtung/Zustandsname) vor. Gibt der Provider nil
+-- zurueck (oder ungueltige Werte), gilt die normale Eingabe. currentVelocity folgt dem Ziel immer ueber die Rampe.
+-- Es gibt genau einen Provider; er bleibt ueber Respawn erhalten, bis ClearTargetProvider() ihn entfernt.
+-- WICHTIG (T-101): Den Slot besitzt MovementState (Dispatcher je Zustand, siehe MovementState.RegisterStateProvider).
+-- Andere Module rufen SetTargetProvider NICHT direkt auf, sonst ueberschreiben sie den Dispatcher.
+-- Der Provider bekommt (dt, inputTarget, inputMaxRate): Ziel/Rate der normalen Eingabe dieses Frames.
+-- Wirft der Provider einen Fehler, wird einmal gewarnt und der Provider entfernt.
+function FlightController.SetTargetProvider(provider: TargetProvider)
+	targetProvider = provider
+end
+
+function FlightController.ClearTargetProvider()
+	targetProvider = nil
+end
+
+-- Nur Debug (FlightConfig.Debug.ShowOverlay, Studio): schreibt eine Geschwindigkeitsaenderung OHNE Impuls-Kennzeichnung,
+-- damit der Sprung-Zaehler pruefbar ist (Aenderung > MaxSmoothAcceleration erhoeht "Sprünge"). Gibt sonst false zurueck.
+function FlightController.DebugInjectUnflaggedJump(velocity: Vector3): boolean
+	local current = session
+	if current == nil or not current.active or not FlightConfig.Debug.ShowOverlay or not isFiniteVector(velocity) then
+		return false
+	end
+	current.pendingInstant = { velocity = velocity, impulse = false }
+	return true
+end
+
+-- SetActive(active, label, initialVelocity?): schaltet zwischen Humanoid-Steuerung (false = Ground) und den
+-- Flug-Constraints (true = Flight/Descent) um. `label` ist die Code-ID des Bewegungszustands (Overlay).
+-- * active = true: Constraints an, PlatformStand an, AutoRotate aus. Mit `initialVelocity` startet currentVelocity
+--   dort (als Impuls markiert; Rampe/Blend/Override werden zurueckgesetzt); ohne den Wert bleibt currentVelocity
+--   erhalten, wenn schon aktiv, sonst 0.
+-- * active = false: Constraints aus, PlatformStand aus, AutoRotate an. Die Soll-Geschwindigkeit wird dem Charakter als
+--   Ist-Geschwindigkeit mitgegeben (Schwung bleibt; danach gilt die normale Physik).
+-- Wird nur von MovementState aufgerufen. Gibt false ohne Charakter / bei ungueltigem Wert zurueck.
+function FlightController.SetActive(active: boolean, label: string, initialVelocity: Vector3?): boolean
+	local current = session
+	if current == nil or (initialVelocity ~= nil and not isFiniteVector(initialVelocity)) then
+		return false
+	end
+	current.label = label
+	if active then
+		if initialVelocity then
+			current.currentVelocity = initialVelocity
+			current.pendingInstant = { velocity = initialVelocity, impulse = true }
+			current.override = nil
+			current.exitRate = nil
+			current.blend = nil
+			current.linearVelocity.VectorVelocity = initialVelocity
+		elseif not current.active then
+			current.currentVelocity = Vector3.zero
+			current.linearVelocity.VectorVelocity = Vector3.zero
+		end
+		if not current.active then
+			local facing = horizontal(current.root.CFrame.LookVector)
+			if facing == Vector3.zero then
+				facing = current.facing
+			end
+			current.facing = facing
+			current.align.CFrame = CFrame.lookAt(Vector3.zero, facing)
+			current.humanoid.PlatformStand = true
+			current.humanoid.AutoRotate = false
+			current.linearVelocity.Enabled = true
+			current.align.Enabled = true
+		end
+	elseif current.active then
+		current.linearVelocity.Enabled = false
+		current.align.Enabled = false
+		current.humanoid.PlatformStand = false
+		current.humanoid.AutoRotate = true
+		current.root.AssemblyLinearVelocity = current.currentVelocity
+		current.currentVelocity = Vector3.zero
+		current.pendingInstant = nil
+		current.override = nil
+		current.exitRate = nil
+		current.blend = nil
+	end
+	current.active = active
+	return true
+end
+
+-- Registriert einen Rueckruf fuer Session-Start (active = true, mit Humanoid/Root) und -Ende (Respawn/Tod,
+-- active = false). Gibt eine Funktion zurueck, die den Rueckruf wieder entfernt. Laeuft in eigenem Thread (task.spawn).
+function FlightController.OnSession(callback: SessionCallback): () -> ()
+	table.insert(sessionCallbacks, callback)
+	return function()
+		local index = table.find(sessionCallbacks, callback)
+		if index then
+			table.remove(sessionCallbacks, index)
+		end
 	end
 end
 
@@ -235,6 +608,14 @@ function FlightController.GetSpeed(): number
 	end
 	local speed = session.currentVelocity.Magnitude
 	return if speed < HIDDEN_SPEED_EPSILON then 0 else speed
+end
+
+-- Aktuelle Soll-Geschwindigkeit als Vektor (Welt, Studs/s).
+function FlightController.GetVelocity(): Vector3
+	if session == nil then
+		return Vector3.zero
+	end
+	return session.currentVelocity
 end
 
 function FlightController.Start()

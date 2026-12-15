@@ -18,6 +18,10 @@ Der Spieler sieht jederzeit, wie viel Schubenergie er hat und ob ein Schub mögl
   bis STYLE.md eine Palette hat).
 - Position: unten mittig, kollidiert nicht mit dem rechten Touch-Button-Bereich (T-010) und nicht mit dem
   linken Joystick-Bereich (T-009). Skaliert mit `UIScale`/`Scale`-Grössen auf Phone, Tablet und PC.
+- Layout-Abgleich mit den Kristall-Modus-UIs (Fabian): Kristall-HUD (T-028) und Minimap (T-030) dürfen die Leiste
+  nicht überdecken und umgekehrt. Wer zuerst umgesetzt wird, legt die Positionen fest; die anderen richten sich danach.
+- Hinweis: `BoostEnergy` setzt der Client (T-004) am LocalPlayer. Client-gesetzte Attribute replizieren **nicht**
+  zum Server oder zu anderen Spielern – die Leiste kann nur die eigene Energie zeigen (für eigene UI ausreichend).
 - **Nicht** Teil dieses Tasks: Lebensanzeige, Fähigkeits-Anzeigen, finale Optik.
 
 ## Betroffene Dateien (geplant)
@@ -29,6 +33,7 @@ Der Spieler sieht jederzeit, wie viel Schubenergie er hat und ob ein Schub mögl
 - [ ] Mit T-004: Nach jedem Schub verliert die Leiste sichtbar ein Segment innerhalb von 0,1 s; Regeneration füllt sie flüssig (keine Sprünge > 1 Segment).
 - [ ] Bei Energie < 25 wechselt die Leiste sichtbar in die „leer“-Farbe.
 - [ ] Im Studio-Device-Emulator (iPhone-Grösse, iPad-Grösse, 1080p) ist die Leiste vollständig sichtbar und überlappt weder Joystick- noch Button-Zone.
+- [ ] Sind Kristall-HUD (T-028) und/oder Minimap (T-030) schon gemerged: im Device-Emulator (Phone quer, 1080p) keine Überlappung mit ihnen.
 - [ ] Nach Respawn ist genau eine Leiste vorhanden (`ResetOnSpawn` bewusst gesetzt, keine Duplikate).
 - [ ] Keine Errors/Warnings in der Console
 

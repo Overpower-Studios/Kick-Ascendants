@@ -1,0 +1,138 @@
+--!strict
+-- Kristall-Drops (T-023, GDD K-1): Stirbt oder geht ein Traeger, fallen seine Kristalle verstreut um den
+-- Todesort (DropScatterRadius). Jeder kann sie aufsammeln. Nach DropLifetime ohne Aufnahme kehren sie an
+-- einen aktuell freien Fundort zurueck (Kristalle merken sich ihren alten Fundort nicht; Drops bekommen
+-- beim Erzeugen und beim Ablaufen je einen freien Fundort als HomeSpawn).
+-- Erhaltung: erst CarriedCrystals senken, dann CrystalField.spawnAt (Gesamtzahl bleibt 50).
+-- Todesort ausserhalb der Arena-Bounds wird geklemmt; nur bei Abgrund (unter dem Flugraum) oder unbekannter Position
+-- gehen die Kristalle direkt an Fundorte.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local CrystalData = require(Shared.Data.CrystalMode)
+local TestArena = require(Shared.Data.Arenas.TestArena)
+local ArenaConfig = require(Shared.Data.ArenaConfig)
+local Remotes = require(Shared.Remotes)
+local MatchService = require(script.Parent.Parent.Parent.Match.MatchService)
+local RespawnService = require(script.Parent.Parent.Parent.Match.RespawnService)
+local CrystalField = require(script.Parent.CrystalField)
+
+local ATTR_CARRIED = "CarriedCrystals"
+local ATTR_IS_DROP = "IsDrop"
+local ATTR_DROP_ID = "DropId"
+
+local CrystalDrops = {}
+
+local started = false
+local nextDropId = 0
+
+local function isFinite(position: Vector3): boolean
+	local limit = 1e6
+	return math.abs(position.X) < limit and math.abs(position.Y) < limit and math.abs(position.Z) < limit
+end
+
+
+local function clampToBounds(position: Vector3): Vector3
+	local min, max = TestArena.Bounds.Min, TestArena.Bounds.Max
+	return Vector3.new(
+		math.clamp(position.X, min.X, max.X),
+		math.clamp(position.Y, min.Y, max.Y),
+		math.clamp(position.Z, min.Z, max.Z)
+	)
+end
+
+local function scatterOffset(): Vector3
+	local direction = Vector3.new(math.random() * 2 - 1, math.random() * 2 - 1, math.random() * 2 - 1)
+	if direction.Magnitude < 1e-3 then
+		direction = Vector3.yAxis
+	end
+	-- Kubikwurzel: gleichmaessig in der Kugel
+	local radius = CrystalData.DropScatterRadius * math.pow(math.random(), 1 / 3)
+	return direction.Unit * radius
+end
+
+local function scheduleExpiry(crystal: BasePart, id: number)
+	task.delay(CrystalData.DropLifetime, function()
+		if not CrystalField.contains(crystal) or crystal:GetAttribute(ATTR_DROP_ID) ~= id then
+			return -- eingesammelt, zurueckgesetzt oder Runde vorbei
+		end
+		crystal:SetAttribute(ATTR_DROP_ID, nil)
+		local reserved = crystal:GetAttribute(CrystalField.ATTR_HOME_SPAWN)
+		-- Reservierten Fundort behalten, falls noch frei; sonst einen anderen freien waehlen.
+		local home = CrystalField.pickFreeSpawn(if type(reserved) == "string" then reserved else nil, crystal)
+		if home then
+			crystal:SetAttribute(CrystalField.ATTR_HOME_SPAWN, home)
+		end
+		CrystalField.returnHome(crystal)
+	end)
+end
+
+-- Erzeugt `amount` Drops um `position`. Die Kristalle muessen vorher aus CarriedCrystals abgezogen sein.
+-- position == nil oder Abgrund (unter dem Flugraum) -> Kristalle direkt an freien Fundorten.
+-- Sonst wird der Todesort auf die Arena-Bounds geklemmt und die Drops streuen um den geklemmten Punkt.
+function CrystalDrops.spawnDrops(position: Vector3?, amount: number)
+	local center: Vector3? = nil
+	if position and isFinite(position) and position.Y >= ArenaConfig.MinHeight then
+		center = clampToBounds(position)
+	end
+	local dropped = 0
+	for _ = 1, amount do
+		local home = CrystalField.pickFreeSpawn()
+		if not home then
+			warn("CrystalDrops: keine Fundorte vorhanden")
+			break
+		end
+		local crystal = CrystalField.spawnAt(if center then clampToBounds(center + scatterOffset()) else Vector3.zero, home)
+		if not crystal then
+			warn("CrystalDrops: Drop nicht moeglich, alle Kristalle bereits in Umlauf")
+			break
+		end
+		if center then
+			dropped += 1
+			nextDropId += 1
+			crystal:SetAttribute(ATTR_IS_DROP, true)
+			crystal:SetAttribute(ATTR_DROP_ID, nextDropId)
+			scheduleExpiry(crystal, nextDropId)
+		else
+			CrystalField.returnHome(crystal)
+		end
+	end
+	if center and dropped > 0 then
+		Remotes.CrystalFeedback:FireAllClients(CrystalData.FeedbackKind.Dropped, dropped, center)
+	end
+end
+
+-- Senkt die getragene Menge des Spielers auf 0 und laesst sie bei `position` fallen.
+local function dropCarried(player: Player, position: Vector3?)
+	local value = player:GetAttribute(ATTR_CARRIED)
+	local carried = if type(value) == "number" then math.floor(value) else 0
+	if carried <= 0 then
+		return
+	end
+	player:SetAttribute(ATTR_CARRIED, 0)
+	if MatchService.getPhase() ~= "Running" then
+		return -- ausserhalb der Runde ist das Feld leer, nichts zu verteilen
+	end
+	CrystalDrops.spawnDrops(position, carried)
+end
+
+local function onPlayerRemoving(player: Player)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	dropCarried(player, if root and root:IsA("BasePart") then root.Position else nil)
+end
+
+function CrystalDrops.start()
+	if started then
+		return
+	end
+	started = true
+	RespawnService.Died:Connect(function(player: Player, deathPosition: Vector3)
+		dropCarried(player, deathPosition)
+	end)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
+end
+
+return CrystalDrops
