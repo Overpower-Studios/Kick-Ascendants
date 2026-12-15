@@ -63,10 +63,45 @@ export type AttributesConfig = {
 	IsBoosting: string,
 	IsDashing: string,
 	FlightSpeedMultiplier: string,
+	MovementState: string,
 }
 
 export type DebugConfig = {
 	ShowOverlay: boolean,
+	MaxSmoothAcceleration: number,
+	TestOverrideSpeed: number,
+	TestOverrideDuration: number,
+	TestJumpSpeed: number,
+	TestBlendDuration: number,
+	MeasureSeconds: number,
+	MeasureArmSeconds: number,
+	TakeoffMeasureSeconds: number,
+	TakeoffHeightTime: number,
+	TakeoffHoverFrom: number,
+	JumpMinHeight: number,
+}
+
+export type BlendConfig = {
+	ArmThreshold: number,
+	RetargetThreshold: number,
+}
+
+export type WalkConfig = {
+	Speed: number,
+	JumpHeight: number,
+}
+
+export type TakeoffConfig = {
+	HopHeight: number,
+	HopDuration: number,
+}
+
+export type StatesConfig = {
+	StartState: "Ground" | "Flight",
+}
+
+export type SetupConfig = {
+	CharacterWaitTimeout: number,
 }
 
 export type FlightConfig = {
@@ -80,6 +115,11 @@ export type FlightConfig = {
 	Validation: ValidationConfig,
 	Attributes: AttributesConfig,
 	Debug: DebugConfig,
+	Blend: BlendConfig,
+	Setup: SetupConfig,
+	Walk: WalkConfig,
+	Takeoff: TakeoffConfig,
+	States: StatesConfig,
 }
 
 local config: FlightConfig = {
@@ -140,10 +180,45 @@ local config: FlightConfig = {
 		IsBoosting = "IsBoosting", -- Attribut-Name (String)
 		IsDashing = "IsDashing", -- Attribut-Name (String)
 		FlightSpeedMultiplier = "FlightSpeedMultiplier", -- Attribut-Name (String)
+		MovementState = "MovementState", -- Attribut-Name (String); lokales LocalPlayer-Attribut mit der Code-ID des Bewegungszustands
 	}),
 
 	Debug = table.freeze({
 		ShowOverlay = RunService:IsStudio(), -- bool; Debug-Overlay, Start true in Studio
+		MaxSmoothAcceleration = 600, -- Studs/s^2; Pruefwert Sprung-Zaehler (= 10 Studs/s pro Frame bei 60 FPS) -- Tuning (P)
+		TestOverrideSpeed = 110, -- Studs/s; Debug-Taste Override-Test -- Tuning (P)
+		TestOverrideDuration = 0.5, -- s; Debug-Taste Override-Test -- Tuning (P)
+		TestJumpSpeed = 100, -- Studs/s; Debug-Taste unmarkierter Sprung (nach oben) -- Tuning (P)
+		TestBlendDuration = 1.0, -- s; Debug-Taste Blend-Test -- Tuning (P)
+		MeasureSeconds = 3, -- s; Dauer der Mess-Aufzeichnung (Output) -- Tuning (P)
+		MeasureArmSeconds = 10, -- s; max. Wartezeit auf den Eingabewechsel nach "Messung scharf" -- Tuning (P)
+		TakeoffMeasureSeconds = 6, -- s; Dauer der Abheb-Aufzeichnung (Output), deckt "5 s schweben" ab -- Tuning (P)
+		TakeoffHeightTime = 0.35, -- s; Zeitpunkt, an dem die Abheb-Hoehe laut Kriterium gelesen wird -- Tuning (P)
+		TakeoffHoverFrom = 1, -- s; ab hier zaehlt die Schwebe-Schwankung (Anstieg und Auslauf vorbei) -- Tuning (P)
+		JumpMinHeight = 1, -- Studs; Luftphasen im Bodengang unter dieser Hoehe werden nicht als Sprung geloggt -- Tuning (P)
+	}),
+
+	Blend = table.freeze({
+		ArmThreshold = 5, -- Studs/s; Abstand zum Ziel, ab dem ein Blend scharf wird -- Tuning (P)
+		RetargetThreshold = 5, -- Studs/s; Zielaenderung, die die Blend-Rate neu berechnet -- Tuning (P)
+	}),
+
+	Setup = table.freeze({
+		CharacterWaitTimeout = 5, -- s; max. Wartezeit auf Humanoid/HumanoidRootPart beim Setup (Respawn) -- Tuning (P)
+	}),
+
+	Walk = table.freeze({
+		Speed = 16, -- Studs/s; Lauftempo am Boden (Roblox-Standard als Start) -- Tuning (P)
+		JumpHeight = 7.2, -- Studs; Sprunghoehe am Boden (Humanoid.JumpHeight); muss unter Descent.MinHeight bleiben (T-102) -- Tuning (P)
+	}),
+
+	Takeoff = table.freeze({
+		HopHeight = 6, -- Studs; Anstieg des Abheb-Sprungs -- Tuning (P)
+		HopDuration = 0.25, -- s; Obergrenze der Dauer des Aufwaertsanteils (Anstieg endet frueher, sobald HopHeight erreicht ist) -- Tuning (P)
+	}),
+
+	States = table.freeze({
+		StartState = "Ground" :: "Ground" | "Flight", -- Zustand beim Spawn: "Ground" | "Flight" (GDD F14)
 	}),
 }
 

@@ -10,6 +10,7 @@ local RespawnService = require(script.Match.RespawnService)
 
 local CrystalMode = require(script.Modes.CrystalMode)
 local VaultService = require(script.Modes.CrystalMode.VaultService)
+local VaultDefense = require(script.Modes.CrystalMode.VaultDefense)
 
 print("Hello world, from server!")
 ArenaBuilder.build()
@@ -17,3 +18,4 @@ MatchService.start()
 RespawnService.start()
 CrystalMode.start()
 VaultService.start()
+VaultDefense.start()
