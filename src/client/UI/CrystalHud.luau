@@ -89,7 +89,7 @@ local RESPAWN_TITLE_HEIGHT = 48
 local RESPAWN_COUNT_HEIGHT = 34
 local RESPAWN_LOST_HEIGHT = 26
 local RESPAWN_DIM_GUI_NAME = "RespawnDim"
-local RESPAWN_DIM_ORDER = 4 -- unter HUD (6) und Minimap (5)
+local RESPAWN_DIM_ORDER = 2 -- eindeutig unter allen HUD-Teilen (Lebensleiste 3, Schubleiste 4, Minimap 5, HUD 6)
 
 local CORNER_RADIUS = 8
 local PANEL_TRANSPARENCY = 0.3
@@ -767,6 +767,9 @@ end
 
 -- Respawn-Text neu bewerten (ResultScreen ruft dies beim Ein-/Ausblenden).
 function CrystalHud.RefreshRespawn()
+	if not started then
+		return -- nach Stop keine neue Heartbeat-Verbindung auf zerstoerten Labels
+	end
 	refreshRespawn()
 end
 
