@@ -1,6 +1,6 @@
 # T-036: Punktetafel-Overlay (beide Teams, Spielerwerte)
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-036-scoreboard-overlay
 - **Abhängig von:** T-035 (Stat-Attribute), T-034 (`HudConfig.luau` existiert)
@@ -274,3 +274,35 @@ Simulator-Geräte wurden wieder entfernt, Studio steht auf „default“.
 
 Nach Behebung von R2-1 genügt eine Kurzprüfung (Simulator hochkant: Tipp öffnet und schliesst; Desktop: Tab + Klick bleibt
 offen; Console).
+
+### Runde 3 (2026-12-15, Commit a276bbf)
+Urteil: FREIGEGEBEN
+
+Geprüft per Playtest (Rojo-Stand = a276bbf, Dateigrößen verglichen). `DebugFillRows` war wieder nur lokal und nicht
+committet auf 4 gesetzt und ist danach auf 0 zurückgesetzt (`git checkout`, in Studio bestätigt). Das Simulator-Gerät ist
+wieder entfernt, Studio steht auf „default“.
+
+- **R2-1 Touch-Schliessen – behoben.** Simulator hochkant (Viewport 400×756, `PreferredInput = Touch`, 2 × 4 Zeilen):
+  9 Tipps im Wechsel, alle mit dem erwarteten Ergebnis. Die Tipps lagen auf den Scores bei geschlossener Tafel, auf den
+  verdeckten Scores, auf der Tafel unten links (200,450 / 100,500) und auf der Tafel oben rechts (350,210). Jeder Tipp
+  öffnet bzw. schliesst die Tafel genau einmal, ohne sofortiges Wieder-Öffnen. `CloseButton.Visible` ist bei offener
+  Tafel true und bei geschlossener false.
+- **Desktop Tab + Linksklick – weiterhin in Ordnung.** Bei `PreferredInput = KeyboardAndMouse` und `LockCenter` bleibt die
+  Tafel offen, `CloseButton.Visible = false`, und der Klick kommt mit `gameProcessedEvent = false` an, wird also nicht
+  verbraucht.
+- **Spaltenköpfe – behoben.** Screenshots am Desktop (1495×764) und hochkant: „Getragen“, „Eingelagert“ und „Tode“ stehen
+  getrennt in gleicher Grösse.
+- **`HEIGHT_ROUNDING_MARGIN` – behoben.**
+- **Scroll-Fall:** Hochkant mit 4v4 scrollt nichts (Leinwand 327,67 = Fenster 327,67, Tafel 177–520 bei 756 px Höhe).
+  Die Schliessfläche ist also aktiv, und man kann schliessen. Quer (750×381) mit 4v4 nebeneinander scrollt ebenfalls nichts
+  (Runde 2). Rechnerisch passt auch quer gestapelt mit `ShowCombatColumns = true` (ca. 353 von ca. 497 virtuellen px).
+- **Console:** keine Meldungen der Tafel. Die „Infinite yield … PlayerModule“ kommen aus MovementState, nicht aus T-036.
+
+**klein (kein Freigabe-Hindernis, für später)**
+- `src/client/UI/Scoreboard.luau:131, 173`: Wenn der Inhalt doch einmal scrollt (sehr kleine Querformat-Geräte, später
+  mehr Spalten oder Zeilen), ist `CloseButton` ausgeblendet. Die Tafel nimmt dann fast die ganze Höhe ein und verdeckt
+  die Scores, und auf den 8-px-Rand ausserhalb der Tafel reagiert nichts. Ein Touch-Spieler könnte sie dann nicht
+  schliessen. Mit der heutigen Konfiguration wird dieser Fall nicht erreicht. **Lösungsvorschlag für später:** eine
+  eigene kleine Schliessfläche, die immer sichtbar ist, z. B. ein „×“ in der Teamkopfzeile oder ein aktiver
+  Vollbild-Hintergrund hinter der Tafel, der bei Tipp schliesst.
+- 2 Clients (Fremdwerte, Sortierung) bleiben eine Handprüfung vor dem Merge.
