@@ -1,6 +1,6 @@
 # T-029: Trage-Anzeige über Spielern
 
-- **Status:** in-arbeit
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-029-trage-anzeige-ueber-spielern
 - **Abhängig von:** T-019
@@ -60,6 +60,9 @@ In `src/shared/Data/CrystalMode.luau`:
 **Nicht geprüft / Grund:** `screen_capture` zeigte BillboardGuis grundsätzlich nicht (auch ein Kontroll-BillboardGui mit rotem/grünem Frame blieb unsichtbar, ein ScreenGui-Frame dagegen sichtbar). Lesbarkeit, Hervorhebung und Teamfarbe sind daher nur per Property geprüft, nicht per Screenshot. Bitte manuell mit 2 Clients visuell prüfen.
 
 **Infrastruktur:** rojo serve lief nicht, neu gestartet auf 34872; Rojo-Plugin zeigte Fehlerdialog, per GUI-Klick bestätigt und verbunden.
+
+**Runde 1 (Nacharbeit):** `RTBConnection` -> `RBXScriptConnection` (2 Stellen); Layout-Zahlen als Konstanten (`HEAD_OFFSET`, `STROKE_THICKNESS`, `CORNER_RADIUS`, `FRAME_TRANSPARENCY`); `carried` explizit als `any` typisiert, damit `--!strict` die Zahl-Pruefung sauber akzeptiert. Kein luau-analyze/luau-lsp verfuegbar (nur selene), Rest von Hand geprueft.
+**Begruendung Grösse nur Offset:** Die Anzeige soll auf jede Distanz (auch 150 Studs) gleich gross und lesbar bleiben. Scale-Grösse bei BillboardGui schrumpft mit der Entfernung (Welt-Studs), Offset bleibt konstant in Pixeln. Die Spezifikation „Offset+Scale" wird bewusst auf Offset reduziert; `MaxDistance` begrenzt die Sichtweite.
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->

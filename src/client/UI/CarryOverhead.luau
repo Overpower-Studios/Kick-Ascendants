@@ -17,6 +17,10 @@ local HEAVY_TEXT = Color3.fromRGB(255, 214, 64)
 local BACKGROUND = Color3.fromRGB(20, 20, 28)
 local FALLBACK_TEAM_COLOR = Color3.fromRGB(200, 200, 200)
 local CRYSTAL_COLOR = Color3.fromRGB(120, 220, 255)
+local HEAD_OFFSET = 3 -- Studs ueber dem Kopf
+local STROKE_THICKNESS = 3
+local CORNER_RADIUS = 8
+local FRAME_TRANSPARENCY = 0.2
 
 local CarryOverhead = {}
 
@@ -29,7 +33,7 @@ type Entry = {
 }
 
 local entries: { [Player]: Entry } = {}
-local playerConns: { [Player]: { RTBConnection } } = {}
+local playerConns: { [Player]: { RBXScriptConnection } } = {}
 local started = false
 
 local function destroyEntry(player: Player)
@@ -45,21 +49,21 @@ local function createGui(): Entry
 	gui.Name = GUI_NAME
 	gui.AlwaysOnTop = true
 	gui.MaxDistance = CrystalMode.OverheadMaxDistance
-	gui.StudsOffsetWorldSpace = Vector3.new(0, 3, 0)
+	gui.StudsOffsetWorldSpace = Vector3.new(0, HEAD_OFFSET, 0)
 	gui.ResetOnSpawn = false
 	gui.Enabled = false
 
 	local frame = Instance.new("Frame")
 	frame.Size = UDim2.fromScale(1, 1)
 	frame.BackgroundColor3 = BACKGROUND
-	frame.BackgroundTransparency = 0.2
+	frame.BackgroundTransparency = FRAME_TRANSPARENCY
 	frame.BorderSizePixel = 0
 	frame.Parent = gui
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
+	corner.CornerRadius = UDim.new(0, CORNER_RADIUS)
 	corner.Parent = frame
 	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 3
+	stroke.Thickness = STROKE_THICKNESS
 	stroke.Parent = frame
 
 	-- Platzhalter-Symbol: um 45 Grad gedrehtes Quadrat
@@ -93,7 +97,7 @@ local function refresh(player: Player)
 	if not entry then
 		return
 	end
-	local carried = player:GetAttribute(ATTR_CARRIED)
+	local carried: any = player:GetAttribute(ATTR_CARRIED)
 	local count = if typeof(carried) == "number" then math.floor(carried) else 0
 	if count <= 0 then
 		entry.gui.Enabled = false
@@ -127,7 +131,7 @@ local function track(player: Player)
 	if player == Players.LocalPlayer or playerConns[player] then
 		return
 	end
-	local conns: { RTBConnection } = {}
+	local conns: { RBXScriptConnection } = {}
 	playerConns[player] = conns
 	table.insert(conns, player:GetAttributeChangedSignal(ATTR_CARRIED):Connect(function()
 		refresh(player)
