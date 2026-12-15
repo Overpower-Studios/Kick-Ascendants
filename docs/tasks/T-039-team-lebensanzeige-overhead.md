@@ -1,6 +1,6 @@
 # T-039: Lebensanzeige der Teammitglieder über dem Kopf
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-039-team-lebensanzeige-overhead
 - **Abhängig von:** T-034 (`HudConfig.Health`-Werte/Farben); baut auf T-029 (CarryOverhead, gemerged) auf
@@ -61,7 +61,30 @@ In `src/shared/Data/HudConfig.luau`, Abschnitt `Overhead`:
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien:** `src/client/UI/CarryOverhead.luau` (Modul nicht umbenannt, `init.client.luau` unverändert),
+`src/shared/Data/HudConfig.luau` (**shared**: neuer Abschnitt `Overhead` mit HealthBarWidth/-Height, HideAtFullHealth, ShowEnemyHealth).
+
+**Umsetzung:** Das Billboard hat jetzt feste Grösse (Zähler oben, Lebensleiste 4 px darunter am Kopf), Zähler und Leiste
+sind getrennte Kinder und können sich nicht überlappen. Humanoid-Verbindungen (HealthChanged, MaxHealth) hängen pro Eintrag
+und werden in `destroyEntry` (Respawn/CharacterRemoving/PlayerRemoving) getrennt. Teamwechsel des anderen Spielers
+(`Team`-Signal) und des lokalen Spielers (Refresh aller Einträge) aktualisieren die Leiste. `HealthDisplayType = AlwaysOff`
+wird für alle fremden Charaktere beim Anhängen gesetzt. Leiste nur bei Humanoid-Health > 0.
+
+**Test:** Studio hat nur 1 Spieler; Rojo-Sync geprüft (Quelltext im Studio enthält neuen Code), Playtest gestartet,
+Console gelesen (nur bereits bestehende Meldungen: ContentId-Asset-Typ, Infinite-yield PlayerModule aus MovementState – nicht aus diesem Task).
+Der Code verfolgt nur andere Spieler (`Player`-Objekte), ein Rig-Dummy ist daher nicht nutzbar.
+
+| Kriterium | Ergebnis |
+|---|---|
+| 60 % nach TakeDamage(40) binnen 0,3 s | Nicht prüfbar (2 Clients nötig); per Code-Lesung: HealthChanged -> refresh -> Füllung = Health/MaxHealth sofort. Von Hand mit 2 Clients zu prüfen. |
+| Warnfarbe unter 30 % | Nicht prüfbar (2 Clients); Code: `fraction < LowHealthFraction` (29 % rot, 30 % nicht), gleiche Regel wie T-034. Von Hand mit 2 Clients. |
+| HideAtFullHealth | Nicht prüfbar (2 Clients); Code: bei fraction >= 1 und Schalter true wird die Leiste ausgeblendet. Von Hand mit 2 Clients. |
+| Zähler + Leiste überlappen nicht (20/150 Studs) | Nicht prüfbar (2 Clients, Screenshot zeigt BillboardGui nicht); per Layout: feste Billboard-Grösse 96x54, Zähler oben (max. 44 px), Leiste unten (6 px) mit 4 px Abstand. Von Hand mit 2 Clients. |
+| Gegner: keine Leiste, keine Standardanzeige; mit ShowEnemyHealth true unsere | Nicht prüfbar (2 Clients); Code: Nicht-Teammitglied + ShowEnemyHealth=false -> Leiste aus, HealthDisplayType AlwaysOff. Von Hand mit 2 Clients. |
+| Teamwechsel ohne Respawn binnen 0,5 s | Nicht prüfbar (2 Clients); Code: Team-Signal -> sofortiger refresh (eigener + fremder Teamwechsel). Von Hand mit 2 Clients. |
+| Respawn, keine doppelten Billboards | Nicht prüfbar (2 Clients); Code: `attach` ruft zuerst `destroyEntry` (Billboard + Verbindungen). Von Hand mit 2 Clients. |
+| 1 Client: keine Leiste über eigenem Charakter | Geprüft: im Playtest 0 CarryOverhead-Instanzen im eigenen Charakter (LocalPlayer wird nicht getrackt). |
+| Keine Errors/Warnings | Geprüft: keine neuen Errors/Warnings durch diesen Task (nur oben genannte bestehende Meldungen). |
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->
