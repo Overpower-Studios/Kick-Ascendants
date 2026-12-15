@@ -1,6 +1,6 @@
 # T-019: Kristalle erscheinen und werden eingesammelt
 
-- **Status:** in-arbeit
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-019-kristalle-sammeln
 - **Abhängig von:** T-015, T-016, T-017
@@ -67,6 +67,12 @@ Hinweis: Bei 10 Hz und Radius 4 (Durchmesser 8) werden Durchflüge > ca. 80 Stud
 - Drops (T-023): erst `CarriedCrystals` senken, dann `spawnAt`. `HomeSpawn` ist der Name des CrystalSpawn-Parts (String).
 - Falls Flugtempo > ca. 80 Studs/s: PickupCheckRate erhöhen oder Segment-Abstandstest ergänzen.
 
+
+### Nacharbeit Review Runde 1
+- Mangel 1: `checkPickups` nutzt jetzt einen Segmenttest (Kristall zur Strecke letzte -> aktuelle HRP-Position). Plausible Länge = `Dash.Speed * Validation.SpeedToleranceFactor * dt + Validation.ExtraDistancePerInterval` (FlightConfig); längere Strecken zählen als Teleport (nur aktueller Punkt). Track wird bei Tod, neuem Charakter, Teamwechsel, Phasenende und `PlayerRemoving` gelöscht.
+- Mangel 2: Feedback-Arten als gefrorene Tabelle `CrystalMode.FeedbackKind` in `src/shared/Data/CrystalMode.luau`; Server nutzt `FeedbackKind.Pickup`.
+- Playtest Durchflug (Server-Skript bewegt das HRP pro Heartbeat geradlinig mittig durch je einen Kristall, frischer Zyklus mit 50 Kristallen, 60 Studs Strecke): 110 Studs/s: 8/8, 140 Studs/s: 8/8. Seitlicher Versatz und Client-Besitz des HRP (echte Replikation) nicht erneut getestet. Console ohne neue Errors/Warnings.
+- Mangel 4 (Abgang mit Kristallen) gehört zu T-023: Kristalle des Spielers sind bis dahin aus dem Umlauf. Im PR erwähnen: `src/server/init.server.luau`, `src/shared/Data/CrystalMode.luau`.
 ## Review (2026-12-15)
 Urteil: ÄNDERUNGEN NÖTIG
 

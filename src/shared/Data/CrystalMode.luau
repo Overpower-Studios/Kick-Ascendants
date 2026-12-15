@@ -12,6 +12,14 @@ local CrystalMode = {
 
 	PickupRadius = 4,
 	PickupCheckRate = 10, -- Hz, Abstandspruefung des Servers (mind. 10)
+
+	-- Art des CrystalFeedback-Remotes (Server und Client lesen denselben Wert)
+	FeedbackKind = table.freeze({
+		Pickup = "Pickup",
+		Deposit = "Deposit",
+		Dropped = "Dropped",
+		Released = "Released",
+	}),
 	DepositHoldTime = 1.5,
 	DepositZoneRadius = 12,
 

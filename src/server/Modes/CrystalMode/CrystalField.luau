@@ -22,12 +22,15 @@ local ATTR_CARRIED = "CarriedCrystals"
 local FOLDER_NAME = "Crystals"
 local CRYSTAL_SIZE = Vector3.new(1.5, 2.5, 1.5) -- Platzhalter
 local CRYSTAL_COLOR = Color3.fromRGB(190, 230, 235) -- neutral, keine Teamfarbe
-local FEEDBACK_PICKUP = "Pickup"
+local FlightConfig = require(Shared.Data.FlightConfig)
+
+type Track = { position: Vector3, character: Model, team: Team, time: number }
 
 local CrystalField = {}
 
 local crystals: { [BasePart]: boolean } = {}
 local count = 0
+local tracks: { [Player]: Track } = {}
 local checkConnection: RBXScriptConnection? = nil
 local playerConnection: RBXScriptConnection? = nil
 
@@ -147,18 +150,49 @@ local function getRoot(player: Player): BasePart?
 	return if root and root:IsA("BasePart") then root else nil
 end
 
+-- Abstand von `point` zur Strecke a-b.
+local function distanceToSegment(point: Vector3, a: Vector3, b: Vector3): number
+	local ab = b - a
+	local lengthSq = ab:Dot(ab)
+	if lengthSq < 1e-6 then
+		return (point - a).Magnitude
+	end
+	local t = math.clamp((point - a):Dot(ab) / lengthSq, 0, 1)
+	return (point - (a + ab * t)).Magnitude
+end
+
+-- Segmenttest: Kristalle zwischen letzter und aktueller Position zaehlen mit, damit schnelle
+-- Durchfluege (Schub/Haken) bei 10 Hz nicht durchrutschen. Ist die Strecke laenger als plausibel
+-- (Teleport), zaehlt nur der aktuelle Punkt. Track entfaellt bei Tod, Respawn, Teamwechsel, Abgang.
 local function checkPickups()
 	local radius = CrystalData.PickupRadius
+	local now = os.clock()
+	local maxSpeed = FlightConfig.Dash.Speed * FlightConfig.Validation.SpeedToleranceFactor
 	for _, player in Players:GetPlayers() do
 		local root = getRoot(player)
 		if not root then
+			tracks[player] = nil
 			continue
 		end
 		local origin = root.Position
+		local start = origin
+		local track = tracks[player]
+		if track and track.character == root.Parent and track.team == player.Team then
+			local plausible = maxSpeed * (now - track.time) + FlightConfig.Validation.ExtraDistancePerInterval
+			if (origin - track.position).Magnitude <= plausible then
+				start = track.position
+			end
+		end
+		tracks[player] = {
+			position = origin,
+			character = root.Parent :: Model,
+			team = player.Team :: Team,
+			time = now,
+		}
 		local gained = 0
 		local lastPosition = origin
 		for crystal in crystals do
-			if (crystal.Position - origin).Magnitude <= radius then
+			if distanceToSegment(crystal.Position, start, origin) <= radius then
 				lastPosition = crystal.Position
 				remove(crystal)
 				gained += 1
@@ -166,7 +200,7 @@ local function checkPickups()
 		end
 		if gained > 0 then
 			player:SetAttribute(ATTR_CARRIED, carriedOf(player) + gained)
-			Remotes.CrystalFeedback:FireClient(player, FEEDBACK_PICKUP, gained, lastPosition)
+			Remotes.CrystalFeedback:FireClient(player, CrystalData.FeedbackKind.Pickup, gained, lastPosition)
 		end
 	end
 end
@@ -191,6 +225,7 @@ function CrystalField.stopPickup()
 	if checkConnection then
 		checkConnection:Disconnect()
 		checkConnection = nil
+		table.clear(tracks)
 	end
 end
 
@@ -199,6 +234,9 @@ function CrystalField.init()
 	if playerConnection then
 		return
 	end
+	Players.PlayerRemoving:Connect(function(player)
+		tracks[player] = nil
+	end)
 	playerConnection = Players.PlayerAdded:Connect(function(player)
 		player:SetAttribute(ATTR_CARRIED, 0)
 	end)
