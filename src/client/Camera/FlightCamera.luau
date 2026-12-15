@@ -12,6 +12,8 @@ local UserInputService = game:GetService("UserInputService")
 
 local CameraConfig = require(game:GetService("ReplicatedStorage").Shared.Data.CameraConfig)
 local InputConfig = require(game:GetService("ReplicatedStorage").Shared.Data.InputConfig)
+local Shared = game:GetService("ReplicatedStorage").Shared
+local FlightConfig = require(Shared.Data.FlightConfig)
 
 local BINDING_NAME = "KickAscendantsFlightCamera"
 -- Numerische Schwelle (kein Balancing-Wert)
@@ -175,16 +177,19 @@ end
 local function setup(character: Model)
 	cleanup()
 
-	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
-	local root = character:WaitForChild("HumanoidRootPart") :: BasePart
-	if not character:IsDescendantOf(workspace) then
+	local timeout = FlightConfig.Setup.CharacterWaitTimeout
+	local humanoid = character:WaitForChild("Humanoid", timeout) :: Humanoid?
+	local root = character:WaitForChild("HumanoidRootPart", timeout) :: BasePart?
+	-- Ersetzter oder entfernter Charakter (schneller Respawn): still abbrechen.
+	if player.Character ~= character or not character:IsDescendantOf(workspace) then
+		return
+	end
+	if humanoid == nil or root == nil then
+		warn("FlightCamera: Charakter nach bis zu " .. timeout * 2 .. " s unvollstaendig (Humanoid/HumanoidRootPart fehlt), keine Flugkamera")
 		return
 	end
 
-	-- Waehrend der WaitForChild kann ein neuer Charakter gesetzt worden sein: dann abbrechen (kein Doppel-Binden).
-	if player.Character ~= character then
-		return
-	end
+	-- Waehrend der Wartezeit kann ein ueberlappendes setup() gebunden haben: sauber ersetzen (kein Doppel-Binden).
 	cleanup()
 
 	local raycastParams = RaycastParams.new()
