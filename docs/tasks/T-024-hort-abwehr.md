@@ -1,9 +1,9 @@
 # T-024: Hort-Abwehr beschiesst Gegner in der Nähe
 
-- **Status:** in-arbeit
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-024-hort-abwehr
-- **Abhängig von:** T-018, T-021
+- **Abhängig von:** T-018, T-021, T-031 (Lebensregeneration aus – nötig für Kriterium 1)
 - **GDD-Abschnitt:** docs/design/GDD.md#offene-entscheidungen-kristall-modus (K-7)
 
 ## Ziel
@@ -25,7 +25,7 @@ angreift, überlebt nur wenige Sekunden.
 - `src/server/Modes/CrystalMode/init.luau`
 
 ## Akzeptanzkriterien (im Playtest prüfbar)
-- [ ] Spieler von Team B bleibt innerhalb von 25 Studs eines Horts von Team A → verliert 25 HP pro Sekunde und stirbt nach 4 Treffern (≈ 3–4 s).
+- [ ] Spieler von Team B bleibt innerhalb von 25 Studs eines Horts von Team A → verliert 25 HP pro Sekunde; mit T-031 (keine Regeneration): Tod nach 4 Treffern (HP 100 → 75 → 50 → 25 → 0, ≈ 3–4 s). Ohne T-031 sind es 5 Treffer – dann gilt das Kriterium als offen, nicht als erfüllt.
 - [ ] Bei 26+ Studs Abstand: kein Schaden.
 - [ ] Spieler von Team A erhält am eigenen Hort nie Schaden.
 - [ ] Zwei Gegner gleichzeitig in Reichweite werden beide getroffen.
@@ -57,6 +57,8 @@ In `src/shared/Data/CrystalMode.luau` (aus T-015):
 - [x] Leerer Hort: alle Tests mit `Stored = 0`, Abwehr feuerte.
 - [x] Strahl: pro Treffer ein Part `VaultDefenseBeam` (0,4 x 0,4 x Laenge = Abstand), Mittelpunkt auf halber Strecke, 0,15 s via Debris. Per ChildAdded gezaehlt (6 Strahlen bei 6 Intervallen). Optisch nicht per Screenshot geprueft. Strahl erscheint auch, wenn ein ForceField den Schaden schluckt.
 - [x] Console: keine Errors/Warnings von T-024. Vorhanden: 3x "ContentId rbxassetid://203785492 failed ... Asset type does not match" (Avatar-Laden, nicht aus unserem Code).
+
+**Nachbesserung nach Review Runde 1 (Nachtest, neuer Code per Rojo synchronisiert):** VaultDefense nutzt runId-Zaehler (start/stop) und holt Horte ueber `VaultService.getVaultForTeam`. Playtest: eigener Hort 3,5 s HP 100; 26 Studs 3,5 s HP 100; bei 20 Studs nach zweimal `stop()`+`start()` direkt hintereinander 3 Strahlen und 75 HP Schaden in 3,6 s (also eine Schleife, kein Doppelschaden). Console ohne Errors/Warnings von T-024 (nur die bekannten 3 ContentId-Meldungen). Kriterium 1 (4 Treffer) bleibt offen wegen Regeneration.
 
 ## Notizen für Planner
 - `src/server/Modes/CrystalMode/init.luau` existiert auf diesem Branch nicht (kommt mit T-019, PR #9). VaultDefense wird daher direkt in `src/server/init.server.luau` gestartet (neben VaultService). Nach Merge von #9 in `CrystalMode/init.luau` verschieben (Merge-Konflikt in init.server.luau moeglich).
