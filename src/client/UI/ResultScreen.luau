@@ -392,6 +392,7 @@ function ResultScreen.Stop()
 	started = false
 	visible = false
 	CrystalHud.SetResultProbe(nil)
+	CrystalHud.RefreshRespawn() -- Respawn-Text wieder freigeben, falls das Ergebnis gerade sichtbar war
 	for _, connection in connections do
 		connection:Disconnect()
 	end

@@ -4,7 +4,7 @@
 -- Zaehlen nur in Kampfphasen. Reset bei Wechsel nach Countdown; in Ended bleiben die Werte stehen.
 -- Verlaesst ein Spieler waehrend Running/SuddenDeath/Ended das Spiel, bleiben seine Werte (mit Name und Team) bis zum
 -- naechsten Countdown in "departed" und gehen in snapshot()/pickBest ein: sein Beitrag zaehlt fuers Team und das
--- Ergebnis. Kommt dieselbe UserId zurueck, wird der alte Eintrag verworfen (kein Doppeleintrag).
+-- Ergebnis. Kommt dieselbe UserId im selben Match zurueck, uebernimmt sie diese Werte (kein Doppeleintrag).
 -- Schnittstelle fuers Kampf-Feature: MatchStats.add(player, "Knockouts", 1) bzw. "Kicks".
 
 local Players = game:GetService("Players")
@@ -30,17 +30,24 @@ local connections: { RBXScriptConnection } = {}
 local counters: { [Player]: { [string]: number } } = {}
 local departed: { PlayerStatsEntry } = {} -- waehrend des Matches gegangene Spieler (bis zum naechsten Countdown)
 local ATTRIBUTES: { [string]: string } = MatchData.Stats.Attributes
+local PHASE_ENDED: MatchService.Phase = "Ended"
+local PHASE_COUNTDOWN: MatchService.Phase = "Countdown"
 
 local function resetPlayer(player: Player)
+	-- Kommt ein gegangener Spieler im selben Match zurueck, uebernimmt er seine Werte (kein Doppeleintrag, kein
+	-- verlorener Beitrag). resetAll leert departed vorher, dort starten alle bei 0.
+	local previous: { [string]: number }? = nil
 	for index = #departed, 1, -1 do
 		if departed[index].UserId == player.UserId then
+			previous = departed[index].Stats
 			table.remove(departed, index)
 		end
 	end
 	local own: { [string]: number } = {}
 	for _, statId in MatchData.Stats.Order do
-		own[statId] = 0
-		player:SetAttribute(ATTRIBUTES[statId], 0)
+		local value = if previous then previous[statId] or 0 else 0
+		own[statId] = value
+		player:SetAttribute(ATTRIBUTES[statId], value)
 	end
 	counters[player] = own
 end
@@ -144,6 +151,9 @@ function MatchStats.pickBest(winnerTeamName: string?, entries: { PlayerStatsEntr
 		if winnerTeamName ~= nil and entry.TeamName ~= winnerTeamName then
 			continue
 		end
+		if entry.TeamName == nil then
+			continue -- ohne Team (z. B. Zuschauer) nie Bester, auch nicht bei Unentschieden
+		end
 		local points = pointsOf(entry)
 		if best == nil or isBetter(entry, points, best, bestPoints) then
 			best = entry
@@ -166,7 +176,7 @@ function MatchStats.start()
 	table.insert(
 		connections,
 		Players.PlayerRemoving:Connect(function(player)
-			if counters[player] and (MatchService.isFightPhase() or MatchService.getPhase() == "Ended") then
+			if counters[player] and (MatchService.isFightPhase() or MatchService.getPhase() == PHASE_ENDED) then
 				table.insert(departed, entryOf(player))
 			end
 			counters[player] = nil
@@ -175,7 +185,7 @@ function MatchStats.start()
 	table.insert(
 		connections,
 		MatchService.PhaseChanged:Connect(function(newPhase)
-			if newPhase == "Countdown" then
+			if newPhase == PHASE_COUNTDOWN then
 				resetAll()
 			end
 		end)

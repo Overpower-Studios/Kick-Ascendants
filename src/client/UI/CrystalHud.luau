@@ -588,7 +588,6 @@ local function buildCenter(rootFrame: Frame)
 	fitText(respawn, RESPAWN_TEXT_SIZE)
 	respawn.Visible = false
 	respawnLabel = respawn
-
 end
 
 local function build()
