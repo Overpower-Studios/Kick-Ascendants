@@ -5,23 +5,22 @@
 -- Platzhalter-Feedback: kurzer Strahl (duenner Part) vom Hort zum Ziel.
 -- Nicht Teil: finale Effekte/Sounds, Zielpriorisierung, Sichtlinie.
 
-local CollectionService = game:GetService("CollectionService")
+local Teams = game:GetService("Teams")
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrystalModeData = require(Shared.Data.CrystalMode)
+local VaultService = require(script.Parent.VaultService)
 
-local TAG_VAULT = "Vault"
-local ATTR_TEAM = "Team"
 local BEAM_DURATION = 0.15 -- Sekunden
 local BEAM_THICKNESS = 0.4 -- Studs
 local BEAM_COLOR = Color3.fromRGB(255, 80, 80)
 
 local VaultDefense = {}
 
-local running = false
+local runId = 0 -- erhoeht bei start()/stop(); beendet die alte Schleife
 
 local function showBeam(from: Vector3, to: Vector3)
 	local length = (to - from).Magnitude
@@ -43,16 +42,12 @@ local function showBeam(from: Vector3, to: Vector3)
 	Debris:AddItem(beam, BEAM_DURATION)
 end
 
-local function fireVault(vault: BasePart)
-	local teamName = vault:GetAttribute(ATTR_TEAM)
-	if type(teamName) ~= "string" then
-		return
-	end
+local function fireVault(vaultTeam: Team, vault: BasePart)
 	local origin = vault.Position
 	for _, player in Players:GetPlayers() do
 		local team = player.Team
 		local character = player.Character
-		if not team or team.Name == teamName or not character then
+		if not team or team == vaultTeam or not character then
 			continue
 		end
 		local humanoid = character:FindFirstChildOfClass("Humanoid")
@@ -68,19 +63,18 @@ local function fireVault(vault: BasePart)
 end
 
 function VaultDefense.start()
-	if running then
-		return
-	end
-	running = true
+	runId += 1
+	local myRun = runId
 	task.spawn(function()
-		while running do
+		while runId == myRun do
 			task.wait(CrystalModeData.VaultDefenseInterval)
-			if not running then
+			if runId ~= myRun then
 				break
 			end
-			for _, vault in CollectionService:GetTagged(TAG_VAULT) do
-				if vault:IsA("BasePart") then
-					fireVault(vault)
+			for _, team in Teams:GetTeams() do
+				local vault = VaultService.getVaultForTeam(team)
+				if vault then
+					fireVault(team, vault)
 				end
 			end
 		end
@@ -88,7 +82,7 @@ function VaultDefense.start()
 end
 
 function VaultDefense.stop()
-	running = false
+	runId += 1
 end
 
 return VaultDefense

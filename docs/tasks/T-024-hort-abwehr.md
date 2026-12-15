@@ -49,7 +49,7 @@ In `src/shared/Data/CrystalMode.luau` (aus T-015):
 **Vorgehen:** Studio-Playtest (1 Spieler, Team Rot). Per Server-Skript (nur zum Messen) den Spieler verankert an Positionen relativ zu den Horten gesetzt. Beide Horte hatten `Stored = 0`.
 
 **Ergebnis je Kriterium:**
-- [x] 25 HP/s, Tod nach 4 Treffern: bei 24 Studs vom gegnerischen Hort HP 100 -> 75 -> 51 -> 27 -> 3 -> tot nach ca. 4 s (zwischen den Treffern +1 HP natuerliche Humanoid-Regeneration).
+- [ ] 25 HP/s, Tod nach 4 Treffern: offen. Schaden 25/s stimmt, aber Standard-Regeneration (+1 HP/s) fuehrt zu 5 statt 4 Treffern (100,75,51,27,3, dann Regeneration -> Tod beim 5. Treffer). Offene Design-Entscheidung (Fabian), hier nicht geaendert.
 - [x] 26 Studs Abstand: nach 3,5 s HP 100, kein Schaden. (25-Studs-Grenzfall exakt nicht getestet.)
 - [x] Eigener Hort: 5 Studs neben Vault_Rot als Team Rot, 3,5 s lang HP 100.
 - [ ] Zwei Gegner gleichzeitig: NICHT getestet (nur ein Spieler verfuegbar; Code zielt nur auf Player, ein Dummy wuerde nicht erfasst). Logik ist eine Schleife ueber alle Spieler ohne Abbruch nach dem ersten Treffer.
