@@ -29,6 +29,7 @@ local ANCHOR_MARGIN = 8 -- px zum Bildschirmrand
 local WIDTH_SCALE = 0.17 -- Anteil der Bildschirmbreite
 local MAX_WIDTH = 300 -- px
 local MIN_WIDTH = 130 -- px
+local MAX_HEIGHT_SCALE = 0.35 -- Karte belegt hoechstens diesen Anteil der Bildschirmhoehe (Abstand zu Mobile-Knoepfen)
 local MAP_PADDING = 20 -- Studs Rand um die Arena-Bounds
 
 local PANEL_COLOR = Color3.fromRGB(15, 18, 25)
@@ -41,23 +42,37 @@ local SELF_COLOR = Color3.fromRGB(255, 255, 255)
 local CARRIER_OUTLINE = Color3.fromRGB(255, 220, 60)
 local FALLBACK_TEAM_COLOR = Color3.fromRGB(170, 170, 170)
 
-local CRYSTAL_SIZE = 4 -- px
-local MATE_SIZE = 8
-local SELF_SIZE = 11
-local VAULT_SIZE = 20
-local CARRIER_SIZE = 22
-local EMPTY_VAULT_TRANSPARENCY = 0.7
-local EMPTY_VAULT_TEXT_TRANSPARENCY = 0.5
+-- Marker-Groessen: Anteil der Kartenbreite, mit Mindestgroesse in px (bleibt auf kleinen Karten lesbar,
+-- ohne dass ein Hort-Marker ein Drittel der Kartenhoehe belegt). Bei 227 px Breite ca. 4/8/10/18/20 px.
+local SIZE_FRACTION = {
+	Crystal = 0.016,
+	Mate = 0.035,
+	Self = 0.045,
+	Vault = 0.08,
+	Carrier = 0.09,
+}
+local SIZE_MIN = {
+	Crystal = 3,
+	Mate = 6,
+	Self = 8,
+	Vault = 14,
+	Carrier = 16,
+}
+local EMPTY_VAULT_TRANSPARENCY = 0.45 -- Teamfarbe bleibt erkennbar
+local EMPTY_VAULT_TEXT_TRANSPARENCY = 0.35
 
 local Minimap = {}
 
 type Pool = {
+	kind: string, -- Schluessel in SIZE_FRACTION / SIZE_MIN
 	items: { Frame },
 	used: number,
 	shown: number,
 	create: () -> Frame,
 }
 
+local mapWidth = MIN_WIDTH -- aktuelle Kartengroesse in px (siehe layout())
+local mapHeight = MIN_WIDTH
 local started = false
 local connections: { RBXScriptConnection } = {}
 local gui: ScreenGui? = nil
@@ -79,9 +94,14 @@ local selfMarker: Frame
 local carrierMarker: Frame
 local carrierLabel: TextLabel
 local carrierHolder: Player? = nil
+local vaultList: { BasePart } = {} -- pro Tick einmal gefuellt, wiederverwendet
 
-local function newPool(create: () -> Frame): Pool
-	return { items = {}, used = 0, shown = 0, create = create }
+local function markerSize(kind: string): number
+	return math.max(SIZE_MIN[kind], math.round(mapWidth * SIZE_FRACTION[kind]))
+end
+
+local function newPool(kind: string, create: () -> Frame): Pool
+	return { kind = kind, items = {}, used = 0, shown = 0, create = create }
 end
 
 local function acquire(pool: Pool): Frame
@@ -105,9 +125,12 @@ local function finish(pool: Pool)
 end
 
 -- Welt (X/Z) -> Position im Kartenrahmen (0..1). Oben = -Z, rechts = +X; bei `flipped` um 180 Grad gedreht.
-local function toScale(position: Vector3): UDim2
-	local u = math.clamp((position.X - minX) / (maxX - minX), 0, 1)
-	local v = math.clamp((position.Z - minZ) / (maxZ - minZ), 0, 1)
+-- `size` (px): geklemmte Marker bleiben vollstaendig innerhalb der Karte.
+local function toScale(position: Vector3, size: number): UDim2
+	local marginU = size / 2 / mapWidth
+	local marginV = size / 2 / mapHeight
+	local u = math.clamp((position.X - minX) / (maxX - minX), marginU, 1 - marginU)
+	local v = math.clamp((position.Z - minZ) / (maxZ - minZ), marginV, 1 - marginV)
 	if flipped then
 		u = 1 - u
 		v = 1 - v
@@ -115,7 +138,8 @@ local function toScale(position: Vector3): UDim2
 	return UDim2.fromScale(u, v)
 end
 
-local function makeFrame(size: number, color: Color3, round: boolean): Frame
+local function makeFrame(kind: string, color: Color3, round: boolean): Frame
+	local size = markerSize(kind)
 	local frame = Instance.new("Frame")
 	frame.AnchorPoint = Vector2.new(0.5, 0.5)
 	frame.Size = UDim2.fromOffset(size, size)
@@ -154,7 +178,7 @@ local function addLabel(parent: Frame, name: string): TextLabel
 end
 
 local function createVaultMarker(): Frame
-	local frame = makeFrame(VAULT_SIZE, FALLBACK_TEAM_COLOR, false)
+	local frame = makeFrame("Vault", FALLBACK_TEAM_COLOR, false)
 	frame.ZIndex = 2
 	addStroke(frame, Color3.new(1, 1, 1), 1)
 	addLabel(frame, "Count")
@@ -162,7 +186,7 @@ local function createVaultMarker(): Frame
 end
 
 local function createCarrierMarker(): Frame
-	local holder = makeFrame(CARRIER_SIZE, Color3.new(1, 1, 1), false)
+	local holder = makeFrame("Carrier", Color3.new(1, 1, 1), false)
 	holder.BackgroundTransparency = 1
 	holder.ZIndex = 6
 	-- Raute (45 Grad gedrehtes Quadrat) mit auffaelligem Rand; Zahl bleibt ungedreht darueber.
@@ -175,7 +199,7 @@ local function createCarrierMarker(): Frame
 	diamond.BorderSizePixel = 0
 	diamond.ZIndex = 6
 	diamond.Parent = holder
-	addStroke(diamond :: any, CARRIER_OUTLINE, 2)
+	addStroke(diamond, CARRIER_OUTLINE, 2)
 	carrierLabel = addLabel(holder, "Count")
 	carrierLabel.ZIndex = 7
 	return holder
@@ -211,10 +235,12 @@ end
 
 local function updateVaults(localTeam: Team?)
 	local ownVaultX: number? = nil
+	table.clear(vaultList)
 	for _, instance in CollectionService:GetTagged(TAG_VAULT) do
 		if not instance:IsA("BasePart") then
 			continue
 		end
+		table.insert(vaultList, instance)
 		local teamName = instance:GetAttribute(ATTR_TEAM)
 		if localTeam and teamName == localTeam.Name then
 			ownVaultX = instance.Position.X
@@ -225,16 +251,14 @@ local function updateVaults(localTeam: Team?)
 		flipped = ownVaultX > centerX
 	end
 
-	for _, instance in CollectionService:GetTagged(TAG_VAULT) do
-		if not instance:IsA("BasePart") then
-			continue
-		end
+	local vaultSize = markerSize("Vault")
+	for _, instance in vaultList do
 		local marker = acquire(vaultPool)
 		local stored = instance:GetAttribute(ATTR_STORED)
 		local count = if type(stored) == "number" then stored else 0
 		local label = marker:FindFirstChild("Count") :: TextLabel
 		marker.BackgroundColor3 = teamColor(instance:GetAttribute(ATTR_TEAM), instance.Color)
-		marker.Position = toScale(instance.Position)
+		marker.Position = toScale(instance.Position, vaultSize)
 		label.Text = tostring(count)
 		-- Leerer Hort: blasser
 		marker.BackgroundTransparency = if count > 0 then 0 else EMPTY_VAULT_TRANSPARENCY
@@ -244,18 +268,20 @@ local function updateVaults(localTeam: Team?)
 end
 
 local function updateCrystals()
+	local crystalSize = markerSize("Crystal")
 	for _, instance in CollectionService:GetTagged(TAG_CRYSTAL) do
 		if not instance:IsA("BasePart") then
 			continue
 		end
 		local marker = acquire(crystalPool)
-		marker.Position = toScale(instance.Position)
+		marker.Position = toScale(instance.Position, crystalSize)
 		marker.BackgroundColor3 = if instance:GetAttribute(ATTR_IS_DROP) == true then DROP_COLOR else CRYSTAL_COLOR
 	end
 	finish(crystalPool)
 end
 
 local function updatePlayers(localPlayer: Player, localTeam: Team?)
+	local mateSize = markerSize("Mate")
 	local bestPlayer: Player? = nil
 	local bestCarried = 0
 	for _, player in Players:GetPlayers() do
@@ -271,7 +297,7 @@ local function updatePlayers(localPlayer: Player, localTeam: Team?)
 			if root then
 				local marker = acquire(matePool)
 				marker.BackgroundColor3 = team.TeamColor.Color
-				marker.Position = toScale(root.Position)
+				marker.Position = toScale(root.Position, mateSize)
 			end
 		else
 			local carried = carriedOf(player)
@@ -291,7 +317,7 @@ local function updatePlayers(localPlayer: Player, localTeam: Team?)
 		local root = getRoot(bestPlayer)
 		if root then
 			carrierMarker.Visible = true
-			carrierMarker.Position = toScale(root.Position)
+			carrierMarker.Position = toScale(root.Position, markerSize("Carrier"))
 			carrierLabel.Text = tostring(bestCarried)
 			local diamond = carrierMarker:FindFirstChild("Diamond") :: Frame
 			diamond.BackgroundColor3 = if bestPlayer.Team then bestPlayer.Team.TeamColor.Color else FALLBACK_TEAM_COLOR
@@ -305,7 +331,7 @@ local function updatePlayers(localPlayer: Player, localTeam: Team?)
 	local ownRoot = getRoot(localPlayer)
 	if ownRoot then
 		selfMarker.Visible = true
-		selfMarker.Position = toScale(ownRoot.Position)
+		selfMarker.Position = toScale(ownRoot.Position, markerSize("Self"))
 	else
 		selfMarker.Visible = false
 	end
@@ -317,6 +343,37 @@ local function update()
 	updateVaults(localTeam) -- zuerst: setzt `flipped`
 	updateCrystals()
 	updatePlayers(localPlayer, localTeam)
+end
+
+local function setSquare(frame: Frame, size: number)
+	frame.Size = UDim2.fromOffset(size, size)
+end
+
+-- Kartengroesse aus der Bildschirmgroesse: `WIDTH_SCALE` der Breite (min MIN_WIDTH, max MAX_WIDTH), Seitenverhaeltnis
+-- der Arena, Hoehe hoechstens MAX_HEIGHT_SCALE der Bildschirmhoehe. Danach Marker neu skalieren.
+local function layout()
+	if not gui or not mapFrame then
+		return
+	end
+	local screenSize = gui.AbsoluteSize
+	if screenSize.X <= 0 or screenSize.Y <= 0 then
+		return
+	end
+	local aspect = (maxX - minX) / (maxZ - minZ)
+	local width = math.clamp(screenSize.X * WIDTH_SCALE, MIN_WIDTH, MAX_WIDTH)
+	width = math.max(MIN_WIDTH, math.min(width, screenSize.Y * MAX_HEIGHT_SCALE * aspect))
+	mapWidth = math.floor(width)
+	mapHeight = math.floor(width / aspect)
+	mapFrame.Size = UDim2.fromOffset(mapWidth, mapHeight)
+
+	for _, pool in { crystalPool, matePool, vaultPool } do
+		local size = markerSize(pool.kind)
+		for _, item in pool.items do
+			setSquare(item, size)
+		end
+	end
+	setSquare(selfMarker, markerSize("Self"))
+	setSquare(carrierMarker, markerSize("Carrier"))
 end
 
 local function buildGui()
@@ -331,21 +388,11 @@ local function buildGui()
 	frame.Name = "Map"
 	frame.AnchorPoint = Vector2.new(1, 0)
 	frame.Position = UDim2.new(1, -ANCHOR_MARGIN, 0, ANCHOR_MARGIN)
-	frame.Size = UDim2.fromScale(WIDTH_SCALE, WIDTH_SCALE)
+	frame.Size = UDim2.fromOffset(mapWidth, mapHeight) -- wird in layout() gesetzt
 	frame.BackgroundColor3 = PANEL_COLOR
 	frame.BackgroundTransparency = PANEL_TRANSPARENCY
 	frame.BorderSizePixel = 0
 	frame.ClipsDescendants = true
-
-	local aspect = Instance.new("UIAspectRatioConstraint")
-	aspect.AspectRatio = (maxX - minX) / (maxZ - minZ)
-	aspect.DominantAxis = Enum.DominantAxis.Width
-	aspect.Parent = frame
-
-	local sizeLimit = Instance.new("UISizeConstraint")
-	sizeLimit.MinSize = Vector2.new(MIN_WIDTH, 0)
-	sizeLimit.MaxSize = Vector2.new(MAX_WIDTH, math.huge)
-	sizeLimit.Parent = frame
 
 	addStroke(frame, PANEL_STROKE_COLOR, 1)
 
@@ -373,20 +420,24 @@ function Minimap.Start()
 	started = true
 	buildGui()
 
-	crystalPool = newPool(function()
-		return makeFrame(CRYSTAL_SIZE, CRYSTAL_COLOR, false)
+	crystalPool = newPool("Crystal", function()
+		return makeFrame("Crystal", CRYSTAL_COLOR, false)
 	end)
-	matePool = newPool(function()
-		local marker = makeFrame(MATE_SIZE, FALLBACK_TEAM_COLOR, true)
+	matePool = newPool("Mate", function()
+		local marker = makeFrame("Mate", FALLBACK_TEAM_COLOR, true)
 		marker.ZIndex = 3
 		return marker
 	end)
-	vaultPool = newPool(createVaultMarker)
+	vaultPool = newPool("Vault", createVaultMarker)
 
-	selfMarker = makeFrame(SELF_SIZE, SELF_COLOR, true)
+	selfMarker = makeFrame("Self", SELF_COLOR, true)
 	selfMarker.ZIndex = 4
 	addStroke(selfMarker, Color3.fromRGB(20, 20, 20), 2)
 	carrierMarker = createCarrierMarker()
+	layout()
+	if gui then
+		table.insert(connections, gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
+	end
 
 	local interval = 1 / CrystalData.MinimapUpdateRate
 	local elapsed = interval -- erster Durchlauf sofort

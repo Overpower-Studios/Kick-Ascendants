@@ -1,6 +1,6 @@
 # T-030: Minimap mit Kristallen, Horten und Top-Träger
 
-- **Status:** in-arbeit
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-030-minimap
 - **Abhängig von:** T-016, T-019, T-021
@@ -79,6 +79,21 @@ im laufenden Client (Spielerliste durch Fake-Spieler ersetzt, nichts committet).
 - [x] FPS: Studio-FPS ist auf 60 gekappt; 6-s-Messungen mit/ohne Minimap beide 60,2 fps (nicht aussagekräftig). Stattdessen Update-Dauer gemessen: 0,18 ms pro Update (101 Updates), bei 10 Hz ~0,2 % der Zeit bzw. ~1 % eines Frames; deutlich unter 5 %.
 - [ ] Device-Emulator (Phone): **nicht ausgeführt.** Rechnerisch bei 1334x750: Karte ~227x146 px oben rechts, überlappt kein vorhandenes UI (Debug-Overlay oben links). Kollision mit dem T-028-Layout nicht prüfbar, da T-028 nicht existiert.
 - [x] Console: keine Errors/Warnings vom Minimap-Code im sauberen Lauf (nur vorhandene ContentId-Meldung 203785492, nicht von uns). Hinweis: Fehler "index nil with 'Text'" entstanden nur, weil mein Test die laufende GUI zerstört hatte; Neuaufbau im sauberen Lauf (Stop/Start) fehlerfrei.
+
+### Nachbesserung Runde 1
+Geändert: `src/client/UI/Minimap.luau` (nur diese Datei).
+- Mangel 1: Grösse jetzt per Skript (`layout()`) aus `ScreenGui.AbsoluteSize`: Breite = clamp(17 % der Breite, 130, 300) px,
+  Höhe aus Arena-Seitenverhältnis, Breite zusätzlich auf 35 % der Bildschirmhöhe begrenzt (aber nie unter 130 px);
+  `AbsoluteSize`-Signal löst Neuberechnung aus. UIAspectRatio-/UISizeConstraint entfernt.
+- Mangel 2: Marker-Grössen = Anteil der Kartenbreite mit Mindestgrösse (Konstanten `SIZE_FRACTION`/`SIZE_MIN`), bei Resize neu gesetzt.
+- Mangel 3-6: leerer Hort Transparenz 0,45; geklemmte Marker um halbe Markergrösse nach innen; `:: any` entfernt;
+  Horte pro Tick einmal abgefragt. Mangel 7 (TeamColor) bleibt als Notiz offen.
+- Nachtest (Play, Maße per `AbsoluteSize`, `screen_capture`):
+  - Desktop (Viewport 1495x764): Karte 254x163 bei (1233,8); Marker 3-4/11/20 px; Hort 0 (blass, Rot noch erkennbar) und 12; Eigenmarker bei Position (-600,-400) geklemmt (0,022|0,034), vollständig im Rahmen.
+  - iPhone 17 Pro quer (750x381): Karte 130x83 bei (612,8), Unterkante y=91; JumpButton bei (655,233) – kein Kontakt; Marker 3/8/14 px.
+  - iPhone 17 Pro hoch (401x778): Karte 130x83 bei (263,8); JumpButton (306,630) – frei.
+  - Simulator danach auf Default (`GetDeviceAsync() == "default"`), Console ohne Fehler (nur bekannte ContentId-Meldung).
+  - Korrektur der früheren Angabe: auf dem Phone quer ist die Karte 130x83 px (Mindestbreite), nicht ~227x146.
 
 ## Notizen für Planner
 - T-028 sollte seine Positionen mit der Minimap (oben rechts, ~17 % Breite) abstimmen.
