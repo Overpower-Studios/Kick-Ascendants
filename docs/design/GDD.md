@@ -213,6 +213,7 @@ Wir übersetzen die Funktionen auf Roblox-übliche Eingaben. Wischgesten des Ori
 | Kehre | R | L1 / LB | Button |
 | Reserviert für Kampf (nicht belegen!) | Linke/rechte Maustaste, E, F | X/Quadrat, Y/Dreieck, R3 | Platz für 2 Buttons |
 | Interaktion halten (Modus, z. B. Einlagern – entschieden, F34; Werte `InputConfig.Keyboard.Interact` / `InputConfig.Gamepad.Interact`, T-032) | G | Steuerkreuz oben | Prompt antippen und halten |
+| Punktetafel (Vorschlag U4, T-036; `InputConfig.Keyboard.Scoreboard` / `Gamepad.Scoreboard`) | Tab halten | Steuerkreuz unten halten | Tipp auf die Teamscores (umschalten) |
 
 #### Arena-Grenzen
 - Weiche Grenze: In einer Randzone (oben und seitlich) wird der Spieler im Flug und im Segelabstieg sanft
@@ -446,10 +447,58 @@ Roblox-Standard 100, **ohne Lebensregeneration** (siehe [Kampf](#kampf), T-031).
   Hervorhebung des gegnerischen Spielers mit der höchsten Trage-Menge.
 - Einlagern: Fortschrittsanzeige der Halte-Interaktion.
 - Warnung an das Team, wenn ein eigener Hort Schaden nimmt.
+- Geplant (2026-12-15): eigene Lebensleiste, Punktetafel, Ergebnis mit bestem Spieler und Statistik,
+  überarbeitete Respawn-Anzeige, Lebensleisten über Teammitgliedern – siehe
+  [Game-UI im Match (Prototyp)](#game-ui-im-match-prototyp).
 
 ### Nicht im ersten Wurf
 Wächter im Modus, Kristall-Nachschub über die 50 hinaus, rollenabhängiger Slowdown pro Charakter,
 Partikel-/Sound-Politur, Karten-Variationen.
+
+## Game-UI im Match (Prototyp)
+Stand 2026-12-15, geplant vom planner. Grundlage: `docs/research/game-ui-und-menues.md`, Entscheidungen U1–U3.
+Ziel: Fabian kann die Match-UI fertigstellen, **ohne** auf das Kampf-Feature (Patrick) oder den Lobby-Place (U3) zu
+warten. Alle Werte in `src/shared/Data/HudConfig.luau` (neu, ab T-034), `Match.luau` und `InputConfig.luau`.
+
+**Bereits vorhanden** (nicht neu planen): Restzeit/Teamscores/Status/Hort-Warnbanner/Trage-Menge/Respawn-Countdown/
+Ergebnis-Overlay (CrystalHud, T-028), Trage-Zähler über Spielern (T-029), Minimap (T-030), Schubenergie (T-005),
+Einlager-Prompt-Sichtbarkeit (T-032).
+
+**Leitlinien für alle UI-Tasks**
+- Mobile zuerst prüfen: Device-Simulator **quer und hochkant**; nichts ausserhalb des Bildes (Lehre aus T-028).
+- Skalierung über `CrystalHud.Layout` (ReferenceHeight/MinScale/MaxScale); keine Suche nach fremden GUI-Namen,
+  sondern exportierte Layout-Werte bzw. kleine Schnittstellen.
+- **Untere Mittelspalte** (von unten nach oben): Trage-Anzeige → Einlager-Hinweis → Schubenergie → Lebensleiste.
+  Joystick links unten und Aktionsknöpfe rechts unten bleiben frei.
+- Roblox-Standard-UI, die mit eigener UI doppelt wäre, wird abgeschaltet: Lebensanzeige (T-034), Spielerliste auf Tab
+  (T-036), Standard-Lebensleisten über anderen Charakteren (T-039). Siehe U7.
+- Server bleibt autoritativ: Statistikwerte und „Bester Spieler“ berechnet nur der Server.
+
+**Geplante Tasks (Owner Fabian)**
+| Task | Inhalt | Abhängig von | Spieler für Test |
+|---|---|---|---|
+| T-034 | Eigene Lebensleiste im HUD (Zahl, Warnfarbe < 30 %, Schadens-Nachlauf), Roblox-Lebensanzeige aus, legt `HudConfig.luau` an | – | 1 |
+| T-035 | Spieler-Statistik pro Match (Server, `MatchStats`): Eingelagert, Eingesammelt, Herausgeschlagen, Tode; K.O./Kicks als Schnittstelle fürs Kampf-Feature | – | 1 |
+| T-036 | Punktetafel-Overlay (Tab / Steuerkreuz unten halten / Tipp auf Teamscores): beide Teams, HP bzw. Respawn, Getragen, Eingelagert, Tode | T-035, T-034 | 1 (+ 2 Clients für Fremdwerte) |
+| T-037 | Ergebnis-Bildschirm mit Statistik-Tabelle und „Bester Spieler“ (eigenes Modul `ResultScreen`) | T-035, T-036 | 1 (+ 2 Clients für Bester-Spieler-Vergleich) |
+| T-038 | Respawn-Anzeige: Abdunkelung, Balken, „N Kristalle verloren“, kein vorzeitiges Ausblenden | T-034 (nach T-037, beide ändern CrystalHud) | 1 |
+| T-039 | Lebensleisten über Teammitgliedern (im Overhead-Billboard), Gegner-HP per Schalter | T-034 | 2 Clients |
+
+Empfohlene Reihenfolge: T-034 und T-035 (parallel möglich) → T-036 → T-037 → T-038 → T-039.
+
+**Schnittstelle für das Kampf-Feature (Patrick):** Kampf-Code meldet Ausschaltungen und Kicks serverseitig über
+`MatchStats.add(player, "Knockouts", 1)` bzw. `MatchStats.add(player, "Kicks", 1)` (T-035). Ausschaltung zählt für den
+Spieler mit dem letzten Treffer (Recherche). Danach `HudConfig.Scoreboard.ShowCombatColumns = true`.
+
+**Spätere UI-Tasks (nicht jetzt planen)**
+- Kampf (Patrick bzw. nach Kampf-Feature): Lock-on- und Ziel-Icons am Rand (U1/U2), Bedrohungsanzeige bei 1vX,
+  Schadensrichtung, Kill-Feed (Vorschlag Recherche: oben links, 4 Zeilen, je 4 s, Teamfarben, plus Meldung
+  „Träger ausgeschaltet, N Kristalle gefallen“), „ausgeschaltet von …“ in der Respawn-Anzeige, Spalten K.O./Kicks.
+- Skills/Charaktere: Fähigkeits-Knöpfe mit Abklingzeit, Spezial-Ring, Charaktersymbol neben der Lebensleiste.
+- Lobby-Place (U3): Charakterwahl, Matchsuche, Shop, Fortschritt/Rang, Belohnungen und „Zur Lobby“ im Ergebnis,
+  dauerhafte Statistik (DataStore).
+- Sonstiges: Spawnschutz-Anzeige, Einstellungen (Empfindlichkeit, Ton), Onboarding-Hinweis Vollbremsung (F29),
+  gemeinsame HUD-Layout-Tabelle mit Patrick (Debug-Overlay, Review T-028), Debugbefehl für Schaden am eigenen Hort.
 
 ## Offene Entscheidungen
 - [ ] Endgültiger Name für Charaktere / „Ascendants“-Begriff
@@ -706,6 +755,21 @@ Grundlage: `docs/research/game-ui-und-menues.md`. Entschieden von Fabian:
   Place, das Match in einem Arena-Place, Wechsel per Teleport. Offen für den planner: Reihenfolge (Lobby-Place erst
   nach spielbarem Kampf?), Datenübergabe Lobby → Match (Team, Charakter) und Testbarkeit des Match-Place in Studio
   ohne Lobby.
+
+Neu offen (planner, 2026-12-15, Game-UI im Match). Die Tasks setzen jeweils den **Vorschlag** um; alles sind Datenwerte.
+- [x] **U4 – Bedienung der Punktetafel – ENTSCHIEDEN (Fabian, 2026-12-15): Vorschlag übernommen.** *Vorschlag:* Tab **halten** (Tastatur), Steuerkreuz unten **halten**
+      (Controller), Tipp auf die Teamscores **umschalten** (Touch). Alternative: überall Umschalten statt Halten.
+      Select/View-Taste am Controller wird gemieden (Roblox nutzt sie für UI-Navigation). Gesamtbelegung bleibt F4.
+- [x] **U5 – Regel „Bester Spieler“ – ENTSCHIEDEN (Fabian, 2026-12-15): Vorschlag übernommen.** *Vorschlag:* Punkte = Eingelagert × 1 + aus gegnerischem Hort Herausgeschlagen × 1
+      + K.O. × 2 (ab Kampf). Kandidaten: nur Siegerteam (wie in der Recherche), bei Unentschieden alle. Gleichstand:
+      mehr Eingelagert, dann weniger Tode. 0 Punkte → kein bester Spieler. (Entschieden: Herausschlagen zählt gleich viel
+      wie Einlagern; bei Unentschieden kommen alle in Frage.)
+- [x] **U6 – Lebensleisten über anderen Spielern – ENTSCHIEDEN (Fabian, 2026-12-15): Vorschlag übernommen.** *Vorschlag:* über Teammitgliedern ja, bei voller HP ausgeblendet;
+      über Gegnern nein (Schalter `ShowEnemyHealth`, endgültig im Kampf-Feature mit Patrick, weil es Lock-on/Fokus
+      beeinflusst).
+- [x] **U7 – Roblox-Standard-UI abschalten – ENTSCHIEDEN (Fabian, 2026-12-15): Vorschlag übernommen.** *Vorschlag:* Standard-Lebensanzeige und Standard-Spielerliste aus, weil
+      eigene UI dasselbe zeigt und Tab sonst doppelt belegt ist. Melden/Stummschalten bleibt über das Roblox-Menü (Esc)
+      erreichbar. Bitte bestätigen.
 
 ### Kampf (Leitplanken, 2026-12-14)
 - [ ] **K1 – Schadensbonus durch Tempo?** Vorschlag: keiner, höchstens klein (z. B. +10 % Knockback ab Schwung-Deckel).
