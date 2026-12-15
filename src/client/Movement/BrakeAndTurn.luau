@@ -11,8 +11,7 @@
 -- Kehre: in allen Zustaenden. Die Kamera dreht in Turn.Duration gleichmaessig um 180 Grad (FlightCamera.AddRotation, pro
 -- Frame ein Teilwinkel nach der Uhr, Summe genau 180 Grad; Neigung bleibt). Abklingzeit Turn.Cooldown ab dem Druck. Im Flug
 -- dreht die Flugrichtung mit der Kamera mit (FlightController.TurnVelocity, Betrag bleibt), der Ueberschuss (und der gemerkte
--- Schub-Schwung, Boost.ScaleStored) schrumpft ueber
--- die ganze Kehre um Turn.ExcessLoss. Im Bodengang dreht zusaetzlich der Charakter selbst mit (Wurzel um die Hochachse); die
+-- Schub-Schwung, Boost.ScaleStored) schrumpft ueber die ganze Kehre um Turn.ExcessLoss. Im Bodengang dreht zusaetzlich der Charakter selbst mit (Wurzel um die Hochachse); die
 -- Bewegung folgt der neuen Kamerarichtung ueber die normale Boden-Traegheit. Im Segelabstieg folgt der Charakter der Kamera
 -- ohnehin; die Bewegung folgt ueber die normale Segel-Rampe. Eine Kehre im Schub beendet ihn (Auslauf auf den geminderten
 -- Schwung). Die Kehre aendert den Zustand nie.

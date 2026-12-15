@@ -817,7 +817,6 @@ end
 -- im Tempo verliert den Kehre-Faktor, es gibt keine kostenlose Kehrtwende mit Schub-Tempo, und Schub-Tempo wird nie Schwung (T-004).
 -- Rueckgabe: (angewandt, schubBeendet). schubBeendet = true im Frame, in dem ein Schub-Override beendet wurde; der Aufrufer
 -- meldet das an Boost (Boost.Cancel). (false, false) ohne aktive Flug-Session oder bei ungueltigen Werten.
--- ungueltigen Werten zurueck.
 function FlightController.TurnVelocity(angle: number, excessFactor: number): (boolean, boolean)
 	local current = session
 	if
