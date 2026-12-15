@@ -2,6 +2,9 @@
 -- Spieler-Statistik pro Match (T-035). Server-autoritativ: kein Remote, nur Aufrufe aus Servercode.
 -- Jeder Zaehler wird als Player-Attribut gespiegelt (Namen in Match.Stats.Attributes), damit Clients lesen koennen.
 -- Zaehlen nur in Kampfphasen. Reset bei Wechsel nach Countdown; in Ended bleiben die Werte stehen.
+-- Verlaesst ein Spieler waehrend Running/SuddenDeath/Ended das Spiel, bleiben seine Werte (mit Name und Team) bis zum
+-- naechsten Countdown in "departed" und gehen in snapshot()/pickBest ein: sein Beitrag zaehlt fuers Team und das
+-- Ergebnis. Kommt dieselbe UserId zurueck, wird der alte Eintrag verworfen (kein Doppeleintrag).
 -- Schnittstelle fuers Kampf-Feature: MatchStats.add(player, "Knockouts", 1) bzw. "Kicks".
 
 local Players = game:GetService("Players")
@@ -25,9 +28,15 @@ local MatchStats = {}
 local started = false
 local connections: { RBXScriptConnection } = {}
 local counters: { [Player]: { [string]: number } } = {}
+local departed: { PlayerStatsEntry } = {} -- waehrend des Matches gegangene Spieler (bis zum naechsten Countdown)
 local ATTRIBUTES: { [string]: string } = MatchData.Stats.Attributes
 
 local function resetPlayer(player: Player)
+	for index = #departed, 1, -1 do
+		if departed[index].UserId == player.UserId then
+			table.remove(departed, index)
+		end
+	end
 	local own: { [string]: number } = {}
 	for _, statId in MatchData.Stats.Order do
 		own[statId] = 0
@@ -37,6 +46,7 @@ local function resetPlayer(player: Player)
 end
 
 local function resetAll()
+	table.clear(departed)
 	for _, player in Players:GetPlayers() do
 		resetPlayer(player)
 	end
@@ -73,22 +83,77 @@ function MatchStats.get(player: Player, statId: string): number
 	return own[statId] or 0
 end
 
+local function entryOf(player: Player): PlayerStatsEntry
+	local values: { [string]: number } = {}
+	for _, statId in MatchData.Stats.Order do
+		values[statId] = MatchStats.get(player, statId)
+	end
+	return {
+		UserId = player.UserId,
+		Name = player.Name,
+		DisplayName = player.DisplayName,
+		TeamName = if player.Team then player.Team.Name else nil,
+		Stats = values,
+	}
+end
+
+-- Aktuelle Spieler plus die waehrend des Matches gegangenen (Werte beim Verlassen eingefroren).
 function MatchStats.snapshot(): { PlayerStatsEntry }
 	local result: { PlayerStatsEntry } = {}
 	for _, player in Players:GetPlayers() do
-		local values: { [string]: number } = {}
-		for _, statId in MatchData.Stats.Order do
-			values[statId] = MatchStats.get(player, statId)
-		end
-		table.insert(result, {
-			UserId = player.UserId,
-			Name = player.Name,
-			DisplayName = player.DisplayName,
-			TeamName = if player.Team then player.Team.Name else nil,
-			Stats = values,
-		})
+		table.insert(result, entryOf(player))
+	end
+	for _, entry in departed do
+		table.insert(result, entry)
 	end
 	return result
+end
+
+local function pointsOf(entry: PlayerStatsEntry): number
+	local total = 0
+	for statId, weight in MatchData.Stats.BestWeights do
+		total += (entry.Stats[statId] or 0) * weight
+	end
+	return total
+end
+
+-- true, wenn a vor b liegt: mehr Punkte, dann mehr Eingelagert, dann weniger Tode, dann kleinere UserId.
+local function isBetter(a: PlayerStatsEntry, aPoints: number, b: PlayerStatsEntry, bPoints: number): boolean
+	if aPoints ~= bPoints then
+		return aPoints > bPoints
+	end
+	local aDeposited, bDeposited = a.Stats.Deposited or 0, b.Stats.Deposited or 0
+	if aDeposited ~= bDeposited then
+		return aDeposited > bDeposited
+	end
+	local aDeaths, bDeaths = a.Stats.Deaths or 0, b.Stats.Deaths or 0
+	if aDeaths ~= bDeaths then
+		return aDeaths < bDeaths
+	end
+	return a.UserId < b.UserId
+end
+
+-- Bester Spieler (UserId) oder nil. Kandidaten: Spieler des Siegerteams, bei winnerTeamName == nil
+-- (Unentschieden) alle. Gewichte nur aus Match.Stats.BestWeights. Hat der Beste 0 Punkte, gibt es keinen.
+-- entries = Snapshot des Abpfiffs (Standard: aktueller snapshot()).
+function MatchStats.pickBest(winnerTeamName: string?, entries: { PlayerStatsEntry }?): number?
+	local list = entries or MatchStats.snapshot()
+	local best: PlayerStatsEntry? = nil
+	local bestPoints = 0
+	for _, entry in list do
+		if winnerTeamName ~= nil and entry.TeamName ~= winnerTeamName then
+			continue
+		end
+		local points = pointsOf(entry)
+		if best == nil or isBetter(entry, points, best, bestPoints) then
+			best = entry
+			bestPoints = points
+		end
+	end
+	if best == nil or bestPoints <= 0 then
+		return nil
+	end
+	return best.UserId
 end
 
 function MatchStats.start()
@@ -101,6 +166,9 @@ function MatchStats.start()
 	table.insert(
 		connections,
 		Players.PlayerRemoving:Connect(function(player)
+			if counters[player] and (MatchService.isFightPhase() or MatchService.getPhase() == "Ended") then
+				table.insert(departed, entryOf(player))
+			end
 			counters[player] = nil
 		end)
 	)

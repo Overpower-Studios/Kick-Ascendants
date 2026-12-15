@@ -1,6 +1,6 @@
 --!strict
 -- HUD des Kristall-Modus (T-028): Restzeit, Teamscores, eigene Trage-Menge, Respawn-Countdown,
--- Hort-Warnbanner und Ergebnis-Overlay. Alles per Code, Platzhalter-Optik ohne Texturen.
+-- und Hort-Warnbanner (das Ergebnis-Overlay liegt seit T-037 in ResultScreen). Alles per Code, Platzhalter-Optik ohne Texturen.
 -- Layout: Zeit/Scores oben mittig, aber nur im freien Streifen zwischen Debug-Overlay (oben links) und
 -- Minimap (oben rechts); Trage-Anzeige unten mittig (Mobile-Knoepfe liegen unten links/rechts).
 -- Alle Layout-Masse sind "virtuelle Pixel" und werden ueber ein UIScale an die Bildschirmhoehe angepasst.
@@ -40,17 +40,11 @@ local TEXT = {
 	Respawn = "Respawn in %d",
 	VaultAlertTitle = "Hort wird angegriffen",
 	VaultAlertHealth = "Hort-HP: %d",
-	ResultWin = "Sieg",
-	ResultLoss = "Niederlage",
-	ResultDraw = "Unentschieden",
-	ResultWinnerOther = "%s gewinnt",
-	ResultScoreSeparator = " : ",
-	ResultScoreFormat = "%s %d%s%d %s", -- Team, Score, Trenner, Score, Team
 }
 
 -- Layout (virtuelle Pixel, soweit nicht anders angegeben)
 local GUI_NAME = "CrystalHud"
-local GUI_DISPLAY_ORDER = 6 -- ueber Minimap (5), damit das Ergebnis-Overlay alles abdeckt
+local GUI_DISPLAY_ORDER = 6 -- ueber Minimap (5); das Ergebnis (ResultScreen) liegt darueber
 local REFERENCE_HEIGHT = 720 -- Bildschirmhoehe (px), bei der der Skalierungsfaktor 1 ist
 local MIN_SCALE = 0.7
 local MAX_SCALE = 1.25
@@ -83,9 +77,6 @@ local HEAVY_HINT_SIZE = 16
 
 local RESPAWN_POSITION_Y = 0.42
 local RESPAWN_TEXT_SIZE = 36
-local RESULT_TITLE_SIZE = 64
-local RESULT_SUB_SIZE = 26
-local RESULT_DIM_TRANSPARENCY = 0.45
 
 local CORNER_RADIUS = 8
 local PANEL_TRANSPARENCY = 0.3
@@ -102,12 +93,6 @@ local HEAVY_HINT_WIDTH_FACTOR = 2.4 -- Vielfaches der Carry-Breite
 local HEAVY_HINT_STROKE = 0.5
 local RESPAWN_WIDTH_FACTOR = 3
 local RESPAWN_STROKE = 0.4
-local RESULT_ZINDEX = 10
-local RESULT_TEXT_ZINDEX = 11
-local RESULT_TITLE_WIDTH = 0.8
-local RESULT_TITLE_HEIGHT = 0.25
-local RESULT_SUB_HEIGHT = 0.12
-local RESULT_CENTER_Y = 0.5
 
 -- Farben
 local PANEL_COLOR = Color3.fromRGB(15, 18, 25)
@@ -118,10 +103,6 @@ local SUDDEN_DEATH_COLOR = Color3.fromRGB(255, 150, 50)
 local STATUS_COLOR = Color3.fromRGB(200, 200, 210)
 local CRYSTAL_COLOR = Color3.fromRGB(150, 235, 255)
 local OWN_TEAM_STROKE = Color3.fromRGB(255, 255, 255)
-local FALLBACK_TEAM_COLOR = Color3.fromRGB(120, 120, 130)
-local WIN_COLOR = Color3.fromRGB(120, 235, 140)
-local LOSS_COLOR = Color3.fromRGB(255, 100, 100)
-local DRAW_COLOR = Color3.fromRGB(230, 230, 240)
 local ALERT_COLOR = Color3.fromRGB(190, 40, 40)
 
 local CrystalHud = {}
@@ -147,12 +128,6 @@ type ScoreBox = {
 	stroke: UIStroke,
 }
 
-type MatchEndedPayload = {
-	winner: string?,
-	scores: { [string]: number }?,
-	reason: string?,
-}
-
 local started = false
 local connections: { RBXScriptConnection } = {}
 local teamConnections: { [Team]: RBXScriptConnection } = {}
@@ -171,9 +146,7 @@ local carryStroke: UIStroke? = nil
 local carryLabel: TextLabel? = nil
 local heavyHint: TextLabel? = nil
 local respawnLabel: TextLabel? = nil
-local resultFrame: Frame? = nil
-local resultTitle: TextLabel? = nil
-local resultSub: TextLabel? = nil
+local resultProbe: (() -> boolean)? = nil -- ResultScreen.IsVisible (T-037), ueber SetResultProbe gesetzt
 
 local bannerToken = 0
 local layoutAccumulator = 0
@@ -192,14 +165,11 @@ local function teamColor(team: Team): Color3
 	return team.TeamColor.Color
 end
 
-CrystalHud.teamColor = teamColor -- gemeinsame Quelle fuer andere UI (Punktetafel, T-036)
+CrystalHud.teamColor = teamColor -- gemeinsame Quelle fuer andere UI (Punktetafel T-036, Ergebnis T-037)
 
-local function teamColorByName(name: string): Color3
-	local team = Teams:FindFirstChild(name)
-	if team and team:IsA("Team") then
-		return teamColor(team)
-	end
-	return FALLBACK_TEAM_COLOR
+-- Schnittstelle fuer ResultScreen (T-037): solange das Ergebnis sichtbar ist, bleibt der Respawn-Text aus.
+function CrystalHud.SetResultProbe(probe: (() -> boolean)?)
+	resultProbe = probe
 end
 
 local function round(parent: GuiObject)
@@ -366,7 +336,7 @@ local function updateRespawnText()
 		return
 	end
 	local respawnAt = readNumber(localPlayer(), ATTR_RESPAWN_AT)
-	if not respawnAt or (resultFrame and resultFrame.Visible) then
+	if not respawnAt or (resultProbe and resultProbe()) then
 		label.Visible = false
 		return
 	end
@@ -415,73 +385,8 @@ local function showBanner(health: any)
 	end)
 end
 
--- Ergebnis-Overlay
-local function hideResult()
-	if resultFrame then
-		resultFrame.Visible = false
-	end
-end
-
-local function showResult(payload: MatchEndedPayload)
-	local frame, title, sub = resultFrame, resultTitle, resultSub
-	if not frame or not title or not sub then
-		return
-	end
-	local mine = ownTeam()
-	local winner = payload.winner
-	local scores = payload.scores or {}
-
-	if winner == nil then
-		title.Text = TEXT.ResultDraw
-		title.TextColor3 = DRAW_COLOR
-	elseif mine and mine.Name == winner then
-		title.Text = TEXT.ResultWin
-		title.TextColor3 = WIN_COLOR
-	elseif mine then
-		title.Text = TEXT.ResultLoss
-		title.TextColor3 = LOSS_COLOR
-	else
-		title.Text = string.format(TEXT.ResultWinnerOther, winner)
-		title.TextColor3 = DRAW_COLOR
-	end
-
-	-- Endstand: eigenes Team zuerst, sonst alphabetisch
-	local names: { string } = {}
-	for name in scores do
-		table.insert(names, name)
-	end
-	table.sort(names, function(a: string, b: string)
-		if mine then
-			if a == mine.Name then
-				return b ~= mine.Name
-			elseif b == mine.Name then
-				return false
-			end
-		end
-		return a < b
-	end)
-	if #names >= 2 then
-		local first, second = names[1], names[2]
-		sub.Text = string.format(
-			TEXT.ResultScoreFormat,
-			first,
-			math.floor(scores[first]),
-			TEXT.ResultScoreSeparator,
-			math.floor(scores[second]),
-			second
-		)
-	else
-		sub.Text = ""
-	end
-	frame.Visible = true
-end
-
 local function onPhaseChanged()
 	refreshTimer()
-	local phase = currentPhase()
-	if phase == PHASE.Countdown or phase == PHASE.Waiting then
-		hideResult()
-	end
 end
 
 -- Platz fuer die Top-Anzeige: zwischen Debug-Overlay (links) und Minimap (rechts), in Bildschirm-px.
@@ -684,32 +589,6 @@ local function buildCenter(rootFrame: Frame)
 	respawn.Visible = false
 	respawnLabel = respawn
 
-	local result = Instance.new("Frame")
-	result.Name = "Result"
-	result.BackgroundColor3 = PANEL_COLOR
-	result.BackgroundTransparency = RESULT_DIM_TRANSPARENCY
-	result.BorderSizePixel = 0
-	result.Size = UDim2.fromScale(1, 1)
-	result.ZIndex = RESULT_ZINDEX
-	result.Visible = false
-	result.Parent = rootFrame
-	resultFrame = result
-
-	local title = newLabel("Title", result, RESULT_TITLE_SIZE)
-	title.AnchorPoint = Vector2.new(0.5, 1)
-	title.Position = UDim2.fromScale(0.5, RESULT_CENTER_Y)
-	title.Size = UDim2.fromScale(RESULT_TITLE_WIDTH, RESULT_TITLE_HEIGHT)
-	title.ZIndex = RESULT_TEXT_ZINDEX
-	fitText(title, RESULT_TITLE_SIZE)
-	resultTitle = title
-
-	local sub = newLabel("Score", result, RESULT_SUB_SIZE)
-	sub.AnchorPoint = Vector2.new(0.5, 0)
-	sub.Position = UDim2.fromScale(0.5, RESULT_CENTER_Y)
-	sub.Size = UDim2.fromScale(RESULT_TITLE_WIDTH, RESULT_SUB_HEIGHT)
-	sub.ZIndex = RESULT_TEXT_ZINDEX
-	fitText(sub, RESULT_SUB_SIZE)
-	resultSub = sub
 end
 
 local function build()
@@ -736,6 +615,11 @@ local function build()
 	gui = screen
 	root = rootFrame
 	uiScale = scale
+end
+
+-- Respawn-Text neu bewerten (ResultScreen ruft dies beim Ein-/Ausblenden).
+function CrystalHud.RefreshRespawn()
+	refreshRespawn()
 end
 
 function CrystalHud.Start()
@@ -786,12 +670,6 @@ function CrystalHud.Start()
 		end)
 	)
 	table.insert(connections, Remotes.VaultAlert.OnClientEvent:Connect(showBanner))
-	table.insert(
-		connections,
-		Remotes.MatchEnded.OnClientEvent:Connect(function(payload: MatchEndedPayload)
-			showResult(payload)
-		end)
-	)
 
 	for _, child in Teams:GetChildren() do
 		if child:IsA("Team") then
