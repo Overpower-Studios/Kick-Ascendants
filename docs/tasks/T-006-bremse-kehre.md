@@ -1,6 +1,6 @@
 # T-006: Vollbremsung und Kehre
 
-- **Status:** umgesetzt
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-006-bremse-kehre
 - **Abhängig von:** T-003 (Kehre dreht die Kamera), T-004 (Bremse muss laufenden Schub abbrechen; T-004 bringt T-101–T-105 mit)
@@ -296,3 +296,77 @@ markiert), M3 (Bremse nur im Label "Flight", Label-Wechsel loescht sie, Kommenta
 Planner-Notiz entfernt), M6 (Boden-Kehre nur mit `GroundMovement.CanImpulse()`), M7/M8 (Kommentare), M9 (Kehre beendet den Schub; Annahmen 5 und 8
 als Entscheidung des Orchestrators markiert, Patrick bestaetigt spaeter). Neue Pruefschritte 13-15 und 9 angepasst. Weiterhin nur statisch
 geprueft (`rojo build` ok), kein Playtest.
+
+### Review Runde 2 (2026-12-15)
+Urteil: **FREIGEGEBEN** (mit Auflagen, siehe unten)
+
+Grundlage: `git diff 756392d 8e09964` (FlightController, Boost, BrakeAndTurn, Task-Datei). `rojo build` lief fehlerfrei. Weiterhin
+**kein Playtest**, alle Urteile sind statisch: Code-Pfad und Rechnung.
+
+#### Stand der Mängel aus Runde 1
+| Mangel | Stand | Begründung |
+|---|---|---|
+| M1 Schub → Schwung per X-Tipp | **behoben** | `SetBrake` merkt beim ersten Aufruf `GetHeldMomentum()` (Override- oder Auslauf-Schwung, sonst Ist-Überschuss). Jeder Brems-Frame setzt `brakeHeld = min(brakeHeld, Ist-Überschuss)`. `releaseBrake` (`FlightController.luau:92`) startet einen Auslauf mit 171 auf genau diesen Wert, wenn Schub-Anteil übrig ist. Ohne Schub-Anteil gilt sofort der Schwung-Modus, und reiner Schwung wird nicht angetastet. `Boost.Cancel(held)` senkt `lastStored` nur, `tailUntil` bleibt erhalten, also greift `carry` beim Landen. Beispiel: Schub 110, X für einen Frame, dann W: 106 → 60 in ≈ 0,27 s. Mit Schwung 85 vorher: zurück auf ≤ 85. Schub-Spam plus X baut nichts auf, weil der nächste Schub den Auslauf-Schwung liest und der nie wächst. |
+| M2 Impuls-Markierung im Override | **behoben** | Beide Override-Zweige setzen `pendingInstant` mit `impulse = true`. Im Frame des Schub-Endes wird der Override danach im selben Aufruf gedreht und skaliert, und `exitHold` wird mitgedreht. |
+| M3 Bremse bei Label-Wechsel | **behoben** | Drei Absicherungen: Label-Prüfung in `SetBrake`, in `step` und in `SetActive`. Beim Label-Wechsel wird gelöscht, ohne Auslauf. Das ist korrekt, denn Descent hat einen eigenen Provider, und für Ground setzt Boost über das erhaltene `tailUntil` `carry`. Der T-102-Blend bleibt erhalten. |
+| M4 Kehre-Kosten über `lastStored` | **behoben** | `Boost.ScaleStored(factor)` läuft in jedem Kehre-Frame im Flug. Der Faktor ist derselbe wie für `exitHold`, das Produkt also 0,39. |
+| M5 Rechnung Prüfanleitung | **behoben** | 69,1 und 68,4 übernommen, die Planner-Notiz ist entfernt. |
+| M6 Boden-Kehre beim Sitzen/Klettern | **behoben** | Die Wurzel wird nur gedreht, wenn `GroundMovement.CanImpulse()` true liefert. |
+| M7, M8 Kommentare | **behoben** | Einen Rest gibt es noch, siehe R2-3. |
+| M9 Annahmen 5 und 8 | **umgesetzt wie entschieden** | Kehre im Schub, `override.hold` und `endRate` sind gesetzt: Der Override endet, es folgt ein Auslauf auf `hold.excess · 0,39` in neuer Richtung, `IsBoosting` wird false (`Boost.Cancel(GetHeldMomentum())`). Zusätzlich schrumpft der Schub-Anteil im Tempo mit, keine kostenlose Kehrtwende mit 110. Die Kehre im Schub-Auslauf skaliert jetzt ebenfalls Tempo und Schwung. Patricks Bestätigung steht laut Task noch aus. |
+
+#### Die Prüffragen dieser Runde
+- **Annahme 9** (gemerkter Schwung 0, keine Eingabe → Ziel 0): **kein Problem.** Das ist dasselbe Verhalten wie beim Schub-Ende
+  ohne Eingabe in T-004 (Auslauf 171 auf das Eingabeziel 0). Es tritt nur auf, wenn noch Schub-Anteil im Tempo steckt. Nach einer
+  Bremse aus reinem Schwung oder Grundtempo gilt beim Loslassen weiter das normale Ausgleiten mit CoastDecel 20 bzw. dem Leerlauf-Verfall.
+  Für den Spieler wirkt das wie ein fortgesetztes Anhalten nach X. Das ist plausibel.
+- **Neue Exploit-Pfade** (statisch geprüft, keiner gefunden):
+  - X-Tipp: im Schub, im Schub-Auslauf und im Auslauf von Boden zu Luft.
+  - X-Tipp und dann sofort Landen und Abheben.
+  - Kehre im Schub oder im Auslauf, danach Landen und Abheben.
+  - Schub mitten in einer Kehre: Der neue Override endet im nächsten Kehre-Frame wieder. Die Energie ist dann weg, aber der gemerkte
+    Schwung ist schon kurvengemindert.
+  - Bremse plus Kehre.
+
+  Kein Pfad lässt den gemerkten Schwung wachsen oder Schub-Tempo als Überschuss im Schwung-Modus stehen. Die einzige Ausnahme ist
+  vorbestehend, siehe R2-1.
+- **Regressionen:** keine gefunden. Der Bremse-Zweig greift nur bei `brakeRate` und Label `Flight`. `TurnVelocity` hat einen neuen
+  Rückgabetyp, einziger Aufrufer ist BrakeAndTurn. `Boost.Cancel` hat eine neue Signatur, Aufrufer sind nur die zwei Stellen in
+  BrakeAndTurn. W2–W5, K1, das Ausklinken aus T-103 und die Bodenlogik aus T-105 bleiben unverändert.
+- **Prüfschritte 13–15:** tauglich.
+  - 13: Rechnung stimmt, 106 → 60 mit 171 in ≈ 0,27 s ≤ 0,4 s. Mit W + Leertaste schlägt der Schritt aber wegen R2-1 fehl.
+  - 14 und 15 passen zum Code.
+  - In Schritt 9 ist eine Zahl falsch, siehe R2-2.
+
+#### Mängel Runde 2
+
+**Wichtig (vorbestehend aus T-004, kein T-006-Mangel, aber relevant für die M1-Zusage)**
+- **R2-1 – Der Schub-Auslauf mit gemerktem Schwung 0 zielt auf das ungeklemmte Eingabeziel.**
+  - Ort: `src/client/Movement/FlightController.luau:376-382`.
+  - Ursache: Ist `hold.excess == 0`, ist `rampTarget = target`. Die Klemme auf `Move.BaseSpeed` gilt nur im Schwung-Modus, und der ist
+    während des Auslaufs aus.
+  - Folge: Mit W + Leertaste ist `target` = Vorwärts·60 + oben·45. Horizontal sind das 75 Studs/s, bei angehobener Kamera bis ≈ 105.
+    Ist dieses Ziel erreicht, endet `exitRate`, und der Schwung-Modus behandelt den Rest als Überschuss. Ein Schub mit W + Leertaste
+    hinterlässt also bis zu ≈ 45 Studs/s Schwung.
+  - Der Fehler steckt schon in T-004 (Schub ohne Bremse). T-006 öffnet keinen neuen Vorteil, nur weitere Eintrittspfade: X-Tipp und
+    Kehre im Schub. Prüfschritt 13 („nie über 60“) schlägt mit W + Leertaste fehl.
+  - Lösung (eine Zeile): im Auslauf-Zweig ohne gemerkten Schwung ebenfalls `rampTarget = target.Unit * Move.BaseSpeed`, sobald
+    `target.Magnitude > Move.BaseSpeed` und kein Provider aktiv ist.
+  - Auflage: vor dem Merge von T-004/T-006 beheben (Nachtrag T-004 oder in diesem PR), oder ausdrücklich als Folge-Task festhalten.
+
+**Kosmetisch**
+- **R2-2 – Prüfschritt 9 nennt „ca. 80 am Ende der Kehre“** (`docs/tasks/T-006-bremse-kehre.md:140`). Während der Kehre läuft der
+  Auslauf mit 171 gleichzeitig. Kontinuierlich gerechnet: e(0,2) = 50·0,39 − 171·0,61/4,71 ≈ 19,5 − 22,2 < 0. Das Tempo erreicht also
+  schon vor dem Ende der Kehre das Ziel: ≈ 60 mit W, mit vorherigem Schwung 85 ≈ 70. Der Rest des Schritts stimmt. Zahl korrigieren.
+- **R2-3 – Kommentar-Reste:**
+  - `src/client/Movement/FlightController.luau:819`: verwaiste Zeile „ungueltigen Werten zurueck.“
+  - `src/client/Movement/BrakeAndTurn.luau:13-15`: Der Zeilenumbruch mitten im Satz („schrumpft ueber“ / „die ganze Kehre …“) sollte
+    zusammengezogen werden.
+
+#### Auflagen vor dem Merge
+1. Playtest aller Kriterien und der Prüfschritte 1–15 (Sprung-Zähler 0, Console sauber).
+2. R2-1 beheben oder als Folge-Task dokumentieren (betrifft T-004 und T-006).
+3. Patrick bestätigt Annahme 5 (Kehre beendet den Schub) und Annahme 8.
+4. Im PR-Text die Änderung an `src/shared/Data/FlightConfig.luau` erwähnen und vermerken, dass der PR auf T-004 gestapelt ist.
+
+Status auf `freigegeben`.
