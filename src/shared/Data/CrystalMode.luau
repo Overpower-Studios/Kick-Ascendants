@@ -33,6 +33,9 @@ local CrystalMode = {
 	VaultDefenseInterval = 1.0,
 	VaultAlertCooldown = 3, -- Sekunden, max. 1 VaultAlert pro Hort
 
+	-- Trage-Anzeige ueber Spielern (T-029)
+	OverheadMaxDistance = 300,
+
 	-- Drop bei Tod (K-1, K-3)
 	DropScatterRadius = 6,
 	DropLifetime = 15,
