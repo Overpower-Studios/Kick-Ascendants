@@ -7,10 +7,13 @@ require(ReplicatedStorage.Shared.Remotes)
 local ArenaBuilder = require(script.Match.ArenaBuilder)
 local MatchService = require(script.Match.MatchService)
 local RespawnService = require(script.Match.RespawnService)
+
 local CrystalMode = require(script.Modes.CrystalMode)
+local VaultService = require(script.Modes.CrystalMode.VaultService)
 
 print("Hello world, from server!")
 ArenaBuilder.build()
 MatchService.start()
 RespawnService.start()
 CrystalMode.start()
+VaultService.start()
