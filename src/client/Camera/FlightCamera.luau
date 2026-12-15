@@ -178,15 +178,16 @@ local function setup(character: Model)
 	local timeout = FlightConfig.Setup.CharacterWaitTimeout
 	local humanoid = character:WaitForChild("Humanoid", timeout) :: Humanoid?
 	local root = character:WaitForChild("HumanoidRootPart", timeout) :: BasePart?
-	-- Timeout oder entfernter Charakter (schneller Respawn): still abbrechen, keine "Infinite yield"-Warnung.
-	if humanoid == nil or root == nil or not character:IsDescendantOf(workspace) then
+	-- Ersetzter oder entfernter Charakter (schneller Respawn): still abbrechen.
+	if player.Character ~= character or not character:IsDescendantOf(workspace) then
+		return
+	end
+	if humanoid == nil or root == nil then
+		warn("FlightCamera: Charakter nach " .. timeout .. " s unvollstaendig (Humanoid/HumanoidRootPart fehlt), keine Flugkamera")
 		return
 	end
 
-	-- Waehrend der WaitForChild kann ein neuer Charakter gesetzt worden sein: dann abbrechen (kein Doppel-Binden).
-	if player.Character ~= character then
-		return
-	end
+	-- Waehrend der Wartezeit kann ein ueberlappendes setup() gebunden haben: sauber ersetzen (kein Doppel-Binden).
 	cleanup()
 
 	local raycastParams = RaycastParams.new()

@@ -30,6 +30,10 @@ export type GamepadBindings = {
 
 export type DebugBindings = {
 	ResetJumpCounter: Enum.KeyCode,
+	TestOverride: Enum.KeyCode,
+	TestUnflaggedJump: Enum.KeyCode,
+	TestBlend: Enum.KeyCode,
+	Measure: Enum.KeyCode,
 }
 
 export type InputConfig = {
@@ -68,6 +72,10 @@ local config: InputConfig = {
 	-- Nur Debug (Studio): kollidiert nicht mit Flug-/Kampftasten.
 	Debug = table.freeze({
 		ResetJumpCounter = Enum.KeyCode.P, -- setzt den Sprung-Zaehler im Debug-Overlay zurueck
+		TestOverride = Enum.KeyCode.Z, -- Override-Test (SetSpeedOverride), startet Messung sofort
+		TestUnflaggedJump = Enum.KeyCode.C, -- unmarkierter Geschwindigkeitssprung -> Sprung-Zaehler
+		TestBlend = Enum.KeyCode.V, -- BlendFromCurrent; startet Messung beim naechsten Eingabewechsel
+		Measure = Enum.KeyCode.B, -- Messung scharf: startet beim naechsten Eingabewechsel
 	}),
 
 	StickDeadzone = 0.15, -- Anteil 0..1 des Stick-Ausschlags -- Tuning (P)

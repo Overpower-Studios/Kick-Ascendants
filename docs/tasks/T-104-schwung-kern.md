@@ -1,6 +1,6 @@
 # T-104: Schwung-Kern im FlightController (Blend, Impulse, Sprung-Zähler)
 
-- **Status:** in-arbeit
+- **Status:** review
 - **Owner:** Patrick
 - **Branch:** feature/T-104-schwung-kern
 - **Abhängig von:** T-002 (gemerged). Muss **vor** T-101 gemerged sein.
@@ -75,7 +75,7 @@ eine einzige Rampen-/Blend-Logik auf `currentVelocity`, gekennzeichnete Impulse 
 
 ---
 ## Umsetzung
-**Stand: umgesetzt, aber NICHT im Playtest geprüft** (kein Studio-MCP; kein Luau-Analyzer verfügbar).
+**Stand (nach Review-Runde 1): überarbeitet, aber NICHT im Playtest geprüft** (kein Studio-MCP; kein Luau-Analyzer verfügbar).
 Verifiziert ist nur: `rojo build default.project.json` läuft fehlerfrei durch. Alle Akzeptanzkriterien sind
 **unverifiziert** und müssen mit den Anleitungen unten von Hand geprüft werden.
 
@@ -94,9 +94,7 @@ Werte geändert. Alle Änderungen an `currentVelocity` laufen in `step()` zusamm
 Betrag/Richtung später trennbar).
 
 ### Neue Schnittstellen (für Folge-Tasks)
-- `BlendFromCurrent(duration): boolean` – Rampenrate `|currentVelocity − Ziel| / duration`, festgelegt im ersten Frame
-  mit Abstand zum Ziel (spätestens `duration` nach dem Aufruf, sonst verfällt der Blend); gilt danach `duration` s.
-  Dadurch wirkt ein Blend auch, wenn das Ziel sich erst kurz nach dem Aufruf ändert (z. B. W loslassen).
+- `BlendFromCurrent(duration): boolean` – Rampenrate `|currentVelocity − Ziel| / duration`; Details (Scharfstellen, Retargeting, Override) siehe Review-Behebung unten und Code-Kommentar.
 - `SetTargetProvider(fn(dt) -> TargetSpec?)` / `ClearTargetProvider()` – Zustands-Modul liefert pro Frame
   `{ target: Vector3, maxRate: number, facing: Vector3?, state: string? }`. `nil`/ungültig = normale Eingabe.
   Ein Provider, bleibt über Respawn erhalten (Modul-Ebene). `currentVelocity` folgt immer über die Rampe.
@@ -122,30 +120,47 @@ oder ersetztem Charakter (`player.Character ~= character`) stiller Abbruch, dana
 - Taste P (`InputConfig.Debug.ResetJumpCounter`): nur aktiv, wenn das Overlay an ist (Studio), und nicht bei Chat-/GUI-Fokus.
 - `FlightDebugOverlay.new()` wartet weiterhin ohne Timeout auf `PlayerGui` (existiert zu dem Zeitpunkt praktisch immer).
 
-### Prüfanleitung (alles unverifiziert)
-Vorbereitung: Rojo läuft (`rojo serve`), Dev-Place verbunden, **Play komplett neu starten** (Config-Änderungen wirken
-erst nach Neustart). Für Command-Bar-Tests: Reiter **Test** → Command Bar auf **Client**-Kontext stellen. Controller laden:
-```lua
-local C = require(game.Players.LocalPlayer.PlayerScripts.Client.Movement.FlightController)
-```
-(In der Command Bar jede Testzeile mit dieser `local C`-Zeile in derselben Eingabe ausführen.) Overlay (oben links)
-zeigt Tempo, Höhe, Zustand, Beschleunigung (Spitze) und Sprünge. Taste **P** setzt Sprünge/Spitze zurück.
-Match-Countdown ggf. abwarten bzw. mit Fabians Code-Zustand fliegen, wie in T-002/T-003.
+### Review-Runde 1: Behebung
+- **W1** `BlendFromCurrent`: Scharfstellen erst bei Abstand > `FlightConfig.Blend.ArmThreshold` (5 Studs/s); ändert sich das
+  Ziel während des Blends um > `Blend.RetargetThreshold` (5 Studs/s), wird die Rate neu berechnet (Abstand / duration) und die
+  Dauer beginnt von vorn. Rechnung Kriterium 7 mit drehender Kamera: W gehalten, Tempo folgt dem Ziel mit Rückstand < 5 →
+  nicht scharf, keine Rate. Beim Loslassen springt das Ziel um 60 > 5 → Rate = 60 / 1 = 60 Studs/s², 1,0 s bis 0. Bei sehr
+  schneller Kamera (Rückstand > 5) wird der Blend früh mit kleiner Rate scharf, das Loslassen löst aber dennoch das
+  Retargeting mit 60 / 1 aus. Kleine Zieländerungen (Kameradrehung) ändern die Rate nicht.
+- **W2** Ein nie gestarteter Blend verfällt `duration` nach dem Aufruf, geprüft **vor** dem Scharfstellen und auch während
+  eines Overrides. Während eines Overrides startet er nicht (wartet höchstens bis zum Verfall). Dokumentiert am Kommentar.
+- **W3** Neues Modul `src/client/Movement/FlightDebugTools.luau` (nur Studio/Overlay), gestartet in `src/client/init.client.luau`:
+  Debug-Tasten rufen das **laufende** FlightController-Modul auf, plus Mess-Aufzeichnung in die Output-Konsole.
+  Neue Config (shared): `InputConfig.Debug.TestOverride = Z`, `TestUnflaggedJump = C`, `TestBlend = V`, `Measure = B`
+  (keine Kollision mit Flug-/Reservierungs-Tasten); `FlightConfig.Debug.TestOverrideSpeed/-Duration`, `TestJumpSpeed`,
+  `TestBlendDuration`, `MeasureSeconds`, `MeasureArmSeconds`; `FlightConfig.Blend.*`.
+- **K1** `warn` bei Timeout, wenn der Charakter noch aktuell ist (Controller und Kamera); still nur bei ersetztem/entferntem Charakter.
+- **K2** Vorrang `exitRate` > Blend > Provider-/Standard-Rate dokumentiert; `ClearSpeedOverride` und `BlendFromCurrent` löschen `exitRate`.
+- **K3** Provider-Aufruf per `pcall`; bei Fehler einmal `warn` und Provider entfernt.
+- **K4** Eigene Konstante `OVERRIDE_DIRECTION_SPEED_EPSILON`. **K5** Overlay wird vor dem Anlegen der Instanzen erzeugt, danach
+  erneute Prüfung `player.Character == character` (Overlay wird sonst zerstört). **K7** Leerzeile entfernt.
+- K6: „Spitze“ und `GetVelocity` bleiben, im PR-Text erwähnen. Zusätzlich im PR-Text: neue Datei `FlightDebugTools.luau`, `init.client.luau` geändert.
 
-1. **T-002-Messwerte unverändert:** wie in T-002 (Stoppuhr/Overlay): W halten → 60 ±2 in ≤ 0,4 s; loslassen → < 1 in ≤ 0,7 s; Leertaste → 45 ±2 steigend.
-2. **Overlay-Zeilen:** „Beschleunigung: … studs/s2 (Spitze …)“ und „Sprünge: n“ sichtbar und aktualisieren sich.
-3. **2 Minuten freies Fliegen:** P drücken, 2 min alle Eingaben inkl. schneller Wechsel W → S → A → D und Loslassen, Kamera drehen. Erwartung: Sprünge = 0, Spitze ≤ 600.
-4. **W → S:** W halten (60), S drücken: Tempo läuft stetig durch 0 nach −60 (Beobachtung im Overlay, ggf. Bildschirmaufnahme); Dauer 0,7 ±0,1 s. Sprünge bleibt 0.
-5. **Override:** `local C = ...; print(C.SetSpeedOverride(110, 0.5))` → `true`, Sprünge bleibt 0; nach 0,5 s fällt das Tempo stetig auf das Eingabeziel (kein Sprung). Mit `endRate`: `C.SetSpeedOverride(110, 0.5, nil, 200)` → Auslauf mit 200 Studs/s² (Spitze ≈ 200).
-   Ungültig: `print(C.SetSpeedOverride(0/0, 1), C.SetSpeedOverride(-5, 1), C.SetSpeedOverride(50, 0))` → `false false false`.
-6. **Nicht markierter Sprung:** `print(C.DebugInjectUnflaggedJump(Vector3.new(0, 100, 0)))` → `true`, Sprünge steigt um ≥ 1 (Spitze > 600).
-   Gegenprobe: `C.ApplyImpulse(Vector3.new(0, 100, 0))` → Sprünge bleibt gleich.
-7. **BlendFromCurrent(1.0):** W halten (60), in der Command Bar `C.BlendFromCurrent(1.0)` ausführen (W dabei weiter halten), dann binnen 1 s W loslassen:
-   Tempo < 1 Stud/s nach 1,0 ±0,1 s ab Loslassen, stetig (statt 0,6 s), Sprünge 0. (Alternativ: `task.delay(3, function() C.BlendFromCurrent(1) end)` und nach der Ausgabe loslassen.)
-8. **3D-Override ohne Richtung:** schräg nach oben fliegen (Kamera hoch, W), `C.SetSpeedOverride(110, 0.5)` → Stoss schräg nach oben (Höhe steigt, Tempo 110). Im Stillstand (Schweben): Stoss in Kamera-Blickrichtung.
-9. **Respawn 10×:** 10× schnell `game.Players.LocalPlayer.Character.Humanoid.Health = 0` (Client-Kontext), danach im Explorer unter dem HumanoidRootPart genau je eine `FlightLinearVelocity`, `FlightAlignOrientation`, `FlightAttachment`.
-10. **Respawn mit T-018:** 5 Playtest-Starts mit sofortigem Match-Countdown und 5× `Health = 0`: Output auf „Infinite yield“ aus `FlightController`/`FlightCamera` prüfen (keine erwartet); nach jedem Respawn Steuerung + Kamera testen.
-11. **Console:** während aller Tests keine Errors/Warnings.
+### Prüfanleitung (alles unverifiziert)
+Vorbereitung: Rojo läuft, Dev-Place verbunden, **Play komplett neu starten** (Config wirkt erst nach Neustart). Kein Command-Bar-`require`
+mehr nötig (wäre eine eigene Modul-Instanz). Alle Testhilfen laufen über Tasten im Spielfenster (Fokus im Spiel, nicht in Command Bar/Chat).
+Overlay oben links: Tempo, Höhe, Zustand, Beschleunigung (Spitze), Sprünge. **P** setzt Sprünge/Spitze zurück.
+Mess-Aufzeichnung (Output): **B** macht die Messung scharf; sie startet beim ersten Eingabewechsel (Tastenwechsel W/S/…) und
+läuft `MeasureSeconds` = 3 s. Ausgabe: Zeitreihe alle 0,1 s plus Auswertung „min Tempo“, `t(Tempo < 1)`, `t(Tempo ≥ 58 nach dem Minimum)`.
+Genauigkeit ±1 Frame. **Z** = Override-Test (Messung startet sofort), **C** = unmarkierter Sprung (nach oben, 100 Studs/s), **V** = Blend(1,0 s) + scharfe Messung.
+
+1. **T-002-Messwerte:** B drücken, dann W halten → `t(Tempo ≥ 58 nach dem Minimum)` ≈ 0,35 s (Kriterium: ≤ 0,4 s, 60 ±2). B, bei W gehaltenem Tempo 60 W loslassen → `t(Tempo < 1)` ≤ 0,7 s. Leertaste halten: Tempo 45 ±2 steigend (Overlay).
+2. **Overlay:** „Beschleunigung: … (Spitze …)“ und „Sprünge: n“ sichtbar, aktualisieren sich.
+3. **2 Minuten freies Fliegen:** P drücken, alle Eingaben inkl. schneller Wechsel W → S → A → D, Loslassen, Kamera drehen. Erwartung: Sprünge = 0, Spitze ≤ 600.
+4. **W → S:** W halten (60), B drücken, dann S statt W: Output zeigt min Tempo ≈ 0 und `t(Tempo ≥ 58 nach dem Minimum)` = 0,7 ±0,1 s. Sprünge bleibt 0.
+5. **Override:** **Z** drücken: Output „SetSpeedOverride: true“, Zeitreihe zeigt Tempo 110 für 0,5 s, danach stetiges Abfallen zum Eingabeziel; Sprünge bleibt 0.
+6. **Nicht markierter Sprung:** **C** drücken: Output „… true“, Sprünge steigt um ≥ 1, Spitze > 600.
+7. **BlendFromCurrent(1,0):** W halten (60), **V** drücken (W weiter halten, Kamera ruhig oder drehend), dann W loslassen (innerhalb 1 s): Output `t(Tempo < 1)` = 1,0 ±0,1 s (ab Loslassen), stetig, Sprünge 0. Wiederholung mit gedrehter Kamera beim Drücken von V.
+   W2-Test: Z drücken und gleich danach V (Override läuft 0,5 s): Blend darf nicht verspätet nach dem Override starten; nach > 1 s W loslassen → normale Abbremsung (`t(Tempo < 1)` ≈ 0,6 s).
+8. **3D-Override ohne Richtung:** schräg nach oben fliegen (Kamera hoch, W), **Z** → Zeitreihe zeigt v mit positiver Y-Komponente (Stoss schräg nach oben, Betrag 110). Im Schweben: Stoss in Kamerarichtung.
+9. **Respawn 10×:** 10× schnell Command Bar (Client): `game.Players.LocalPlayer.Character.Humanoid.Health = 0`; danach im Explorer unter dem HumanoidRootPart genau je eine `FlightLinearVelocity`, `FlightAlignOrientation`, `FlightAttachment`.
+10. **Respawn mit T-018:** 5 Playtest-Starts mit sofortigem Match-Countdown und 5× `Health = 0`: keine „Infinite yield“-Warnung aus `FlightController`/`FlightCamera`; nach jedem Respawn Steuerung + Kamera testen. Die neue `warn`-Meldung („Charakter nach 5 s unvollstaendig“) darf nicht erscheinen.
+11. **Console:** keine Errors/Warnings (auch keine aus `FlightDebugTools`).
 
 ### Ergebnis pro Kriterium
 Alle 11 Kriterien: **nicht geprüft** (kein Playtest möglich). Nur der Rojo-Build wurde geprüft (erfolgreich).

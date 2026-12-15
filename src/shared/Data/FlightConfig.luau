@@ -68,6 +68,17 @@ export type AttributesConfig = {
 export type DebugConfig = {
 	ShowOverlay: boolean,
 	MaxSmoothAcceleration: number,
+	TestOverrideSpeed: number,
+	TestOverrideDuration: number,
+	TestJumpSpeed: number,
+	TestBlendDuration: number,
+	MeasureSeconds: number,
+	MeasureArmSeconds: number,
+}
+
+export type BlendConfig = {
+	ArmThreshold: number,
+	RetargetThreshold: number,
 }
 
 export type SetupConfig = {
@@ -85,6 +96,7 @@ export type FlightConfig = {
 	Validation: ValidationConfig,
 	Attributes: AttributesConfig,
 	Debug: DebugConfig,
+	Blend: BlendConfig,
 	Setup: SetupConfig,
 }
 
@@ -151,6 +163,17 @@ local config: FlightConfig = {
 	Debug = table.freeze({
 		ShowOverlay = RunService:IsStudio(), -- bool; Debug-Overlay, Start true in Studio
 		MaxSmoothAcceleration = 600, -- Studs/s^2; Pruefwert Sprung-Zaehler (= 10 Studs/s pro Frame bei 60 FPS) -- Tuning (P)
+		TestOverrideSpeed = 110, -- Studs/s; Debug-Taste Override-Test -- Tuning (P)
+		TestOverrideDuration = 0.5, -- s; Debug-Taste Override-Test -- Tuning (P)
+		TestJumpSpeed = 100, -- Studs/s; Debug-Taste unmarkierter Sprung (nach oben) -- Tuning (P)
+		TestBlendDuration = 1.0, -- s; Debug-Taste Blend-Test -- Tuning (P)
+		MeasureSeconds = 3, -- s; Dauer der Mess-Aufzeichnung (Output) -- Tuning (P)
+		MeasureArmSeconds = 10, -- s; max. Wartezeit auf den Eingabewechsel nach "Messung scharf" -- Tuning (P)
+	}),
+
+	Blend = table.freeze({
+		ArmThreshold = 5, -- Studs/s; Abstand zum Ziel, ab dem ein Blend scharf wird -- Tuning (P)
+		RetargetThreshold = 5, -- Studs/s; Zielaenderung, die die Blend-Rate neu berechnet -- Tuning (P)
 	}),
 
 	Setup = table.freeze({

@@ -26,7 +26,7 @@ local ALIGN_NAME = "FlightAlignOrientation"
 -- Numerische Schwellen (keine Balancing-Werte)
 local DIRECTION_EPSILON = 1e-3
 local HIDDEN_SPEED_EPSILON = 1e-3
-local BLEND_RATE_EPSILON = 1e-3
+local OVERRIDE_DIRECTION_SPEED_EPSILON = 1e-3 -- Studs/s; darunter gilt das Tempo als "steht" (Richtung aus Kamera)
 
 local FlightController = {}
 
@@ -58,7 +58,7 @@ local session: {
 	facing: Vector3, -- horizontale, normierte Blickrichtung
 	override: { velocity: Vector3, expiresAt: number, endRate: number?, fresh: boolean }?,
 	exitRate: number?, -- Auslauf-Rate nach einem Override, gilt bis das Eingabe-Ziel erreicht ist
-	blend: { duration: number, armUntil: number, expiresAt: number?, rate: number? }?,
+	blend: { duration: number, armUntil: number, expiresAt: number?, rate: number?, refTarget: Vector3 }?,
 	pendingInstant: { velocity: Vector3, impulse: boolean }?, -- sofortige Aenderung, wird im naechsten step angewandt
 	state: State,
 	accel: number, -- Studs/s^2, dieser Frame
@@ -135,7 +135,6 @@ local function computeTarget(camera: Camera, move: Vector3): (Vector3, Vector3)
 	return velocity, facing
 end
 
-
 local function step(dt: number)
 	local current = session
 	local camera = workspace.CurrentCamera
@@ -163,10 +162,14 @@ local function step(dt: number)
 		else FlightConfig.Move.BaseSpeed / FlightConfig.Move.AccelTime
 
 	-- Zustands-Modul (Bodengang, Segelabstieg, ...) darf Ziel, Rate und Blickrichtung vorgeben.
+	-- Ein Fehler im Provider wird einmal gemeldet und der Provider entfernt (sonst Error in jedem Frame).
 	local provider = targetProvider
 	if provider then
-		local spec = provider(dt)
-		if spec and isFiniteVector(spec.target) and isFinite(spec.maxRate) and spec.maxRate > 0 then
+		local ok, spec = pcall(provider, dt)
+		if not ok then
+			warn("FlightController: Ziel-Provider hat einen Fehler geworfen und wurde entfernt: " .. tostring(spec))
+			targetProvider = nil
+		elseif spec and isFiniteVector(spec.target) and isFinite(spec.maxRate) and spec.maxRate > 0 then
 			target = spec.target
 			maxRate = spec.maxRate
 			if spec.facing then
@@ -186,8 +189,16 @@ local function step(dt: number)
 		override = nil
 	end
 
+	-- Ein nie gestarteter Blend verfaellt `duration` nach dem Aufruf, auch waehrend eines Overrides.
+	local blend = current.blend
+	if blend and blend.expiresAt == nil and now >= blend.armUntil then
+		current.blend = nil
+		blend = nil
+	end
+
 	if override then
 		-- Override setzt das Tempo sofort; der Start ist ein Impuls, danach bleibt das Tempo konstant.
+		-- Ein wartender Blend startet erst nach dem Override (falls er bis dahin nicht verfallen ist).
 		current.currentVelocity = override.velocity
 		if override.fresh then
 			override.fresh = false
@@ -195,25 +206,27 @@ local function step(dt: number)
 		end
 		state = "Override"
 	else
-		local blend = current.blend
 		if blend then
-			local expiresAt = blend.expiresAt
-			if expiresAt == nil then
-				-- Noch nicht gestartet: wartet auf den ersten Frame mit Abstand zum Ziel (hoechstens `duration`).
-				local distance = (target - current.currentVelocity).Magnitude
-				if distance > BLEND_RATE_EPSILON then
+			local distance = (target - current.currentVelocity).Magnitude
+			if blend.expiresAt == nil then
+				-- Scharfstellen: erst bei merklichem Abstand zum Ziel (sonst winzige Rate, die den Spieler festhaelt).
+				if distance > FlightConfig.Blend.ArmThreshold then
 					blend.rate = distance / blend.duration
 					blend.expiresAt = now + blend.duration
-				elseif now >= blend.armUntil then
-					current.blend = nil
-					blend = nil
+					blend.refTarget = target
 				end
-			elseif now >= expiresAt then
+			elseif now >= blend.expiresAt then
 				current.blend = nil
 				blend = nil
+			elseif (target - blend.refTarget).Magnitude > FlightConfig.Blend.RetargetThreshold then
+				-- Ziel hat sich deutlich geaendert (Loslassen, Zustandswechsel): Rate neu, volle Dauer ab jetzt.
+				blend.rate = distance / blend.duration
+				blend.expiresAt = now + blend.duration
+				blend.refTarget = target
 			end
 		end
 
+		-- Vorrang der Rate: Auslauf-Rate (exitRate) > laufender Blend > Provider-/Standard-Rate.
 		local rate = maxRate
 		local exitRate = current.exitRate
 		if exitRate then
@@ -258,11 +271,21 @@ local function setup(character: Model)
 	local timeout = FlightConfig.Setup.CharacterWaitTimeout
 	local humanoid = character:WaitForChild("Humanoid", timeout) :: Humanoid?
 	local root = character:WaitForChild("HumanoidRootPart", timeout) :: BasePart?
-	-- Timeout, inzwischen ersetzter oder entfernter Charakter: still abbrechen (kein Doppel-Anlegen, keine Warnung).
-	if humanoid == nil or root == nil or not character:IsDescendantOf(workspace) then
+	-- Ersetzter oder entfernter Charakter (schneller Respawn): still abbrechen.
+	if player.Character ~= character or not character:IsDescendantOf(workspace) then
 		return
 	end
-	if player.Character ~= character then
+	if humanoid == nil or root == nil then
+		warn("FlightController: Charakter nach " .. timeout .. " s unvollstaendig (Humanoid/HumanoidRootPart fehlt), kein Flug")
+		return
+	end
+
+	-- Overlay vor dem Anlegen der Instanzen erzeugen (kann auf PlayerGui warten); danach Charakter erneut pruefen.
+	local overlay = FlightDebugOverlay.new()
+	if player.Character ~= character or not character:IsDescendantOf(workspace) then
+		if overlay then
+			overlay:Destroy()
+		end
 		return
 	end
 	-- Waehrend der Wartezeit kann ein ueberlappendes setup() eine Session angelegt haben.
@@ -308,7 +331,7 @@ local function setup(character: Model)
 		linearVelocity = linearVelocity,
 		align = align,
 		attachment = attachment,
-		overlay = FlightDebugOverlay.new(),
+		overlay = overlay,
 		currentVelocity = Vector3.zero,
 		facing = initialFacing,
 		override = nil,
@@ -381,7 +404,7 @@ function FlightController.SetSpeedOverride(speed: number, duration: number, dire
 	local dir: Vector3
 	if direction and direction.Magnitude > DIRECTION_EPSILON then
 		dir = direction.Unit
-	elseif current.currentVelocity.Magnitude > HIDDEN_SPEED_EPSILON then
+	elseif current.currentVelocity.Magnitude > OVERRIDE_DIRECTION_SPEED_EPSILON then
 		dir = current.currentVelocity.Unit
 	else
 		local camera = workspace.CurrentCamera
@@ -392,24 +415,39 @@ function FlightController.SetSpeedOverride(speed: number, duration: number, dire
 	return true
 end
 
--- Hebt einen laufenden Tempo-Override vorzeitig auf (weiche Rampe ab dem aktuellen Tempo).
+-- Hebt einen laufenden Tempo-Override vorzeitig auf (weiche Rampe ab dem aktuellen Tempo) und loescht eine
+-- noch laufende Auslauf-Rate.
 function FlightController.ClearSpeedOverride()
 	if session then
 		session.override = nil
+		session.exitRate = nil
 	end
 end
 
--- BlendFromCurrent(duration): fuer `duration` Sekunden gilt als Rampenrate |currentVelocity - Ziel| / duration
--- (festgelegt im ersten Frame mit Abstand zum Ziel, spaetestens `duration` nach dem Aufruf; ohne Abstand verfaellt der
--- Blend), danach wieder die normale Rate. currentVelocity wird nie zurueckgesetzt.
--- Fuer Uebergaenge (Abheben T-101, Flug <-> Segelabstieg T-102, Auffangen T-103). Gibt false bei ungueltiger Dauer
--- oder ohne Charakter zurueck. Waehrend eines Overrides ohne Wirkung (die Zeit laeuft trotzdem ab).
+-- BlendFromCurrent(duration): fuer `duration` s gilt als Rampenrate |currentVelocity - Ziel| / duration.
+-- * Scharfstellen: erst im ersten Frame, in dem der Abstand zum Ziel > FlightConfig.Blend.ArmThreshold ist
+--   (spaetestens `duration` nach dem Aufruf; ohne solchen Frame verfaellt der Blend wirkungslos).
+-- * Aendert sich das Ziel waehrend des Blends um > FlightConfig.Blend.RetargetThreshold (Loslassen, Zustandswechsel),
+--   wird die Rate neu berechnet (Abstand / duration) und die Dauer beginnt von vorn. Kleine Aenderungen (Kameradrehung)
+--   lassen die Rate unveraendert.
+-- * Waehrend eines Overrides startet der Blend nicht; er verfaellt `duration` nach dem Aufruf, auch wenn der Override
+--   laenger dauert. Ein Aufruf loescht eine laufende Auslauf-Rate (endRate) und ersetzt einen laufenden Blend.
+-- * Vorrang der Rate: Auslauf-Rate (endRate) > Blend > Provider-/Standard-Rate.
+-- currentVelocity wird nie zurueckgesetzt. Fuer Uebergaenge (Abheben T-101, Flug <-> Segelabstieg T-102,
+-- Auffangen T-103). Gibt false bei ungueltiger Dauer oder ohne Charakter zurueck.
 function FlightController.BlendFromCurrent(duration: number): boolean
 	local current = session
 	if current == nil or not (isFinite(duration) and duration > 0) then
 		return false
 	end
-	current.blend = { duration = duration, armUntil = os.clock() + duration, expiresAt = nil, rate = nil }
+	current.exitRate = nil
+	current.blend = {
+		duration = duration,
+		armUntil = os.clock() + duration,
+		expiresAt = nil,
+		rate = nil,
+		refTarget = Vector3.zero,
+	}
 	return true
 end
 
@@ -429,6 +467,7 @@ end
 -- Zielgeschwindigkeit + maximale Aenderungsrate (+ optional Blickrichtung/Zustandsname) vor. Gibt der Provider nil
 -- zurueck (oder ungueltige Werte), gilt die normale Eingabe. currentVelocity folgt dem Ziel immer ueber die Rampe.
 -- Es gibt genau einen Provider; er bleibt ueber Respawn erhalten, bis ClearTargetProvider() ihn entfernt.
+-- Wirft der Provider einen Fehler, wird einmal gewarnt und der Provider entfernt.
 function FlightController.SetTargetProvider(provider: TargetProvider)
 	targetProvider = provider
 end
