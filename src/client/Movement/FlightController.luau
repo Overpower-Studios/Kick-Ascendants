@@ -715,6 +715,15 @@ function FlightController.ScaleExcess(factor: number): boolean
 	return true
 end
 
+-- Tatsaechliche Sinkgeschwindigkeit des Charakters (Physik, Studs/s, >= 0); 0 ohne Charakter. Fuer Hoehe -> Tempo im
+-- Sturzflug (Momentum.HeightGainRate, T-103): Gewinn nur bei echtem Hoehenverlust.
+function FlightController.GetActualDownSpeed(): number
+	if session == nil then
+		return 0
+	end
+	return math.max(-session.root.AssemblyLinearVelocity.Y, 0)
+end
+
 -- Debug: Werte des letzten Schwung-Schritts (Ueberschuss, Verfallsrate, Hoehe <-> Tempo, Kurvenkosten), siehe Momentum.Stats.
 function FlightController.GetMomentumStats(): Momentum.Stats
 	return Momentum.GetStats()

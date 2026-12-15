@@ -1,5 +1,5 @@
 --!strict
--- Segelabstieg (T-102): Ziel-Provider, Bodenabstand und Ausklink-Sperre. Das Modul schreibt NIE auf die
+-- Segelabstieg (T-102, Sturzflug/Anbremsen T-103): Ziel-Provider, Bodenabstand und Ausklink-Sperre. Das Modul schreibt NIE auf die
 -- LinearVelocity; es gibt dem FlightController nur Zielgeschwindigkeit, Rate und Blickrichtung vor. Die Zustandswechsel
 -- (Einklappen, Ausklinken, Aufsetzen, Auffangen) steuert MovementState.
 
@@ -10,15 +10,21 @@ local FlightConfig = require(Shared.Data.FlightConfig)
 
 local FlightController = require(script.Parent.FlightController)
 local FlightInput = require(script.Parent.FlightInput)
+local Momentum = require(script.Parent.Momentum)
 
 -- Numerische Schwelle (kein Balancing-Wert)
 local DIRECTION_EPSILON = 1e-3
-local STATE_NAME = "Segeln"
+local STATE_SAIL = "Segeln"
+local STATE_DIVE = "Sturzflug"
+local STATE_BRAKE = "Anbremsen"
+local SPEED_EPSILON = 0.5 -- Studs/s; Toleranz "Tempo liegt ueber dem Segel-Tempo" / "Ziel erreicht"
 
 local Descent = {}
 
 local enteredAt: number? = nil
 local lastForward = -Vector3.zAxis -- letzte gueltige horizontale Kamerarichtung (Blick senkrecht nach unten)
+-- true, solange nach dem Anbremsen (S) das Tempo noch mit SlowRampTime auf die Segel-Werte zurueckkehrt
+local releasingBrake = false
 
 local function horizontal(vector: Vector3): Vector3
 	local flat = Vector3.new(vector.X, 0, vector.Z)
@@ -79,10 +85,12 @@ end
 -- Merkt den Eintrittszeitpunkt (Einklappen und Auffangen); startet die Ausklink-Sperre.
 function Descent.NotifyEntered()
 	enteredAt = os.clock()
+	releasingBrake = false
 end
 
 function Descent.Reset()
 	enteredAt = nil
+	releasingBrake = false
 end
 
 -- true, solange der Ausklink-Tipp noch gesperrt ist.
@@ -91,10 +99,17 @@ function Descent.IsExitLocked(): boolean
 	return at ~= nil and os.clock() - at < FlightConfig.Descent.ExitLockTime
 end
 
--- Ziel-Provider fuer den Zustand "Descent": horizontal in Kamerarichtung (plus seitlicher Versatz durch A/D, Summe
--- <= HorizontalSpeed), vertikal -SinkSpeed. W/S/Leertaste/Strg wirken nicht (W/S kommen in T-103).
--- Rate = HorizontalSpeed / BlendTime: Richtungswechsel folgen ohne Sprung.
-function Descent.Provider(_dt: number, _inputTarget: Vector3, _inputMaxRate: number): FlightController.TargetSpec?
+-- Ziel-Provider fuer den Zustand "Descent". Horizontal immer in Kamerarichtung (plus seitlicher Versatz durch A/D, Betrag 1,
+-- Blick nach vorn). Je nach Vorwaerts-Achse (W/S, Stick mit Totzone Descent.InputThreshold; W + S heben sich auf):
+--  * Segeln (T-102): Segel-Werte, Rate HorizontalSpeed / BlendTime. Liegt das Tempo ueber dem Segel-Tempo (Rest eines Sturzes,
+--    W losgelassen), baut es sich mit Dive.RecoverRate ab (Schwung geht verloren; wer ihn behalten will, klinkt aus).
+--  * Sturzflug (W): fester Winkel Dive.Angle, Tempo waechst aus echtem Hoehenverlust (Momentum.DiveSpeed, gleiche Logik wie
+--    im Flug) bis MaxDiveSpeed. Das Ziel liegt nur einen Schritt voraus; die Rate (seitliche Beschleunigung + Hoehe -> Tempo)
+--    begrenzt Richtungswechsel, daher stetig.
+--  * Anbremsen (S): Minimum-Werte (MinHorizontalSpeed / MinSinkSpeed) mit Rate aus SlowRampTime. Ueber dem Segel-Tempo
+--    zuerst Dive.RecoverRate bis zu den Segel-Werten. Nach S-Loslassen kehrt das Tempo mit derselben Rate zurueck.
+-- Die Rate gilt nur ohne laufenden Blend (Einklappen/Auffangen, Ausklinken haben Vorrang, T-102).
+function Descent.Provider(dt: number, _inputTarget: Vector3, _inputMaxRate: number): FlightController.TargetSpec?
 	local camera = workspace.CurrentCamera
 	if camera == nil then
 		return nil
@@ -107,16 +122,54 @@ function Descent.Provider(_dt: number, _inputTarget: Vector3, _inputMaxRate: num
 		lastForward = forward
 	end
 	local right = horizontal(camera.CFrame.RightVector)
-	local side = FlightInput.GetMove().X
-	local direction = forward + right * side
+	local move = FlightInput.GetMove()
+	local direction = forward + right * move.X
 	if direction.Magnitude > 1 then
 		direction = direction.Unit
 	end
+
+	local sailTarget = direction * config.HorizontalSpeed - Vector3.yAxis * config.SinkSpeed
+	local sailSpeed = Vector2.new(config.HorizontalSpeed, config.SinkSpeed).Magnitude
+	local velocity = FlightController.GetVelocity()
+	local speed = velocity.Magnitude
+	local aboveSail = speed > sailSpeed + SPEED_EPSILON
+	local diving = move.Z >= config.InputThreshold
+	local braking = move.Z <= -config.InputThreshold
+
+	local target = sailTarget
+	local rate = config.HorizontalSpeed / config.BlendTime
+	local state = STATE_SAIL
+	if diving then
+		releasingBrake = false
+		local angle = math.rad(FlightConfig.Dive.Angle)
+		local newSpeed = Momentum.DiveSpeed(speed, math.sin(angle), FlightController.GetActualDownSpeed(), dt)
+		target = (direction * math.cos(angle) - Vector3.yAxis * math.sin(angle)) * newSpeed
+		rate = FlightConfig.Momentum.MaxLateralAccel + FlightConfig.Momentum.HeightToSpeed
+		state = STATE_DIVE
+	elseif braking then
+		state = STATE_BRAKE
+		if aboveSail then
+			rate = FlightConfig.Dive.RecoverRate
+		else
+			releasingBrake = true
+			target = direction * config.MinHorizontalSpeed - Vector3.yAxis * config.MinSinkSpeed
+			rate = (sailTarget - target).Magnitude / config.SlowRampTime
+		end
+	elseif aboveSail then
+		rate = FlightConfig.Dive.RecoverRate
+	elseif releasingBrake then
+		rate = (sailTarget - (direction * config.MinHorizontalSpeed - Vector3.yAxis * config.MinSinkSpeed)).Magnitude
+			/ config.SlowRampTime
+		if (sailTarget - velocity).Magnitude < SPEED_EPSILON then
+			releasingBrake = false
+		end
+	end
+
 	return {
-		target = direction * config.HorizontalSpeed - Vector3.yAxis * config.SinkSpeed,
-		maxRate = config.HorizontalSpeed / config.BlendTime,
+		target = target,
+		maxRate = rate,
 		facing = forward,
-		state = STATE_NAME,
+		state = state,
 	}
 end
 

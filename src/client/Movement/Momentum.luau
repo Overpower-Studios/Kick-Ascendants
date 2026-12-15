@@ -68,22 +68,41 @@ function Momentum.GetStats(): Stats
 	return stats
 end
 
--- Rampen-Regime (Tempo <= Grundtempo): Sinken erhoeht den Tempo-Betrag mit HeightToSpeed x Abwaertsanteil, aber nur im
--- Umfang des ECHTEN Hoehenverlusts: Anteil = min(kommandierter Abwaertsanteil, tatsaechliche Sinkgeschwindigkeit / Tempo).
--- Wer am Boden/Dach gegen ein Hindernis "nach unten" fliegt, gewinnt nichts. Steigen kostet hier nichts (kein Ueberschuss).
--- `actualDownSpeed`: tatsaechliche Sinkgeschwindigkeit (Studs/s, >= 0).
+-- Hoehe -> Tempo: Rate (Studs/s^2) fuer einen Abwaertsanteil. EINE Stelle fuer alle Nutzer (Rampen-Regime, Sturzflug T-103):
+-- HeightToSpeed x min(kommandierter Abwaertsanteil, tatsaechliche Sinkgeschwindigkeit / Tempo). Nur ECHTER Hoehenverlust
+-- zaehlt: wer am Boden/Dach gegen ein Hindernis "nach unten" fliegt, gewinnt nichts. Ohne Tempo (< Epsilon) gilt der
+-- kommandierte Anteil. `actualDownSpeed`: tatsaechliche Sinkgeschwindigkeit (Studs/s, >= 0).
+function Momentum.HeightGainRate(commandedDown: number, speed: number, actualDownSpeed: number): number
+	local actual = if speed < EXCESS_EPSILON then commandedDown else actualDownSpeed / speed
+	return FlightConfig.Momentum.HeightToSpeed * math.max(math.min(commandedDown, actual), 0)
+end
+
+-- Rampen-Regime (Tempo <= Grundtempo): Sinken erhoeht den Tempo-Betrag mit HeightGainRate (Abwaertsanteil der aktuellen
+-- Richtung). Steigen kostet hier nichts (kein Ueberschuss).
 function Momentum.ApplyHeightGain(velocity: Vector3, dt: number, actualDownSpeed: number): Vector3
 	local speed = velocity.Magnitude
 	if speed < EXCESS_EPSILON then
 		return velocity
 	end
-	local down = math.min(-velocity.Y / speed, actualDownSpeed / speed)
-	if down <= 0 then
+	local rate = Momentum.HeightGainRate(-velocity.Y / speed, speed, actualDownSpeed)
+	if rate <= 0 then
 		return velocity
 	end
-	local rate = FlightConfig.Momentum.HeightToSpeed * down
 	stats.heightRate = rate
 	return velocity * ((speed + rate * dt) / speed)
+end
+
+-- Sturzflug (T-103): neues Tempo (Betrag) fuer den naechsten Schritt. Wachstum mit HeightGainRate fuer den festen
+-- Abwaertsanteil `commandedDown` (sin Dive.Angle), Obergrenze MaxDiveSpeed. Liegt das Tempo schon darueber, verfaellt der
+-- Rest mit FastExcessDecay bis MaxDiveSpeed (wie im Flug). Schreibt die Hoehe-Tempo-Rate in die Debug-Werte.
+function Momentum.DiveSpeed(speed: number, commandedDown: number, actualDownSpeed: number, dt: number): number
+	local config = FlightConfig.Momentum
+	local rate = Momentum.HeightGainRate(commandedDown, speed, actualDownSpeed)
+	stats.heightRate = rate
+	if speed > config.MaxDiveSpeed then
+		return math.max(config.MaxDiveSpeed, speed - config.FastExcessDecay * dt)
+	end
+	return math.min(speed + rate * dt, config.MaxDiveSpeed)
 end
 
 -- Dreht `direction` hoechstens um `maxAngle` (rad) in Richtung `targetDirection` (beide normiert). Gibt die neue

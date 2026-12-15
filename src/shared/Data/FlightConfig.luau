@@ -111,6 +111,15 @@ export type DescentConfig = {
 	MinHeight: number,
 	GroundProbeLength: number,
 	ContactDistance: number,
+	MinHorizontalSpeed: number,
+	MinSinkSpeed: number,
+	SlowRampTime: number,
+	InputThreshold: number,
+}
+
+export type DiveConfig = {
+	Angle: number,
+	RecoverRate: number,
 }
 
 export type BlendConfig = {
@@ -154,6 +163,7 @@ export type FlightConfig = {
 	Walk: WalkConfig,
 	Takeoff: TakeoffConfig,
 	Descent: DescentConfig,
+	Dive: DiveConfig,
 	States: StatesConfig,
 }
 
@@ -280,6 +290,15 @@ local config: FlightConfig = {
 		MinHeight = 8, -- Studs Fusshoehe; darunter kein Segeln/Auffangen; muss > Walk.JumpHeight sein -- Tuning (P)
 		GroundProbeLength = 1000, -- Studs; Laenge des Bodenstrahls; kein Treffer = "sehr hoch" -- Tuning (P)
 		ContactDistance = 1, -- Studs Fusshoehe; bis hierhin gilt der Boden als beruehrt (Aufsetzen) -- Tuning (P)
+		MinHorizontalSpeed = 5, -- Studs/s; Anbremsen (S): Horizontaltempo, weiter vorwaerts (T-103) -- Tuning (P)
+		MinSinkSpeed = 6, -- Studs/s; Anbremsen (S): Sinkrate (GDD F20) -- Tuning (P)
+		SlowRampTime = 0.5, -- s; Rampe Segeln <-> Anbrems-Minimum (T-103) -- Tuning (P)
+		InputThreshold = 0.5, -- Betrag der Vorwaerts-Achse, ab dem W/S im Segelabstieg zaehlt (Stick-Totzone) -- Tuning (P)
+	}),
+
+	Dive = table.freeze({
+		Angle = 40, -- Grad; fester Neigungswinkel im Sturzflug, unabhaengig von der Kamera-Neigung (GDD F21) -- Tuning (P)
+		RecoverRate = 60, -- Studs/s^2; Abbau des Sturz-Tempos auf das Segel-Tempo (W loslassen, S aus dem Sturz) -- Tuning (P)
 	}),
 
 	States = table.freeze({
@@ -306,6 +325,19 @@ assert(
 assert(
 	config.Momentum.MaxLateralAccel > 0 and config.Move.CoastDecel > 0 and config.Momentum.TurnExcessLossPerRad >= 0,
 	"FlightConfig: Momentum.MaxLateralAccel und Move.CoastDecel muessen > 0, TurnExcessLossPerRad >= 0 sein"
+)
+assert(
+	config.Dive.Angle > 0 and config.Dive.Angle < 90 and config.Dive.RecoverRate > 0 and config.Descent.SlowRampTime > 0,
+	"FlightConfig: Dive.Angle muss in (0, 90) Grad liegen, Dive.RecoverRate und Descent.SlowRampTime muessen > 0 sein"
+)
+assert(
+	config.Descent.MinHorizontalSpeed >= 0
+		and config.Descent.MinHorizontalSpeed <= config.Descent.HorizontalSpeed
+		and config.Descent.MinSinkSpeed >= 0
+		and config.Descent.MinSinkSpeed <= config.Descent.SinkSpeed
+		and config.Descent.InputThreshold > 0
+		and config.Descent.InputThreshold <= 1,
+	"FlightConfig: Anbrems-Werte duerfen die Segel-Werte nicht uebersteigen, Descent.InputThreshold muss in (0, 1] liegen"
 )
 
 return table.freeze(config)
