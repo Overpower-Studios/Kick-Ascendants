@@ -128,7 +128,7 @@ sind daher **offen** und brauchen den manuellen Playtest nach der Anleitung unte
   Energie, Regeneration 15/s (Schub-Uptime ≈ 36 %).
 - **Deckel:** Flug max. 115 (nur auf Schwung 100), Segelabstieg Gesamttempo ≤ 115, danach Verfall `FastExcessDecay` (25/s²) über 100.
   Der Verfall pausiert nur während der 0,6 s des Stosses (GDD: „pausiert den Verfall“); danach geht es auf den gespeicherten Wert, nicht darüber.
-- **Zustandswechsel als „Waschen“ des Schub-Tempos** (Schub, dann Doppeltipp/Ausklinken; Review-Mangel 1): ursprünglich blieb das 110er-Tempo als Überschuss (≈ 6 s Schwung). **Behoben:** Der Schub läuft beim Wechsel stetig auf `60 + gespeicherter Schwung` aus (`FlightController.RetargetBoostExit`, Rate des neuen Zustands: Flug 171, Segelabstieg `Dive.RecoverRate`); der Segel-Schub speichert den Überschuss vor dem Stoss (`endExcess`). Das Verhalten ist unabhängig davon, ob der Wechsel kurz vor oder nach dem Stoss-Ende passiert. Offene Restwirkung: Boden-Schub → Abheben/Auffangen übernimmt das Ist-Tempo des Bodens (Abheben rampt mit 171, Auffangen mit `Dive.RecoverRate`; kein Überschuss-Regime im Segelabstieg).
+- **Zustandswechsel als „Waschen“ des Schub-Tempos** (Schub, dann Doppeltipp/Ausklinken; Review-Mängel 1 und R2-1): ursprünglich blieb das 110er-Tempo als Überschuss (≈ 6 s Schwung). **Behoben:** Der Schub läuft beim Wechsel stetig auf `60 + gespeicherter Schwung` aus (Rate des neuen Zustands: Flug 171, Segelabstieg `Dive.RecoverRate`); der Segel-Schub speichert den Überschuss vor dem Stoss. Das gilt auch über den Boden: Boden-Schub (oder sein Abbau) → Abheben/Auffangen startet im FlightController einen Schub-Auslauf (`StartBoostExit`) auf den waagrechten Schwung vor dem Stoss (über `Walk.Speed` hinaus nur ein vorhandener Landeschwung); Flug-/Segel-Schub → Landen → Abheben begrenzt das übernommene Tempo auf `60 + gespeicherter Schwung`, solange es noch darüber liegt. Ohne Schub bleiben T-101 (Abheben), T-102 (Auffangen), T-105 (Landen) unverändert. Das Verhalten hängt nicht vom Timing um das Stoss-Ende ab. Eine falsche Aussage aus Runde 1 ist damit korrigiert: Abheben rampte ohne W nicht mit 171 (nur `inputMaxRate` ≈ 100) und Auffangen nutzt den Blend `Descent.BlendTime` (1,0 s), nicht `Dive.RecoverRate`; beides ist mit dem Auslauf abgefangen.
 - **Energie-Exploit:** clientseitig manipulierbar (Attribut, Code) – Server-Prüfung fehlt bewusst bis T-012 (siehe Notizen). Die
   absolute Klemme (150) und die T-012-Tempoprüfung begrenzen den Schaden eines Cheaters unabhängig von der Energie.
 
@@ -157,11 +157,15 @@ Schub (beide nur im Flug), **0** = Energie voll. Hilfen: Numpad 6/7 (Impuls 85),
 | 16 | Respawn (ESC → Reset Character) nach einem Schub | Energie wieder 100, `IsBoosting` false |
 | 17 | Output | keine Errors/Warnings |
 | 18 | Chat öffnen (Textfeld aktiv), Shift | kein Schub |
-| 19 | Segelabstieg (≥ 100 Studs hoch), ≥ 1,2 s segeln, Shift, noch im Stoss einmal Leertaste (Ausklinken) | `IsBoosting` → false, Flug; 1 s danach Soll-Tempo ≤ 60 + gespeicherter Schwung + 2 (hier 60 ±2; Gesamtverlauf ohne Ruck, Sprünge 0) |
+| 19 | Segelabstieg (≥ 100 Studs hoch), ≥ 1,2 s segeln, **W halten** (Flug nach dem Ausklinken soll auf 60 laufen; ohne W läuft der Auslauf auf 0), Shift, noch im Stoss einmal Leertaste (Ausklinken) | `IsBoosting` → false, Flug; 1 s danach Soll-Tempo ≤ 60 + gespeicherter Schwung + 2 (hier 60 ±2; Gesamtverlauf ohne Ruck, Sprünge 0) |
 | 20 | Wie 19, aber Ausklinken 0,3 s **nach** dem Stoss-Ende (Auslauf läuft noch) | Gleiches Ergebnis wie 19 (kein Unterschied durch das Timing) |
 | 21 | Flug, Shift, Doppeltipp (Einklappen) 0,1 s vor bzw. 0,1 s nach dem Stoss-Ende | Beide Male Segelabstieg ohne Ruck, Tempo sinkt mit `Dive.RecoverRate` auf das Segel-Ziel; kein Unterschied durch das Timing |
 | 22 | Sitzen (Sitz) oder Leiter, Shift | kein Schub, keine Energiekosten, `IsBoosting` bleibt false |
 | 23 | Energie beim Regenerieren im Explorer beobachten | Attribut ändert sich in Schritten von ≈ 0,5 (`Boost.AttributeStep`), HUD-Leiste wirkt flüssig; Overlay-Wert und Attribut weichen höchstens um 0,5 ab |
+| 24 | Bodengang: Shift, **W loslassen**, Doppeltipp (Abheben), danach W halten | 1 s nach dem Abheben Soll-Tempo ≤ 62 (kein 85er-Rest, kein Überschuss-Regime); Sprünge 0 |
+| 25 | Bodengang: Shift, Doppeltipp (Abheben), **sofort** Shift (Flug-Schub im Hop) | Nach dem zweiten Stoss Rückkehr auf 60 ±2 (nicht auf ≈ 110); `Ueberschuss` im Overlay danach 0 |
+| 26 | Boden-Schub über eine Kante laufen (Auffangen), 0,4 s später einmal Leertaste (Ausklinken), W halten | 1 s danach Tempo ≤ 62; kein Überschuss-Rest |
+| 27 | Flug-Schub (W), Doppeltipp **knapp über dem Boden** (Landen, < `Descent.MinHeight`), sofort Doppeltipp (Abheben), W halten | 1 s später Tempo ≤ 62 (kein Schub-Rest als Schwung); Landen/Abheben ohne vorherigen Schub verhalten sich wie in T-105/T-101 |
 
 ### Ergebnis pro Kriterium
 Alle 15 Kriterien oben: **nicht im Studio geprüft** (Playtest steht aus, siehe Prüfanleitung; Zuordnung: 1 → #1; Kein Aufbau → #2;
@@ -189,6 +193,14 @@ Weiterhin **nicht im Studio getestet** (kein Studio-MCP); `rojo build` fehlerfre
 7. **1,5 s Segel-Rückkehr (Mangel 8):** `Dive.RecoverRate` 60 (GDD/T-103); Bestätigung des Orchestrators (2026-12-15), 1,5 ±0,2 s gelten.
 8. **Attribut-Drosselung (Mangel 9):** Neuer Config-Wert `Boost.AttributeStep` = 0,5 (shared): Während der Regeneration wird `BoostEnergy` erst
    ab 0,5 Änderung gesetzt (≈ 30 statt 60 Updates/s; bei 25 Energie pro HUD-Segment ≪ 1 Pixel-Stufe), Kosten/Auffüllen/Respawn/Leer/Voll sofort.
+
+### Nacharbeit nach Review Runde 2
+Weiterhin **nicht im Studio getestet** (kein Studio-MCP); `rojo build` fehlerfrei.
+- **R2-1 (Schub-Tempo über Boden-Übergänge):** `Boost.luau` merkt sich pro Boden-Schub das waagrechte Tempo vor dem Stoss (`carry.limit` = max(Tempo davor, `Walk.Speed`); ein laufender Schub-Rest ersetzt die Grenze nicht) und nach einer Landung aus einem Schub die Grenze `60 + gespeicherter Schwung`. Wechselt der Spieler Boden → Flug/Segelabstieg, während das waagrechte Tempo noch über der Grenze liegt (Boden-Schub oder Abbau; Landung aus Schub), startet `FlightController.StartBoostExit(rate, excess)` einen Schub-Auslauf auf `excess` = Grenze − Grundtempo (≥ 0) mit der Schub-Rate des Zielzustands (Flug 171, Segelabstieg `Dive.RecoverRate`). `GetHeldMomentum` liefert dadurch im Fall (b) den gespeicherten Wert statt des Hop-Überschusses. Ohne Schub-Anteil (Tempo ≤ Grenze, kein Schub gelaufen) wird nichts gestartet: T-101 Abheben, T-102 Auffangen und T-105 Landeschwung bleiben exakt unverändert. Neue Prüfschritte 24–27 (24/25 verlangt, 26 Auffangen, 27 Landen → Abheben).
+- **K-R2-1:** `RetargetBoostExit` setzt die Hold-Richtung auf das aktuelle Tempo und mindert den Überschuss mit `exp(−TurnExcessLossPerRad × Winkel)` (wie eine Kurve).
+- **K-R2-2:** `exitHold` wird in `SetActive` (Landen, Eintritt mit Startgeschwindigkeit) und im Nicht-Schub-Zweig von `ClearSpeedOverride` mitgelöscht.
+- **K-R2-3:** Kommentar in `BlendFromCurrent` korrigiert (der Blend wird scharf und verfällt, er „wartet“ nicht).
+- **K-R2-4:** Prüfschritt 19 mit „W halten“. **K-R2-5:** Task-Text (Exploit-Notiz, Zeile zum Zustandswechsel) korrigiert: Abheben ohne W rampt mit `inputMaxRate` ≈ 100, Auffangen nutzt den Blend `Descent.BlendTime`.
 
 ## Notizen für Planner
 - **GDD-Abgleich (Annahme zu bestätigen, Patrick):** Zustandswechsel während des Schubs übernehmen nur den gespeicherten Schwung, nicht das

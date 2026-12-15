@@ -567,6 +567,7 @@ function FlightController.ClearSpeedOverride()
 		current.exitHold = override.hold
 	else
 		current.exitRate = nil
+		current.exitHold = nil
 	end
 end
 
@@ -579,18 +580,56 @@ function FlightController.RetargetBoostExit(endRate: number): boolean
 	if current == nil or not current.active or not (isFinite(endRate) and endRate > 0) then
 		return false
 	end
+	-- Richtung und Kurvenkosten: Der Auslauf zielt auf die AKTUELLE Flugrichtung; wich sie von der Richtung des gemerkten
+	-- Schwungs ab, kostet das Ueberschuss wie eine Kurve (Momentum.TurnExcessLossPerRad), nicht mehr gratis alte Richtung.
+	local function retarget(hold: ExitHold): ExitHold
+		local velocity = current.currentVelocity
+		if hold.excess <= 0 or velocity.Magnitude < DIRECTION_EPSILON then
+			return hold
+		end
+		local direction = velocity.Unit
+		local angle = math.acos(math.clamp(direction:Dot(hold.direction), -1, 1))
+		return { direction = direction, excess = hold.excess * math.exp(-FlightConfig.Momentum.TurnExcessLossPerRad * angle) }
+	end
 	local override = current.override
 	if override and override.hold then
 		current.override = nil
-		current.exitHold = override.hold
+		current.exitHold = retarget(override.hold)
 		current.exitRate = endRate
 		return true
 	end
-	if current.exitRate ~= nil and current.exitHold ~= nil then
+	local exitHold = current.exitHold
+	if current.exitRate ~= nil and exitHold ~= nil then
+		current.exitHold = retarget(exitHold)
 		current.exitRate = endRate
 		return true
 	end
 	return false
+end
+
+-- Startet einen Schub-Auslauf OHNE Schub-Override (T-004): Wechsel vom Boden in Flug/Segelabstieg waehrend des Boden-Schubs oder
+-- seines Abbaus, bzw. nach einer Landung aus einem Schub. Das uebernommene waagrechte Ist-Tempo enthaelt dann noch Schub-Anteil;
+-- er laeuft mit `endRate` (Schub-Rate des Zielzustands) stetig auf `excess` (gespeicherter Ueberschuss ueber Move.BaseSpeed,
+-- >= 0) in Richtung des aktuellen waagrechten Tempos aus. Aufruf unmittelbar nach SetActive(true, ...). Nur bei laufender
+-- Flug-Session; false sonst oder bei ungueltigen Werten.
+function FlightController.StartBoostExit(endRate: number, excess: number): boolean
+	local current = session
+	if
+		current == nil
+		or not current.active
+		or not (isFinite(endRate) and endRate > 0 and isFinite(excess) and excess >= 0)
+	then
+		return false
+	end
+	local pending = current.pendingInstant
+	local velocity = if pending then pending.velocity else current.currentVelocity
+	local direction = horizontal(velocity)
+	if direction == Vector3.zero then
+		direction = current.facing
+	end
+	current.exitHold = { direction = direction, excess = excess }
+	current.exitRate = endRate
+	return true
 end
 
 -- Gehaltener Schwung (T-004 Schub): Ueberschuss (Studs/s ueber Move.BaseSpeed) und Richtung, OHNE den Schub-Anteil eines
@@ -651,7 +690,8 @@ function FlightController.BlendFromCurrent(duration: number): boolean
 	if current == nil or not current.active or not (isFinite(duration) and duration > 0) then
 		return false
 	end
-	-- Ein Schub-Auslauf mit gemerktem Schwung (T-004) laeuft stetig zu Ende (Rate hat Vorrang vor dem Blend); der Blend wartet.
+	-- Ein Schub-Auslauf mit gemerktem Schwung (T-004) laeuft stetig zu Ende (Rate hat Vorrang vor dem Blend). Der Blend wird dabei
+	-- scharf und verfaellt nach seiner Dauer; er wartet nicht, der Auslauf fuehrt selbst stetig zum Ziel.
 	if current.exitHold == nil then
 		current.exitRate = nil
 	end
@@ -729,6 +769,7 @@ function FlightController.SetActive(active: boolean, label: string, initialVeloc
 			current.pendingInstant = { velocity = initialVelocity, impulse = true }
 			current.override = nil
 			current.exitRate = nil
+			current.exitHold = nil
 			current.blend = nil
 			current.linearVelocity.VectorVelocity = initialVelocity
 		elseif not current.active then
@@ -757,6 +798,7 @@ function FlightController.SetActive(active: boolean, label: string, initialVeloc
 		current.pendingInstant = nil
 		current.override = nil
 		current.exitRate = nil
+		current.exitHold = nil
 		current.blend = nil
 		current.accel = 0
 	end
