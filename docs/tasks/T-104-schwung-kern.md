@@ -149,14 +149,15 @@ Mess-Aufzeichnung (Output): **Num 4** macht die Messung scharf; sie startet beim
 läuft `MeasureSeconds` = 3 s. Ausgabe: Zeitreihe alle 0,1 s plus Auswertung „min Tempo“, `t(Tempo < 1)`, `t(Tempo ≥ 58 nach dem Minimum)`.
 Genauigkeit ±1 Frame. **Num 1** = Override-Test (Messung startet sofort), **Num 2** = unmarkierter Sprung (nach oben, 100 Studs/s), **Num 3** = Blend(1,0 s) + scharfe Messung.
 
-1. **T-002-Messwerte:** Num 4 drücken, dann W halten → `t(Tempo ≥ 58 nach dem Minimum)` ≈ 0,35 s (Kriterium: ≤ 0,4 s, 60 ±2). B, bei W gehaltenem Tempo 60 W loslassen → `t(Tempo < 1)` ≤ 0,7 s. Leertaste halten: Tempo 45 ±2 steigend (Overlay).
+1. **T-002-Messwerte:** Num 4 drücken, dann W halten → `t(Tempo ≥ 58 nach dem Minimum)` ≈ 0,35 s (Kriterium: ≤ 0,4 s, 60 ±2). Num 4, bei W gehaltenem Tempo 60 W loslassen → `t(Tempo < 1)` ≤ 0,7 s. Leertaste halten: Tempo 45 ±2 steigend (Overlay).
 2. **Overlay:** „Beschleunigung: … (Spitze …)“ und „Sprünge: n“ sichtbar, aktualisieren sich.
 3. **2 Minuten freies Fliegen:** P drücken, alle Eingaben inkl. schneller Wechsel W → S → A → D, Loslassen, Kamera drehen. Erwartung: Sprünge = 0, Spitze ≤ 600.
 4. **W → S:** W halten (60), Num 4 drücken, dann S drücken und W im selben Moment loslassen (Überlappung/Lücke verfälscht die 0,7 s): Output zeigt min Tempo ≈ 0 und `t(Tempo ≥ 58 nach dem Minimum)` = 0,7 ±0,1 s. Sprünge bleibt 0.
 5. **Override:** **Num 1** drücken: Output „SetSpeedOverride: true“, Zeitreihe zeigt Tempo 110 für 0,5 s, danach stetiges Abfallen zum Eingabeziel; Sprünge bleibt 0.
 6. **Nicht markierter Sprung:** **Num 2** drücken: Output „… true“, Sprünge steigt um ≥ 1, Spitze > 600.
-7. **BlendFromCurrent(1,0):** W halten (60), **Num 3** drücken (W weiter halten, Kamera ruhig oder drehend), dann W loslassen (innerhalb 1 s): Output `t(Tempo < 1)` = 1,0 ±0,1 s (ab Loslassen), stetig, Sprünge 0. Wiederholung mit gedrehter Kamera beim Drücken von V.
-   **7b (Retargeting, Runde 2):** Num 3, dann 3 s gleichmäßig die Kamera drehen (W gehalten), dann loslassen: Blend endet nach ≤ 1 s ab Scharfstellen, Richtung folgt der Kamera ohne Rückstand.
+7. **BlendFromCurrent(1,0):** W halten (60), **Num 3** drücken (W weiter halten, Kamera ruhig oder drehend), dann W loslassen (innerhalb 1 s): Output `t(Tempo < 1)` = 1,0 ±0,1 s (ab Loslassen), stetig, Sprünge 0. Wiederholung mit gedrehter Kamera beim Drücken von Num 3.
+   **7b (Retargeting, Review S4):** W halten, **Num 3** drücken, W loslassen (Blend wird scharf), sofort wieder W drücken und die Kamera gleichmässig drehen. Erwartung: spätestens 1 s nach dem Loslassen folgt die Flugrichtung der Kamera wieder ohne Rückstand; Sprünge bleibt 0.
+   *Hinweis (S5):* Kommen die Numpad-Tasten nicht an (Laptop ohne Numpad, NumLock aus), die Tasten in `InputConfig.Debug` umlegen.
    W2-Test: Num 1 drücken und gleich danach Num 3 (Override läuft 0,5 s): Blend darf nicht verspätet nach dem Override starten; nach > 1 s W loslassen → normale Abbremsung (`t(Tempo < 1)` ≈ 0,6 s).
 8. **3D-Override ohne Richtung:** schräg nach oben fliegen (Kamera hoch, W), **Num 1** → Zeitreihe zeigt v mit positiver Y-Komponente (Stoss schräg nach oben, Betrag 110). Im Schweben: Stoss in Kamerarichtung.
 9. **Respawn 10×:** 10× schnell Command Bar (Client): `game.Players.LocalPlayer.Character.Humanoid.Health = 0`; danach im Explorer unter dem HumanoidRootPart genau je eine `FlightLinearVelocity`, `FlightAlignOrientation`, `FlightAttachment`.
