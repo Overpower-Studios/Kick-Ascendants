@@ -74,6 +74,7 @@ local session: {
 	exitRate: number?, -- Auslauf-Rate nach einem Override, gilt bis das Eingabe-Ziel erreicht ist
 	exitHold: ExitHold?, -- Schwung, auf den der Auslauf zurueckkehrt (T-004); gilt nur, solange exitRate gesetzt ist
 	brakeRate: number?, -- Vollbremsung (T-006): Verzoegerungsrate (Studs/s^2) auf Ziel 0, solange gesetzt; nil = keine Bremse
+	brakeHeld: number, -- Vollbremsung: gehaltener Schwung (Ueberschuss), nur noch kleiner werdend (min mit dem Ist-Ueberschuss)
 	blend: { duration: number, armUntil: number, expiresAt: number?, rate: number?, refTarget: Vector3 }?,
 	pendingInstant: { velocity: Vector3, impulse: boolean }?, -- sofortige Aenderung, wird im naechsten step angewandt
 	state: State,
@@ -82,6 +83,25 @@ local session: {
 	jumps: number, -- Frames ueber MaxSmoothAcceleration ohne Impuls-Kennzeichnung
 	connections: { RBXScriptConnection },
 }? = nil
+
+-- Label des Flug-Zustands (MovementState), nur dort wirkt die Vollbremsung (T-006).
+local BRAKE_LABEL = "Flight"
+
+-- Loest die Vollbremsung (T-006). Liegt der Ist-Ueberschuss ueber dem gemerkten Schwung, startet ein Auslauf auf genau diesen Wert
+-- (Rate Move.BaseSpeed / Move.AccelTime, Richtung = Ist-Richtung), sonst gilt direkt der Schwung-Modus.
+local function releaseBrake(current: typeof(session))
+	if current == nil or current.brakeRate == nil then
+		return
+	end
+	current.brakeRate = nil
+	local velocity = current.currentVelocity
+	local held = math.min(current.brakeHeld, Momentum.GetExcess(velocity))
+	if Momentum.GetExcess(velocity) > held and velocity.Magnitude > DIRECTION_EPSILON then
+		current.exitRate = FlightConfig.Move.BaseSpeed / FlightConfig.Move.AccelTime
+		current.exitHold = { direction = velocity.Unit, excess = held }
+	end
+	current.brakeHeld = 0
+end
 
 local function cleanup()
 	local current = session
@@ -247,9 +267,16 @@ local function step(dt: number)
 
 	-- Vollbremsung (T-006): stetige Verzoegerung auf 0 mit brakeRate. Sie gewinnt gegen Eingabe, Hop, Zustands-Ziel und jeden
 	-- Override/Auslauf/Blend: ein laufender Schub oder Auslauf wird hier abgebrochen (der Abbau startet beim aktuellen Tempo,
-	-- kein Tempo-Sprung), nichts davon bleibt haengen. Wirkt nur im Flug-Zustand (Aufrufer: BrakeAndTurn).
+	-- kein Tempo-Sprung). Der gemerkte Schwung (brakeHeld) geht dabei NICHT verloren, er schrumpft nur mit dem Ist-Ueberschuss;
+	-- beim Loesen laeuft ein Auslauf darauf zu (releaseBrake). Wirkt nur im Zustand-Label "Flight": in jedem anderen Zustand
+	-- (Segelabstieg, Boden) wird sie hier verworfen, auch wenn der Aufrufer sie noch gesetzt laesst.
 	local brakeRate = current.brakeRate
+	if brakeRate and current.label ~= BRAKE_LABEL then
+		current.brakeRate = nil
+		brakeRate = nil
+	end
 	if brakeRate then
+		current.brakeHeld = math.min(current.brakeHeld, Momentum.GetExcess(current.currentVelocity))
 		current.override = nil
 		current.exitRate = nil
 		current.exitHold = nil
@@ -468,6 +495,7 @@ local function setup(character: Model)
 		exitRate = nil,
 		exitHold = nil,
 		brakeRate = nil,
+		brakeHeld = 0,
 		blend = nil,
 		pendingInstant = nil,
 		accel = 0,
@@ -520,7 +548,7 @@ end
 -- Danach laeuft die Rampe vom Override-Tempo zum Eingabeziel (weich); mit `endRate` (Studs/s^2) mit dieser eigenen
 -- Auslauf-Rate, bis das Ziel erreicht ist (Haken: FlightConfig.Dash.EndDecel, T-007).
 -- speed = 0 ist KEINE sanfte Vollbremsung: es setzt das Tempo hart auf 0 (als Impuls markiert). Die Bremse
--- kommt als Verzoegerungsrate (T-006), z. B. ueber SetTargetProvider.
+-- kommt ueber FlightController.SetBrake (T-006).
 -- `endExcess` (nur mit `endRate`, T-004 Schub): gemerkter Ueberschuss (Studs/s ueber Move.BaseSpeed, >= 0). Statt auf das
 -- Eingabeziel laeuft der Auslauf dann mit endRate auf Move.BaseSpeed + endExcess in der Override-Richtung und geht danach ins
 -- Schwung-Modell ueber ("kehrt zum gespeicherten Schwung zurueck, nie darueber"). Bei endExcess = 0 gilt wie ohne den
@@ -738,21 +766,40 @@ end
 -- Eingabe, Hop und Zustands-Ziel werden ignoriert, ein laufender Schub (Override), sein Auslauf (exitRate/exitHold) und ein
 -- Blend werden abgebrochen. Der Aufrufer ruft pro Frame erneut auf bzw. mit nil, um die Bremse zu loesen (idempotent).
 -- Solange die Bremse gesetzt ist, wirken SetSpeedOverride/Blend-Aufrufe nicht (sie werden im naechsten Frame verworfen).
--- Gilt nur im Flug (aktive Constraints); SetActive loescht sie. Gibt false ohne aktive Flug-Session oder bei ungueltiger Rate zurueck.
+-- Gehaltener Schwung: Beim ERSTEN Aufruf einer Bremse wird der gehaltene Schwung (Semantik GetHeldMomentum: Schub-Override-/
+-- Auslauf-Schwung oder Ueberschuss des Ist-Tempos) gemerkt und waehrend der Bremse nur noch kleiner (min mit dem Ist-Ueberschuss).
+-- Beim Loesen (rate = nil): liegt der Ist-Ueberschuss noch ueber diesem Wert, laeuft ein Auslauf mit Move.BaseSpeed /
+-- Move.AccelTime stetig auf Grundtempo + gemerkten Schwung (in der Ist-Richtung). So hinterlaesst ein kurzes Antippen der Bremse
+-- im Schub nie mehr Schwung als vor dem Schub (Schub-Tempo wird nie Schwung, T-004).
+-- Gilt nur im Zustand-Label "Flight" (sonst false). Jeder Label-Wechsel und SetActive loeschen sie ohne Auslauf; zusaetzlich verwirft step() sie ausserhalb von "Flight".
+-- Gibt false ohne aktive Flug-Session, ausserhalb "Flight" oder bei ungueltiger Rate zurueck.
 function FlightController.SetBrake(rate: number?): boolean
 	local current = session
 	if current == nil then
 		return false
 	end
 	if rate == nil then
-		current.brakeRate = nil
+		releaseBrake(current)
 		return true
 	end
-	if not current.active or not (isFinite(rate) and rate > 0) then
+	if not current.active or current.label ~= BRAKE_LABEL or not (isFinite(rate) and rate > 0) then
 		return false
+	end
+	if current.brakeRate == nil then
+		local held = FlightController.GetHeldMomentum()
+		current.brakeHeld = held
 	end
 	current.brakeRate = rate
 	return true
+end
+
+-- Gehaltener Schwung der laufenden Bremse (Studs/s Ueberschuss, 0 ohne Bremse). Fuer Boost.Cancel.
+function FlightController.GetBrakeHeld(): number
+	local current = session
+	if current == nil or current.brakeRate == nil then
+		return 0
+	end
+	return current.brakeHeld
 end
 
 -- true, solange die Vollbremsung gesetzt ist (die Schub-Ausloesung prueft das, T-006).
@@ -764,42 +811,53 @@ end
 -- positiv = nach rechts, wie FlightCamera.AddRotation); der Betrag bleibt erhalten (Y-Anteil unveraendert). Der Ueberschuss
 -- ueber Move.BaseSpeed wird mit `excessFactor` (0..1) multipliziert (Kurvenkosten der Kehre). Als Impuls markiert (kein
 -- Sprung-Zaehler-Treffer). Der Aufrufer ruft es pro Frame mit dem Teilwinkel dieses Frames auf.
--- Waehrend eines Schubs wird das Schub-Tempo mitgedreht, aber NUR der gemerkte Schwung (hold.excess) kostet: das Schub-Tempo
--- wird nie zu Schwung (T-004). Im Schub-Auslauf dreht der gemerkte Schwung mit. Gibt false ohne aktive Flug-Session oder bei
+-- Schub (Annahme T-006, M9): Eine Kehre waehrend eines Schubs (Override mit gemerktem Schwung) BEENDET ihn: Der Override geht
+-- stetig in den Schub-Auslauf auf den gemerkten, mit der Kehre geminderten Schwung ueber (neue Richtung); auch der Schub-Anteil
+-- im Tempo verliert den Kehre-Faktor, es gibt keine kostenlose Kehrtwende mit Schub-Tempo, und Schub-Tempo wird nie Schwung (T-004).
+-- Rueckgabe: (angewandt, schubBeendet). schubBeendet = true im Frame, in dem ein Schub-Override beendet wurde; der Aufrufer
+-- meldet das an Boost (Boost.Cancel). (false, false) ohne aktive Flug-Session oder bei ungueltigen Werten.
 -- ungueltigen Werten zurueck.
-function FlightController.TurnVelocity(angle: number, excessFactor: number): boolean
+function FlightController.TurnVelocity(angle: number, excessFactor: number): (boolean, boolean)
 	local current = session
 	if
 		current == nil
 		or not current.active
 		or not (isFinite(angle) and isFinite(excessFactor) and excessFactor >= 0 and excessFactor <= 1)
 	then
-		return false
+		return false, false
 	end
 	local rotation = CFrame.Angles(0, -angle, 0)
 	local function turnedHold(hold: ExitHold): ExitHold
 		return { direction = rotation:VectorToWorldSpace(hold.direction), excess = hold.excess * excessFactor }
 	end
 	local override = current.override
-	if override then
+	local boostEnded = false
+	if override and override.hold and override.endRate then
+		-- Kehre beendet den Schub (Annahme T-006): Der Override geht stetig (gedrehte Ist-Geschwindigkeit) in den Schub-Auslauf
+		-- ueber, der auf den gemerkten, mit der Kehre geminderten Schwung in der neuen Richtung zielt.
+		current.pendingInstant = { velocity = override.velocity, impulse = true }
+		current.override = nil
+		current.exitRate = override.endRate
+		current.exitHold = override.hold
+		override = nil
+		boostEnded = true
+	elseif override then
+		-- Override ohne gemerkten Schwung (z. B. kuenftiger Haken): nur mitdrehen, als Impuls markiert (Sprung-Zaehler).
 		override.velocity = rotation:VectorToWorldSpace(override.velocity)
-		if override.hold then
-			override.hold = turnedHold(override.hold)
-		end
-		return true
+		current.pendingInstant = { velocity = override.velocity, impulse = true }
+		return true, false
 	end
 	local pending = current.pendingInstant
 	local base = if pending then pending.velocity else current.currentVelocity
-	local rotated = rotation:VectorToWorldSpace(base)
+	-- Das Tempo wird gedreht und sein Ueberschuss gemindert. Im Schub-Auslauf zaehlt dazu auch der Schub-Anteil (Tempo ueber
+	-- dem gemerkten Schwung): Die Kehre ist keine kostenlose Kehrtwende mit Schub-Tempo.
+	local rotated = Momentum.ScaleExcess(rotation:VectorToWorldSpace(base), excessFactor)
 	local exitHold = current.exitHold
 	if current.exitRate ~= nil and exitHold ~= nil then
-		-- Schub-Auslauf: das Tempo enthaelt noch Schub-Anteil und wird nur gedreht; der gemerkte Schwung traegt die Kosten.
 		current.exitHold = turnedHold(exitHold)
-	else
-		rotated = Momentum.ScaleExcess(rotated, excessFactor)
 	end
 	current.pendingInstant = { velocity = rotated, impulse = true }
-	return true
+	return true, boostEnded
 end
 
 -- SetTargetProvider(provider): Ein Zustands-Modul (Bodengang T-105, Segelabstieg T-102/T-103) gibt pro Frame
@@ -846,6 +904,10 @@ function FlightController.SetActive(active: boolean, label: string, initialVeloc
 		or (exitVelocity ~= nil and not isFiniteVector(exitVelocity))
 	then
 		return false
+	end
+	if current.label ~= label then
+		current.brakeRate = nil -- Label-Wechsel (Flight <-> Descent / Ground): keine Bremse im neuen Zustand, ohne Auslauf
+		current.brakeHeld = 0
 	end
 	current.label = label
 	if active then
@@ -932,7 +994,7 @@ function FlightController.GetExcessSpeed(): number
 end
 
 -- ScaleExcess(factor): skaliert den Ueberschuss (z. B. Haken 0,9, Kick Momentum.KickExcessFactor, Treffer
--- Momentum.HitExcessFactor, Vollbremsung 0); die Richtung bleibt. Die Aenderung gilt im naechsten Frame und ist als
+-- Momentum.HitExcessFactor); die Richtung bleibt. Die Aenderung gilt im naechsten Frame und ist als
 -- Impuls markiert (kein Sprung-Zaehler-Treffer). Ohne Ueberschuss wirkungslos. Gibt false ohne aktive Flug-Session
 -- oder bei ungueltigem factor (NaN, unendlich, < 0) zurueck.
 function FlightController.ScaleExcess(factor: number): boolean

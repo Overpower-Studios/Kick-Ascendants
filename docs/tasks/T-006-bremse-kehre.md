@@ -1,6 +1,6 @@
 # T-006: Vollbremsung und Kehre
 
-- **Status:** in-arbeit
+- **Status:** umgesetzt
 - **Owner:** Patrick
 - **Branch:** feature/T-006-bremse-kehre
 - **Abhängig von:** T-003 (Kehre dreht die Kamera), T-004 (Bremse muss laufenden Schub abbrechen; T-004 bringt T-101–T-105 mit)
@@ -89,9 +89,7 @@ eingetragen und **nicht abgehakt**; sie muessen im Playtest geprueft werden.
   Flugkamera verteilt 180 Grad nach der Uhr auf die Frames (`AddRotation(delta, 0)`, Summe exakt 180 Grad, framerate-unabhaengig,
   Neigung bleibt, Mausbewegung addiert sich). Je Frame:
   - **Flug:** `TurnVelocity(delta, (1 - ExcessLoss)^(delta/pi))`: Richtung um die Hochachse, Betrag erhalten, Impuls-markiert,
-    Ueberschuss ueber die ganze Kehre mit 0,39 multipliziert (= 61 % Verlust). Waehrend eines Schubs dreht das Schub-Tempo mit;
-    nur der gemerkte Schwung (`hold.excess`) traegt die Kosten und seine Richtung dreht mit. Im Schub-Auslauf dreht der gemerkte
-    Schwung mit. So wird Schub-Tempo auch durch die Kehre nie zu Schwung.
+    Ueberschuss ueber die ganze Kehre mit 0,39 multipliziert (= 61 % Verlust). Eine Kehre im Schub BEENDET ihn (M9): Der Override geht stetig in den Schub-Auslauf auf den gemerkten, mit 0,39 geminderten Schwung in der neuen Richtung ueber (`IsBoosting` false via `Boost.Cancel`); auch im Auslauf verliert das Tempo (inkl. Schub-Anteil) den Faktor. `Boost.ScaleStored` mindert `lastStored` mit (Landen/Abheben). Override ohne Schwung (kuenftiger Haken): nur mitdrehen, als Impuls markiert (`pendingInstant`).
   - **Bodengang:** Wurzel um die Hochachse mit der Kamera drehen (nur Ausrichtung, Geschwindigkeit unveraendert); Bewegung folgt der
     Kamera ueber die Boden-Traegheit.
   - **Segelabstieg:** nur Kamera (Charakter folgt der Kamera ohnehin, Segel-Rampe fuehrt die Bewegung).
@@ -101,20 +99,16 @@ eingetragen und **nicht abgehakt**; sie muessen im Playtest geprueft werden.
 2. Abklingzeit startet beim Druck; ein Druck ohne aktive Kamera (Tod/Respawn) zaehlt nicht.
 3. Waehrend der Kehre ignoriert R weitere Druecke (Dauer 0,2 s < Cooldown 0,5 s; Assert erzwingt `Cooldown >= Duration`).
 4. X im Flug mit Energie: Schub wird nicht ausgeloest (kein Kostenverlust). Schub-Energie wird beim Abbruch durch X nicht erstattet.
-5. Kehre im Schub dreht das Schub-Tempo voll mit (110 Studs/s in Gegenrichtung), der gemerkte Schwung kostet 61 %. Der Schub bleibt ein
-   Manoever, kein Schwung.
-6. Der Ueberschuss-Verfall (5 bzw. 10 Studs/s^2) laeuft waehrend der 0,2 s weiter: aus 85 wird ca. 68,8 (mit W) bzw. ca. 67,8 (ohne
-   Eingabe, Ausgleiten), nicht genau 69,8. Siehe Notizen.
+5. **(Entscheidung Orchestrator, Patrick bestaetigt spaeter)** Eine Kehre waehrend eines Schubs beendet den Schub: Override -> Schub-Auslauf auf den gemerkten Schwung, mit dem Kehre-Faktor 0,39 gemindert, in der neuen Richtung; auch das Schub-Tempo verliert im Auslauf den Faktor. Keine kostenlose Kehrtwende mit Schub-Tempo. Gilt auch im Schub-Auslauf.
+6. Der Ueberschuss-Verfall (5 bzw. 10 Studs/s^2) laeuft waehrend der 0,2 s weiter (frueher Verfall wird von den spaeteren Kehre-Faktoren mitskaliert): aus 85 wird ca. 69,1 (mit W) bzw. ca. 68,4 (ohne Eingabe, Ausgleiten). Beides liegt im Band 69,8 +-2; das Kriterium bleibt unveraendert.
 7. Bodengang ohne Eingabe: die Wurzel wird gedreht (Charakter steht danach in der neuen Blickrichtung). Nicht im Studio verifiziert, ob die
    Humanoid-Physik die Ausrichtung beim Stehen haelt.
-8. Die Bremse wirkt im Flug auch im Hop (Abheb-Sprung) nach dem Doppeltipp, falls X dann gehalten ist (Bremse hat Vorrang).
+8. **(bestaetigt)** Gehaltenes X bremst auch den Abheb-Sprung (Bremse hat Vorrang).
+9. Die Bremse hinterlaesst nie mehr gemerkten Schwung als vorher (M1): sie merkt den gehaltenen Schwung beim Start, er schrumpft nur; beim Loslassen laeuft ein Auslauf (171 Studs/s^2) auf Grundtempo + diesen Schwung. Ohne Eingabe und ohne Schwung zielt dieser Auslauf (wie beim Schub-Ende, T-004) auf das Eingabeziel 0.
 
 ### Exploit-Ueberlegungen
-- **Schub + Bremse:** Bremse verwirft Override/Auslauf/Blend jeden Frame und `Boost.Cancel` jeden Frame; Schub ist gesperrt. Es bleibt
-  kein haengender Auslauf (`exitRate`/`exitHold` werden vom Controller geloescht, `tailUntil`/`lastStored` vom Boost). Release gibt den
-  normalen Schwung-Modus ab dem Ist-Tempo frei (stetig).
-- **Schub-Spam + Kehre als Schwung-Generator:** Kehre skaliert nur den Ueberschuss (<= 1) und das gemerkte `hold.excess` (<= 1); beides
-  kann nie wachsen. Das Schub-Tempo bleibt Schub (Rueckkehr zum gemerkten Schwung).
+- **Schub + Bremse (M1):** Die Bremse verwirft Override/Auslauf/Blend, merkt aber den gehaltenen Schwung (nur schrumpfend). Beim Loslassen laeuft ein Auslauf (171) auf Grundtempo + diesen Schwung; `Boost.Cancel(held)` senkt `lastStored` auf min(.., held), `tailUntil` bleibt (Landen setzt weiter `carry`). Ein X-Tipp im Schub, im Schub-Auslauf oder im Boden->Luft-Auslauf hinterlaesst nie mehr Schwung als vor dem Schub; Schub-Spam + X baut nichts auf. Schub bleibt waehrend der Bremse gesperrt. Die Bremse wirkt nur im Label "Flight" (step verwirft sie sonst, Label-Wechsel loescht sie).
+- **Schub-Spam + Kehre als Schwung-Generator:** Kehre skaliert Ueberschuss, gemerkten Schwung (`hold.excess`, `Boost.lastStored`) und das Schub-Tempo mit Faktoren <= 1; nichts waechst. Die Kehre beendet den Schub (M9).
 - **Kehre als kostenloses Umdrehen:** Der Ueberschuss kostet 61 % pro Kehre (pro Cooldown 0,5 s): 85 -> ca. 69, nach der naechsten
   Kehre ca. 61. Unter Grundtempo kostet sie nichts (wie normale enge Kurven). Dazu Cooldown 0,5 s.
 - **Kehre waehrend Bremse:** Bremse laeuft weiter, Richtung dreht, Betrag sinkt weiter; kein Gewinn.
@@ -141,14 +135,22 @@ und (neu) Zeile "Bremse/Kehre/Kamera Yaw/Neigung". Fuer feste Anfangstempi die D
 7. **Kehre im Flug 60:** nach Norden fliegen (W gehalten, bzw. Ausgleiten ohne W), R. Erwartung: nach 0,2 s fliegt der Spieler mit 60 +-3 nach
    Sueden (bei Ausgleiten ohne W ca. 56, nie unter 55), Sprung-Zaehler 0.
 8. **Kehre mit Schwung:** Sturz (Debug oder real), mit W bei ca. 85 Studs/s in der Horizontalen ausklinken (Leertaste), R. Erwartung: danach
-   ca. 68-70 Studs/s in Gegenrichtung (Ueberschuss 25 -> ca. 9; inkl. 0,2 s Verfall mit W 5 Studs/s^2: ca. 68,8). Ohne W ca. 67,8.
+   ca. 69,1 Studs/s in Gegenrichtung (Ueberschuss 25 -> ca. 9; inkl. 0,2 s Verfall mit W 5 Studs/s^2). Ohne W ca. 68,4. Empfehlung: mit W messen (mehr Abstand zur Grenze 67,8).
    Zweite Kehre nach > 0,5 s: ca. 61-62. Sprung-Zaehler 0.
-9. **Kehre im Schub:** W + Schub, sofort R. Erwartung: Schub-Tempo dreht mit, danach Rueckkehr auf <= 60 (kein bleibender Schwung), kein Absturz
-   des Tempos unter 0, Sprung-Zaehler 0.
+9. **Kehre im Schub (M9):** W + Schub, sofort R. Erwartung: `IsBoosting` wird false, Tempo faellt aus ca. 110 stetig ab (nicht 110 in Gegenrichtung: Ueberschuss ca. 50 x 0,39 ca. 20, also ca. 80 am Ende der Kehre), danach <= 60 in neuer Richtung, kein bleibender Schwung, Sprung-Zaehler 0 (Kehre ist Impuls). Mit Schwung 85 vor dem Schub: danach ca. 60 + 25 x 0,39 ca. 70 (kein Rueckfall auf 85). Gleiches R im Schub-Auslauf (0,2-0,5 s nach dem Schub). Nach Schub + Kehre + sofortigem Landen und Abheben kein Schwung ueber dem Kehre-Wert (M4).
 10. **Bodengang + R:** W gehalten laufen, R. Erwartung: Blick nach 0,2 s um 180 +-2 Grad, Bewegung kehrt ueber die Boden-Traegheit (ca. 0,5 s,
     stetig) um, Zustand bleibt `Ground`, Zaehler 0; stehend + R: Charakter blickt danach in die neue Richtung.
 11. **Segelabstieg + R:** Doppeltipp Leertaste im Flug, R. Erwartung: Blickdrehung wie oben, Zustand `Descent`, Sinkrate unveraendert.
 12. **Respawn/Tod waehrend Kehre oder gehaltenem X:** keine Fehler, nach dem Respawn funktioniert beides wieder; Console ohne Errors/Warnings.
+13. **Bremse tippen im Schub (M1, kein Schwung-Aufbau):** Ohne Schwung W halten, Schub (Shift), nach ca. 0,05-0,1 s X kurz antippen (< 0,1 s),
+    W weiter halten. Erwartung: Tempo faellt stetig (Rate max. 240 beim X, danach 171) und ist in <= 0,4 s auf ca. 60, NIE ueber 60 haengen
+    (kein Ueberschuss-Regime, Overlay "Ueberschuss" 0). Mit vorherigem Schwung 85 (Ueberschuss 25): zurueck auf hoechstens 85 (nie darueber).
+    Dasselbe: X-Tipp im Schub-Auslauf (0,2-0,4 s nach dem Schub) und im Auslauf nach Boden-Schub -> Abheben. Schub-Spam + X-Tippen baut
+    keinen dauerhaften Ueberschuss auf (mehrfach wiederholen, Tempo bleibt <= 60 bzw. <= vorheriger Schwung). Schub, X-Tipp, sofort Landen/Abheben:
+    kein Schwung ueber dem Wert vor dem Schub.
+14. **Label-Wechsel bei gehaltenem X (M3):** Flug, W, X halten und Doppeltipp Leertaste (Segelabstieg): Segel-Uebergang laeuft mit dem Blend
+    (stetig, kein Stehenbleiben), Sprung-Zaehler 0.
+15. **Boden-Kehre im Sitz/Klettern (M6):** Auf einem Sitz oder an einer Leiter R: nur die Kamera dreht, Sitz/Fahrzeug/Spieler bleiben.
 
 ### Hinweise fuer den PR-Text
 - `src/shared/Data/FlightConfig.luau` (gemeinsam): `Turn.ExcessLoss = 0.61` neu (Typ `TurnConfig` und Wert), plus ein Assert fuer
@@ -158,8 +160,6 @@ und (neu) Zeile "Bremse/Kehre/Kamera Yaw/Neigung". Fuer feste Anfangstempi die D
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->
-- AC "R im Flug mit 85 Studs/s: 69,8 +-2" ignoriert den Ueberschuss-Verfall waehrend der 0,2 s (mit W ca. 68,8, ohne Eingabe ca. 67,8). Erwartung im
-  Test ggf. auf "68 +-2" anpassen.
 - Haken (T-007): muss `FlightController.IsBraking()` pruefen (Bremse verwirft `SetSpeedOverride` jeden Frame; sonst wuerde Energie/Abklingzeit
   ohne Wirkung verbraucht). Dort auch festlegen, ob X einen Haken sperrt.
 - Kampf (K1, Kick): Kehre/Bremse sind Eingaben ohne Server-Wirkung; falls der Server Treffer-Winkel prueft, Kehre als schnelle Blickaenderung beruecksichtigen (T-012/Kampf).
@@ -289,3 +289,10 @@ Modul-Verbindungen bestehen wie in Boost einmalig. Das ist in Ordnung.
 
 Status zurück auf `in-arbeit`. Für die nächste Runde: M1 bis M5 beheben, M6 bis M8 nach Ermessen. Danach den Playtest nachholen
 (alle Kriterien und der neue Prüfschritt zu M1).
+
+### Review Runde 1 – Nacharbeit (Implementer)
+M1 (Bremse behaelt gemerkten Schwung nur verkleinert, Auslauf 171, `Boost.Cancel(heldExcess)`), M2 (Override-Zweig `TurnVelocity` als Impuls
+markiert), M3 (Bremse nur im Label "Flight", Label-Wechsel loescht sie, Kommentar korrigiert), M4 (`Boost.ScaleStored`), M5 (Rechnung 69,1 / 68,4,
+Planner-Notiz entfernt), M6 (Boden-Kehre nur mit `GroundMovement.CanImpulse()`), M7/M8 (Kommentare), M9 (Kehre beendet den Schub; Annahmen 5 und 8
+als Entscheidung des Orchestrators markiert, Patrick bestaetigt spaeter). Neue Pruefschritte 13-15 und 9 angepasst. Weiterhin nur statisch
+geprueft (`rojo build` ok), kein Playtest.

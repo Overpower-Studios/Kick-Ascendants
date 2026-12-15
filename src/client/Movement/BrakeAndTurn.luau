@@ -3,16 +3,19 @@
 --
 -- Vollbremsung: nur im Zustand "Flight". Solange X gehalten wird, verzoegert der FlightController (SetBrake) stetig mit der Rate
 -- Move.BaseSpeed / Brake.TimeToStop auf 0 (Eingabe ignoriert, KEIN Tempo-Sprung). Ein laufender Schub wird abgebrochen
--- (Boost.Cancel + SetBrake verwirft Override/Auslauf/Blend); waehrend der Bremse startet kein Schub (Boost.Trigger). Das
+-- (Boost.Cancel + SetBrake verwirft Override/Auslauf/Blend); der gemerkte Schwung bleibt erhalten und schrumpft nur (beim Loesen
+-- laeuft ein Auslauf darauf, kein Schub-Tempo wird Schwung); waehrend der Bremse startet kein Schub (Boost.Trigger). Das
 -- Anbremsen mit S (W3, Momentum.StepExcess) bleibt davon getrennt: S bremst nur den Ueberschuss mit der normalen Rampenrate,
 -- X bremst alles bis 0 mit der hoeheren Rate. Im Bodengang und im Segelabstieg ohne Wirkung.
 --
 -- Kehre: in allen Zustaenden. Die Kamera dreht in Turn.Duration gleichmaessig um 180 Grad (FlightCamera.AddRotation, pro
 -- Frame ein Teilwinkel nach der Uhr, Summe genau 180 Grad; Neigung bleibt). Abklingzeit Turn.Cooldown ab dem Druck. Im Flug
--- dreht die Flugrichtung mit der Kamera mit (FlightController.TurnVelocity, Betrag bleibt), der Ueberschuss schrumpft ueber
+-- dreht die Flugrichtung mit der Kamera mit (FlightController.TurnVelocity, Betrag bleibt), der Ueberschuss (und der gemerkte
+-- Schub-Schwung, Boost.ScaleStored) schrumpft ueber
 -- die ganze Kehre um Turn.ExcessLoss. Im Bodengang dreht zusaetzlich der Charakter selbst mit (Wurzel um die Hochachse); die
 -- Bewegung folgt der neuen Kamerarichtung ueber die normale Boden-Traegheit. Im Segelabstieg folgt der Charakter der Kamera
--- ohnehin; die Bewegung folgt ueber die normale Segel-Rampe. Die Kehre aendert den Zustand nie.
+-- ohnehin; die Bewegung folgt ueber die normale Segel-Rampe. Eine Kehre im Schub beendet ihn (Auslauf auf den geminderten
+-- Schwung). Die Kehre aendert den Zustand nie.
 
 local RunService = game:GetService("RunService")
 
@@ -24,10 +27,11 @@ local Boost = require(script.Parent.Boost)
 local FlightController = require(script.Parent.FlightController)
 local FlightDebugOverlay = require(script.Parent.FlightDebugOverlay)
 local FlightInput = require(script.Parent.FlightInput)
+local GroundMovement = require(script.Parent.GroundMovement)
 local MovementState = require(script.Parent.MovementState)
 
 local TURN_BINDING = "KickAscendantsTurn"
--- Vor der Flugkamera (Camera + 1), damit die Drehung im selben Frame sichtbar wird.
+-- Diese Bindung laeuft auf Camera - 1, also VOR der Flugkamera (Camera + 1): Die Drehung ist im selben Frame sichtbar.
 local TURN_PRIORITY = Enum.RenderPriority.Camera.Value - 1
 local HALF_TURN = math.pi -- rad; die Kehre ist per Definition 180 Grad
 local DEGREES_PER_RADIAN = 180 / math.pi
@@ -51,7 +55,7 @@ local function updateBrake()
 		if FlightController.SetBrake(rate) then
 			braking = true
 			-- Jeden Frame: ein im selben Frame gestarteter Schub (Eingabe-Reihenfolge) wird sicher abgebrochen.
-			Boost.Cancel()
+			Boost.Cancel(FlightController.GetBrakeHeld())
 		end
 	elseif braking then
 		braking = false
@@ -84,11 +88,18 @@ local function stepTurn()
 	if state == "Flight" then
 		-- Kosten ueber die ganze Kehre: Ueberschuss * (1 - ExcessLoss), anteilig pro Teilwinkel.
 		local factor = (1 - FlightConfig.Turn.ExcessLoss) ^ (delta / HALF_TURN)
-		FlightController.TurnVelocity(delta, factor)
+		local _, boostEnded = FlightController.TurnVelocity(delta, factor)
+		Boost.ScaleStored(factor)
+		if boostEnded then
+			-- Die Kehre beendet einen laufenden Schub (Auslauf auf den geminderten Schwung): IsBoosting false, Merker anpassen.
+			local held = FlightController.GetHeldMomentum()
+			Boost.Cancel(held)
+		end
 	elseif state == "Ground" then
 		local root = currentRoot
 		local humanoid = currentHumanoid
-		if root and humanoid and humanoid.Health > 0 then
+		-- Nur wenn GroundMovement die Bodenbewegung steuert (kein Sitzen, Klettern, Ragdoll): sonst dreht nur die Kamera.
+		if root and humanoid and humanoid.Health > 0 and GroundMovement.CanImpulse() then
 			-- Charakter mit der Kamera drehen (gleiche Konvention wie FlightCamera: rechts = negative Drehung um +Y). Nur die
 			-- Ausrichtung; die Geschwindigkeit bleibt (Boden-Traegheit, kein Impuls).
 			root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, -delta, 0) * root.CFrame.Rotation

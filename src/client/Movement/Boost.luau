@@ -209,13 +209,21 @@ function Boost.Trigger(): boolean
 	return true
 end
 
--- Bricht einen laufenden Schub ab (Vollbremsung, T-006): IsBoosting wird false, die Regeneration startet nach RegenDelay,
--- Auslauf-Merker (tailUntil/lastStored) werden verworfen. Die Energiekosten bleiben verbraucht (kein Rueckerstatten).
--- Das Tempo selbst raeumt der FlightController (SetBrake) ab. Ohne laufenden Schub nur der Merker-Reset.
-function Boost.Cancel()
+-- Bricht einen laufenden Schub ab (Vollbremsung, Kehre; T-006): IsBoosting wird false, die Regeneration startet nach RegenDelay.
+-- Die Energiekosten bleiben verbraucht (kein Rueckerstatten). Das Tempo selbst raeumt der FlightController ab (SetBrake bzw.
+-- TurnVelocity). `heldExcess`: noch gehaltener Schwung (Studs/s Ueberschuss, nach der Bremse bzw. Kehre); der gemerkte Schwung
+-- (lastStored) wird nie GROESSER, nur auf min(lastStored, heldExcess) gesenkt. tailUntil bleibt: Das Tempo kann noch Schub-Anteil
+-- enthalten, eine Landung setzt dann weiter die Grenze (carry) mit dem gesenkten Schwung. Ein X-Tipp hinterlaesst so nie mehr
+-- Schwung als vor dem Schub (T-004). Ohne laufenden Schub nur die Senkung des Merkers.
+function Boost.Cancel(heldExcess: number)
 	endBoost(os.clock())
-	tailUntil = -math.huge
-	lastStored = 0
+	lastStored = math.min(lastStored, math.max(heldExcess, 0))
+end
+
+-- Die Kehre (T-006) mindert den gemerkten Schwung des Schubs mit demselben Faktor wie den Ueberschuss im Controller (sonst
+-- umginge Schub -> Kehre -> Landen -> Abheben die Kehre-Kosten ueber lastStored/carry). factor in [0, 1].
+function Boost.ScaleStored(factor: number)
+	lastStored *= math.clamp(factor, 0, 1)
 end
 
 -- Rueckruf bei jedem gestarteten Schub (Debug-Messung). Gibt eine Funktion zurueck, die ihn entfernt.
