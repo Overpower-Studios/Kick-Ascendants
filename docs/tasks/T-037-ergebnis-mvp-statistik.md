@@ -10,6 +10,10 @@
 Am Matchende sieht jeder Spieler nicht nur Sieg/Niederlage und Endstand, sondern auch, was jeder Spieler beigetragen
 hat, und der beste Spieler wird hervorgehoben.
 
+**Hinweis aus dem T-035-Review:** `MatchStats` verwirft die Zähler eines Spielers, der das Spiel verlässt
+(`MatchStats.luau`, PlayerRemoving), und `snapshot()` enthält ihn dann nicht mehr. Hier bewusst entscheiden, z. B.
+Werte beim Verlassen während des Matches bis `Ended` aufbewahren und den Snapshot bei `Ended` einfrieren.
+
 ## Umfang
 - **Server** (`src/server/Modes/CrystalMode/CrystalOutcome.luau` + `src/server/Match/MatchStats.luau`):
   - Neue Funktion `MatchStats.pickBest(winnerTeamName: string?): number?` (UserId oder nil) nach der Regel unten.
