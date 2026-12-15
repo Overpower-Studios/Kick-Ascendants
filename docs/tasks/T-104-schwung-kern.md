@@ -1,6 +1,6 @@
 # T-104: Schwung-Kern im FlightController (Blend, Impulse, Sprung-Zähler)
 
-- **Status:** in-arbeit
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-104-schwung-kern
 - **Abhängig von:** T-002 (gemerged). Muss **vor** T-101 gemerged sein.
@@ -363,3 +363,63 @@ Task-Datei). **Wieder kein Studio-MCP:** Ich habe nur statisch geprüft, ohne Pl
 #### Für den Menschen vor dem Merge
 R1 beheben. Danach Playtest mit den Schritten 1-11 und dem zusätzlichen Kameradreh-Schritt aus R1. Script Analysis
 für alle sechs Lua-Dateien prüfen.
+
+### Runde 3 (2026-12-15)
+Urteil: **FREIGEGEBEN** (statisch; Bedingung: Playtest durch den Menschen vor dem Merge, siehe unten)
+
+Geprüft: `git diff 1a81012..43fa89c`. **Wieder kein Studio-MCP:** kein Playtest, keine Script Analysis. Kein
+Akzeptanzkriterium ist im Playtest bestätigt.
+
+**R1-R5 behoben:**
+- **R1** Das Retargeting verlängert den Blend nicht mehr. Die Rate wird nur noch erhöht
+  (`max(alt, Abstand/duration)`, FlightController.luau:221-226). Der Blend endet spätestens `duration` nach dem
+  Scharfstellen. Beim Lenken gibt es damit keinen Tiefpass mehr, und die Dauer ist begrenzt.
+- **R2** Die Mess-Zeitreihe zeigt jetzt Soll- und Ist-Tempo, und Schritt 4 hat den Hinweis zum gleichzeitigen Halten.
+- **R3** Die Debug-Tasten liegen auf Numpad 1-4.
+- **R4** `%.1f` ist umgesetzt.
+- **R5** Der warn-Text nennt jetzt bis zu 2 × Timeout.
+
+**Prüffragen:**
+- **Unstetiges Ende des Blends: nein.** Am Ende wechselt nur die Rate von der Blend-Rate auf die Standardrate.
+  `currentVelocity` bleibt stetig, weil `moveToward` jeden Schritt begrenzt. Nur die Beschleunigung springt, von
+  Blend-Rate auf 100 bzw. 171. Beide Werte liegen unter 600, der Sprung-Zähler schlägt also nicht an.
+  Mit den geplanten Dauern (BlendTime 1,0 s, ExitToFlightTime 0,8 s) bleibt die Blend-Rate auch bei 150 Studs/s
+  Höchsttempo (Abstand bis ~300) unter 375.
+- **Blend verpufft bei frühem Scharfstellen: tragbar, nicht blockierend.**
+  - Verpuffen kann er nur, wenn `BlendFromCurrent` *vor* der Zieländerung aufgerufen wird **und** in der
+    Zwischenzeit schon ein Abstand > 5 besteht. Bei gehaltenem W tritt das erst bei Kameraschwenks über ~160°/s auf.
+  - T-101/T-102/T-103 rufen den Blend beim Zustandswechsel auf, also im selben Frame, in dem der Provider das neue
+    Ziel liefert. Der nächste `step` stellt dann mit dem vollen Abstand scharf. Das ist verlässlich, auch in
+    beliebiger Reihenfolge innerhalb des Frames, weil `step` auf Heartbeat läuft.
+  - Aber auch im ungünstigen Fall bleibt es stetig: Der Rest läuft mit der Standardrate.
+  - Dieser Nutzungsvertrag sollte ausdrücklich im Kommentar stehen (siehe S1).
+
+#### Mängel
+**kritisch / wichtig:** keine.
+
+**klein:**
+- **S1** FlightController.luau, Kommentar an `BlendFromCurrent` – Den Nutzungsvertrag festhalten: „Aufrufen, wenn das
+  neue Ziel gilt (gleicher Frame wie der Zustands-/Provider-Wechsel); ein Aufruf *vor* der Zieländerung ist nur
+  verlässlich, solange `currentVelocity` dem alten Ziel bis auf `Blend.ArmThreshold` folgt.“ Das kann in T-101 erledigt werden.
+- **S2** FlightController.luau:222-224 und Task-Datei „Review-Runde 2: Behebung“ – Die Obergrenzen-Rechnung ist ungenau.
+  Der Abstand ist nicht ≤ 120: Nach Schub sind es 110 + 60 = 170, ab T-106 bis ~300. Die Aussagen „unter 600 ab
+  duration ≥ 0,2 s / 0,4 s“ stimmen deshalb nicht allgemein. Für die geplanten Dauern ist das unkritisch (siehe oben).
+  *Lösung:* In der Rechnung `Momentum.AbsoluteMaxSpeed` verwenden (ab T-106), oder Blend-Dauern < 0,6 s als
+  Planner-Hinweis festhalten.
+- **S3** Prüfanleitung – Es sind Reste der alten Tasten stehen geblieben: In Schritt 1 steht „B, bei W gehaltenem Tempo 60 …“
+  (richtig: Num 4), in Schritt 7 „… beim Drücken von V“ (richtig: Num 3).
+- **S4** Prüfschritt 7b prüft den Fall aus R1 nicht. Bei ruhig gehaltenem W wird der Blend nie scharf und verfällt nach
+  1 s, danach wird nur gelenkt. *Besser:* Num 3, W loslassen (Blend wird scharf), innerhalb von 0,5 s W wieder drücken
+  und gleichmässig die Kamera drehen. Erwartung: Spätestens 1 s nach dem Loslassen folgt die Flugrichtung der Kamera
+  wieder ohne Rückstand. Statisch habe ich das Verhalten bestätigt.
+- **S5** Numpad-Tasten: Ohne Numpad (Laptop) oder bei ausgeschaltetem NumLock kommen die Tasten eventuell nicht als
+  `Keypad*` an. Im Playtest prüfen. Umlegen geht über `InputConfig.Debug`, das ist dokumentiert.
+
+#### Für den Menschen vor dem Merge
+Die Freigabe beruht nur auf statischer Prüfung. Vor dem Merge:
+- Playtest mit Prüfschritten 1-11 (Tasten wie in S3 korrigiert lesen) und 7b in der Form aus S4.
+- Script Analysis für alle sechs Lua-Dateien ohne Warnungen.
+- Im PR-Text die shared-Änderungen nennen (FlightConfig: Debug.*, Blend.*, Setup.*; InputConfig: Debug.*) sowie
+  `FlightDebugTools.luau` und die Änderung an `init.client.luau`.
+
+Schlägt ein Kriterium fehl, geht der Task zurück auf `in-arbeit`.
