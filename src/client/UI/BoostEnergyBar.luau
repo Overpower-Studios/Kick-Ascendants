@@ -30,6 +30,11 @@ local LOW_COLOR = Color3.fromRGB(255, 90, 70) -- zu wenig Energie fuer einen Sch
 
 local BoostEnergyBar = {}
 
+-- Fuer den Stapel der unteren Mittelspalte (T-034): Hoehe der Leiste in virtuellen Pixeln.
+BoostEnergyBar.Layout = table.freeze({
+	Height = BAR_HEIGHT,
+})
+
 local started = false
 local connections: { RBXScriptConnection } = {}
 local gui: ScreenGui? = nil

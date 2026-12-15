@@ -1,6 +1,6 @@
 # T-034: Eigene Lebensleiste im HUD
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-034-lebensleiste-hud
 - **Abhängig von:** T-028 (CrystalHud.Layout), T-031 (keine Regeneration) – beide gemerged
@@ -74,10 +74,28 @@ Farben als benannte Konstanten oben im Modul (wie in CrystalHud). Rechenbeispiel
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien:** `src/client/UI/HealthBar.luau` (neu), `src/shared/Data/HudConfig.luau` (neu, shared, Abschnitt `Health`),
+`src/client/UI/BoostEnergyBar.luau` (nur `BoostEnergyBar.Layout = { Height }`), `src/client/init.client.luau` (eine Zeile).
+Standardanzeige: `SetCoreGuiEnabled(Health, false)` mit bis zu 10 Wiederholungen (pcall), da der Aufruf kurz nach Start fehlschlagen kann.
+
+**Test:** Rojo-Stand im Studio verifiziert, Playtest mit 1 Spieler; Client-Sampler (`execute_luau` Client) las Text/Füllung/Nachlauf/Farbe
+alle 0,05–0,5 s, Schaden/Tod per `execute_luau` Server (`TakeDamage`, `Health = …`, `MaxHealth = 150`).
+
+**Ergebnis pro Kriterium**
+- [x] Spawn: „100 / 100“, Füllung 1,0.
+- [x] `TakeDamage(25)`: „75 / 100“ und Füllung 0,75 im ersten Messpunkt nach dem Schaden (<0,1 s). Nachlauf blieb ca. 0,4 s bei 1,0, erreichte 0,75 nach ca. 0,7 s.
+- [x] Health 30/100: Normalfarbe (0,37/0,84/0,47); 29/100: Warnfarbe (1/0,35/0,27).
+- [x] Keine Regeneration: nach Schaden stand die Leiste über 12 s unverändert (125/150 bzw. 75/100).
+- [x] `MaxHealth = 150; Health = 150`: „150 / 150“, Füllung 1,0, Nachlauf 1,0.
+- [x] Tod: Leiste unsichtbar nach <0,2 s (Health=0 → 0,15 s im Messraster); Respawn nach ca. 10 s mit „100 / 100“. Drei Tode nacheinander, danach ein `TakeDamage(20)`: genau 1 Aufblitzen gemessen.
+- [x] Standardanzeige: `GetCoreGuiEnabled(Health)` = false. Optisch nicht per Screenshot geprüft (Studio-Playtest zeigt die Core-Leiste ohnehin nur teils).
+- [~] Layout Phone: im Device Simulator **nicht** geprüft (nur Desktop-Viewport 1495×706 gemessen: Lebensleiste y 580,5–598,1, Schubleiste y 602,1–617,8, x 678,5–815,8 → 4 px Abstand, keine Überlappung). Rechnerisch aus CrystalHud.Layout (unterer Abstand 110 virt. px): Hochkant 401×778 (Skalierung 1,08): y ≈ 640–659, x ≈ 125–276; quer 750×381 (Skalierung 0,7, geklemmt): y ≈ 291–304, x ≈ 326–424. Gleiche Breite/Mitte wie Schubleiste, Joystick/Knöpfe liegen ausserhalb. Einlager-Hinweis mit `CarriedCrystals = 10` nicht visuell geprüft.
+- [~] Matchende-Overlay: nicht live geprüft; HealthBar hat DisplayOrder 3 (CrystalHud 6, dort liegt das Overlay) → liegt darunter.
+- [x] Console: keine Errors/Warnings von HealthBar. Vorhanden (nicht von T-034): „Infinite yield … PlayerModule“ aus MovementState (Line 151) bei Spawn/Respawn, ContentId-Warnung 203785492.
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- Device-Simulator-Test (quer/hochkant, Einlager-Hinweis) und Matchende-Overlay stehen noch aus (menschlich prüfen).
+- MovementState.disableDefaultControls: Infinite yield auf PlayerModule bei jedem Respawn (Patrick).
 
 ## Review
 <!-- reviewer -->
