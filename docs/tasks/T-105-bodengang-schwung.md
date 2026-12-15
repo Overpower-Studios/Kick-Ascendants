@@ -1,6 +1,6 @@
 # T-105: Bodengang mit Schwung (Trägheit, Lande-Schwung, Boden-Überschuss)
 
-- **Status:** umgesetzt
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-105-bodengang-schwung
 - **Abhängig von:** T-103 (Sturzflug zum Testen der Landung; bringt T-101/T-102/T-104/T-106 mit)
@@ -256,3 +256,39 @@ Zusätzlich geprüft:
    ergänzen, falls gewünscht.
 
 Auflagen nach Behebung: manueller Studio-Playtest aller zehn Kriterien plus Prüfschritte 4b und 11; Bestätigung der Annahmen 1–5 durch Patrick.
+
+### Review Runde 3 (2026-12-15)
+Urteil: **FREIGEGEBEN** (mit Auflagen)
+
+Geprüft: `git diff 0f56eb1..eb0e9d6` (nur `GroundMovement.luau` und Task-Datei), statisch; `rojo build` fehlerfrei. Weiterhin kein Studio-Playtest.
+
+#### Mängel aus Runde 2
+| # | Ergebnis | Begründung |
+|---|---|---|
+| 1 Nicht-Lauf-Zweig / PlatformStanding | behoben | Zweig setzt weiter `WalkSpeed = Walk.Speed × Multiplikator` und `Move(inputDirection())` (Klettern/Schwimmen wieder bedienbar). Zustandstest entfällt im ersten Frame nach `Enter` (`impulsePending`) und bei `PlatformStanding` mit `PlatformStand == false` – unabhängig von der Heartbeat-Reihenfolge. `SeatPart` wird davon getrennt weiter geprüft, ein Impuls im Sitz schaltet die Constraint also nicht ein. Lande-Impuls wird im ersten Frame physisch geschrieben (Soll = Ist), keine Delle mehr aus diesem Pfad. |
+| 2 Sägezahn an der Wand | behoben | Nach `BlockedTime` Begrenzung auf `max(along, 0) + BlockedSpeedGap`; frontal gegen die Wand pendelt sich das Soll ruhig bei 8 ein (Rampe hebt, Begrenzung senkt im selben Frame, Änderung ≈ 0). Hysterese: Freigabe erst bei Lücke ≤ 4. Kein Tempo-Gewinn beim Loslösen (höchstens Ist + 8, Kraft begrenzt), kein Kleben (Reibung ≈ 45 × Masse < Schwerkraft). An Stufen wirkt die Begrenzung praktisch nicht (Ist + 8 ≥ Lauftempo). Begrenzung wird nur geflaggt, nicht physisch geschrieben (Reihenfolge `if isImpulse … elseif` korrekt). |
+
+**`BLOCKED_RELEASE_FACTOR = 0.5` – Magic Number?** Nein im Sinne von CLAUDE.md: benannte, kommentierte Modulkonstante der Regel-Logik
+(Hysterese-Anteil, relativ zum Config-Wert `Walk.BlockedSpeedGap`), gleiche Kategorie wie `MIN_WALK_SPEED` oder `VERTICAL_AXIS_LIMIT` in
+`Momentum`. Kein Balancing-Wert, der getunt werden soll. Soll er doch getunt werden, gehört er als `Walk.BlockedReleaseFactor` nach
+`FlightConfig` (siehe Kosmetisch 2).
+
+**Regressionen:** keine gefunden. Flug-Schritt (A1, W2–W5, K1), `Descent`, `MovementState`, T-103-Ausklink-Übergang in dieser Runde unberührt;
+Ownership, `--!strict`, keine Remotes, Aufräumen bei Respawn unverändert korrekt.
+
+#### Akzeptanzkriterien
+Alle zehn: **nicht prüfbar** ohne Studio; rechnerisch bzw. logisch erfüllt (siehe Runde 1/2). Kriterium 4 (Treppe/Rampe) bleibt das
+Haupt-Risiko der Plane-Constraint und muss im Playtest bestätigt werden.
+
+#### Mängel
+**Kosmetisch** (blockieren nicht)
+1. `docs/tasks/T-105-bodengang-schwung.md` Prüfschritt 4 („Soll folgt nach ca. 0,15 s dem Ist“) und 4b („zeigt ‚Boden-Soll‘ (nahezu) das Ist“)
+   sowie Kommentar `src/client/Movement/GroundMovement.luau:266-267` („folgt das Soll dem Ist“) beschreiben noch Runde 2: jetzt gilt
+   Soll = Ist + `Walk.BlockedSpeedGap` (frontal an der Wand ≈ 8). Beim nächsten Anfassen angleichen.
+2. `src/client/Movement/GroundMovement.luau:42` – `BLOCKED_RELEASE_FACTOR` bei Bedarf als Tuning-Wert nach `FlightConfig.Walk` verschieben.
+
+#### Auflagen
+- Manueller Studio-Playtest aller zehn Kriterien plus Prüfschritte 4b, 5 (Soll/Ist-Abstand in den ersten 0,1 s), 7 und 11 vor dem Merge;
+  Ergebnis in der Task-Datei nachtragen.
+- Patrick bestätigt die Annahmen 1–5 (Abschnitt „Annahmen“) und die neuen Werte `Walk.MaxForce`/`BlockedSpeedGap`/`BlockedTime`.
+- PR-Text erwähnt die shared-Änderungen an `FlightConfig.luau` (vorbereitet unter „Hinweise für den PR-Text“).
