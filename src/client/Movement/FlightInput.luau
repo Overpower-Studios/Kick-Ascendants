@@ -184,6 +184,8 @@ function FlightInput.Start()
 			FlightInput.NotifyActionPressed("Ascend")
 		elseif input.KeyCode == InputConfig.Keyboard.Boost then
 			FlightInput.NotifyActionPressed("Boost")
+		elseif input.KeyCode == InputConfig.Keyboard.Turn then
+			FlightInput.NotifyActionPressed("Turn")
 		end
 	end)
 end

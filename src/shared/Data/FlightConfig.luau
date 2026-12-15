@@ -57,6 +57,7 @@ export type BrakeConfig = {
 export type TurnConfig = {
 	Duration: number,
 	Cooldown: number,
+	ExcessLoss: number,
 }
 
 export type DashConfig = {
@@ -227,6 +228,7 @@ local config: FlightConfig = {
 	Turn = table.freeze({
 		Duration = 0.2, -- s; Dauer der 180-Grad-Drehung -- Tuning (R)
 		Cooldown = 0.5, -- s; Abklingzeit Kehre -- Tuning (P)
+		ExcessLoss = 0.61, -- Anteil des Ueberschusses, den eine ganze Kehre (180 Grad) kostet; = 1 - e^(-TurnExcessLossPerRad * pi), wie eine normale 180-Grad-Kurve -- Tuning (P)
 	}),
 
 	Dash = table.freeze({
@@ -391,6 +393,15 @@ assert(
 assert(
 	config.Debug.TestDiveSpeed > config.Debug.TestMomentumSpeed and config.Debug.TestDiveSpeed <= config.Momentum.MaxDiveSpeed,
 	"FlightConfig: Debug.TestDiveSpeed muss ueber Debug.TestMomentumSpeed und hoechstens bei Momentum.MaxDiveSpeed liegen"
+)
+
+assert(
+	config.Brake.TimeToStop > 0
+		and config.Turn.Duration > 0
+		and config.Turn.Cooldown >= config.Turn.Duration
+		and config.Turn.ExcessLoss >= 0
+		and config.Turn.ExcessLoss < 1,
+	"FlightConfig: Brake.TimeToStop und Turn.Duration muessen > 0, Turn.Cooldown >= Turn.Duration (keine ueberlappenden Kehren), Turn.ExcessLoss in [0, 1) sein"
 )
 
 return table.freeze(config)

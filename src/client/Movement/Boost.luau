@@ -192,6 +192,10 @@ function Boost.Trigger(): boolean
 		return false
 	end
 	local state = MovementState.Get()
+	-- Waehrend der Vollbremsung (T-006, nur im Flug) startet kein Schub: er wuerde sofort abgebrochen, aber Energie kosten.
+	if state == "Flight" and (FlightController.IsBraking() or FlightInput.IsActionDown("Brake")) then
+		return false
+	end
 	local ok = if state == "Ground" then triggerGround() elseif state == "Descent" then triggerDescent() else triggerFlight()
 	if not ok then
 		return false
@@ -203,6 +207,15 @@ function Boost.Trigger(): boolean
 		task.spawn(callback)
 	end
 	return true
+end
+
+-- Bricht einen laufenden Schub ab (Vollbremsung, T-006): IsBoosting wird false, die Regeneration startet nach RegenDelay,
+-- Auslauf-Merker (tailUntil/lastStored) werden verworfen. Die Energiekosten bleiben verbraucht (kein Rueckerstatten).
+-- Das Tempo selbst raeumt der FlightController (SetBrake) ab. Ohne laufenden Schub nur der Merker-Reset.
+function Boost.Cancel()
+	endBoost(os.clock())
+	tailUntil = -math.huge
+	lastStored = 0
 end
 
 -- Rueckruf bei jedem gestarteten Schub (Debug-Messung). Gibt eine Funktion zurueck, die ihn entfernt.
