@@ -1,0 +1,303 @@
+--!strict
+-- Debug-Testhilfen fuer den Flug (T-104): Tasten, die die Funktionen des LAUFENDEN FlightController-Moduls aufrufen
+-- (ein require aus der Command Bar waere eine eigene Modul-Instanz ohne Session), plus eine Mess-Aufzeichnung
+-- fuer Zeitkriterien. Nur aktiv bei FlightConfig.Debug.ShowOverlay (Studio). Tasten: InputConfig.Debug.
+-- Messgenauigkeit: ein Frame (Heartbeat-Abtastung, Reihenfolge zum Controller-Schritt nicht festgelegt).
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = game:GetService("ReplicatedStorage").Shared
+local FlightConfig = require(Shared.Data.FlightConfig)
+local InputConfig = require(Shared.Data.InputConfig)
+
+local FlightController = require(script.Parent.FlightController)
+local FlightInput = require(script.Parent.FlightInput)
+local MovementState = require(script.Parent.MovementState)
+
+local player = Players.LocalPlayer
+
+-- Auswertungs-Schwellen (keine Balancing-Werte)
+local REACH_TOLERANCE = 2 -- Studs/s unter dem Grundtempo gilt als "Grundtempo erreicht"
+local STOP_SPEED = 1 -- Studs/s; darunter gilt das Tempo als "steht"
+local LOG_INTERVAL = 0.1 -- s; Abstand der Zeitreihen-Zeilen im Output
+
+local FlightDebugTools = {}
+
+type Sample = { t: number, speed: number, velocity: Vector3, actual: number }
+
+local measurement: {
+	armedMove: Vector3,
+	armedAt: number,
+	t0: number?,
+	samples: { Sample },
+	label: string,
+}? = nil
+
+local function startMeasurement(label: string, immediate: boolean)
+	local now = os.clock()
+	measurement = {
+		armedMove = FlightInput.GetMove(),
+		armedAt = now,
+		t0 = if immediate then now else nil,
+		samples = {},
+		label = label,
+	}
+	if immediate then
+		print(("[Messung %s] laeuft ab jetzt %.1f s"):format(label, FlightConfig.Debug.MeasureSeconds))
+	else
+		print(("[Messung %s] scharf: startet beim naechsten Eingabewechsel (max. %.1f s)"):format(
+			label,
+			FlightConfig.Debug.MeasureArmSeconds
+		))
+	end
+end
+
+local function finishMeasurement(m: { samples: { Sample }, label: string })
+	local samples = m.samples
+	-- Minimum des Tempos (bei W -> S der Durchgang durch 0)
+	local minSpeed, minT = math.huge, 0
+	for _, sample in samples do
+		if sample.speed < minSpeed then
+			minSpeed, minT = sample.speed, sample.t
+		end
+	end
+	local reachSpeed = FlightConfig.Move.BaseSpeed - REACH_TOLERANCE
+	local tReach: number? = nil
+	local tStop: number? = nil
+	for _, sample in samples do
+		if tStop == nil and sample.speed < STOP_SPEED then
+			tStop = sample.t
+		end
+		if tReach == nil and sample.t >= minT and sample.speed >= reachSpeed then
+			tReach = sample.t
+		end
+	end
+	local lines = { ("[Messung %s] Zeit t=0 ab Eingabewechsel/Ausloesung; Zeilen alle %.1f s:"):format(m.label, LOG_INTERVAL) }
+	local nextLog = 0
+	for _, sample in samples do
+		if sample.t >= nextLog then
+			nextLog += LOG_INTERVAL
+			table.insert(
+				lines,
+				("  t=%.2f  Soll=%.1f  Ist=%.1f  v=(%.1f, %.1f, %.1f)"):format(
+					sample.t,
+					sample.speed,
+					sample.actual,
+					sample.velocity.X,
+					sample.velocity.Y,
+					sample.velocity.Z
+				)
+			)
+		end
+	end
+	table.insert(
+		lines,
+		("  Auswertung: min Tempo %.1f bei t=%.2f s; t(Tempo < %d) = %s; t(Tempo >= %.0f nach dem Minimum) = %s"):format(
+			minSpeed,
+			minT,
+			STOP_SPEED,
+			if tStop then ("%.2f s"):format(tStop) else "nie",
+			reachSpeed,
+			if tReach then ("%.2f s"):format(tReach) else "nie"
+		)
+	)
+	print(table.concat(lines, "\n"))
+end
+
+
+-- ---------------------------------------------------------------------------
+-- Abheb-Aufzeichnung (T-101): startet bei jedem Wechsel Ground -> Flight (Doppeltipp) und schreibt nach
+-- TakeoffMeasureSeconds eine Zeitreihe (alle LOG_INTERVAL s) mit relativer Hoehe, waagrechtem Soll/Ist-Tempo,
+-- Vertikaltempo und dem Sprung-Zaehler-relevanten Soll. t = 0 ist der Zustandswechsel (Rueckruf im selben Frame wie der
+-- zweite Tipp, daher entspricht der Zeitstempel dem Tipp).
+-- ---------------------------------------------------------------------------
+
+type TakeoffSample = { t: number, height: number, sollH: number, istH: number, sollY: number, istY: number }
+
+local takeoffRecording: { t0: number, y0: number, samples: { TakeoffSample } }? = nil
+
+local function onTakeoffHeartbeat()
+	local rec = takeoffRecording
+	if rec == nil then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root == nil or not root:IsA("BasePart") then
+		takeoffRecording = nil
+		return
+	end
+	local t = os.clock() - rec.t0
+	local soll = FlightController.GetVelocity()
+	local ist = root.AssemblyLinearVelocity
+	table.insert(rec.samples, {
+		t = t,
+		height = root.Position.Y - rec.y0,
+		sollH = Vector3.new(soll.X, 0, soll.Z).Magnitude,
+		istH = Vector3.new(ist.X, 0, ist.Z).Magnitude,
+		sollY = soll.Y,
+		istY = ist.Y,
+	})
+	if t < FlightConfig.Debug.TakeoffMeasureSeconds then
+		return
+	end
+	takeoffRecording = nil
+	local lines = { ("[Messung Abheben] t=0 = Zustandswechsel; Hoehe relativ zum Wechsel; Zeilen alle %.1f s:"):format(LOG_INTERVAL) }
+	local nextLog = 0
+	local firstSollH = rec.samples[1].sollH
+	local peak, tPeak, hAt035 = -math.huge, 0, 0
+	local hoverMin, hoverMax = math.huge, -math.huge
+	for _, sample in rec.samples do
+		if sample.height > peak then
+			peak, tPeak = sample.height, sample.t
+		end
+		if sample.t <= FlightConfig.Debug.TakeoffHeightTime then
+			hAt035 = sample.height
+		end
+		-- Schwebe-Fenster: ab 1 s (Anstieg und Auslauf vorbei) bis zum Ende
+		if sample.t >= FlightConfig.Debug.TakeoffHoverFrom then
+			hoverMin = math.min(hoverMin, sample.height)
+			hoverMax = math.max(hoverMax, sample.height)
+		end
+		if sample.t >= nextLog then
+			nextLog += LOG_INTERVAL
+			table.insert(
+				lines,
+				("  t=%.2f  Hoehe=%+.2f  waagr. Soll=%.1f Ist=%.1f  vertikal Soll=%+.1f Ist=%+.1f"):format(
+					sample.t,
+					sample.height,
+					sample.sollH,
+					sample.istH,
+					sample.sollY,
+					sample.istY
+				)
+			)
+		end
+	end
+	table.insert(
+		lines,
+		("  Auswertung: waagr. im ersten Frame Soll %.1f Ist %.1f; Hoehe bei t<=%.2f: %+.2f; Scheitel %+.2f bei t=%.2f; Schwebe-Schwankung (t>=%.1f s): %.2f Studs"):format(
+			firstSollH,
+			rec.samples[1].istH,
+			FlightConfig.Debug.TakeoffHeightTime,
+			hAt035,
+			peak,
+			tPeak,
+			FlightConfig.Debug.TakeoffHoverFrom,
+			if hoverMax >= hoverMin then hoverMax - hoverMin else 0
+		)
+	)
+	print(table.concat(lines, "\n"))
+end
+
+local function onMovementChanged(newState: string, oldState: string)
+	if newState == "Flight" and oldState == "Ground" then
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			takeoffRecording = { t0 = os.clock(), y0 = root.Position.Y, samples = {} }
+			print("[Messung Abheben] laeuft ab jetzt " .. FlightConfig.Debug.TakeoffMeasureSeconds .. " s")
+		end
+	end
+end
+
+
+-- Sprunghoehe im Bodengang (T-101): Luftphase von Verlassen bis Beruehren des Bodens. Gibt die maximale Hoehe ueber
+-- der Startposition aus (Kriterium: Einzeltipp-Sprung 7,2 +-1). Luftphasen unter Debug.JumpMinHeight (Stufen, kleine
+-- Faelle) und solche, die in den Flug muenden, werden verworfen.
+local airborne: { startY: number, maxY: number }? = nil
+
+local function onJumpHeartbeat()
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if humanoid == nil or root == nil or not root:IsA("BasePart") or not MovementState.Is("Ground") then
+		airborne = nil
+		return
+	end
+	local y = root.Position.Y
+	local inAir = humanoid.FloorMaterial == Enum.Material.Air
+	local current = airborne
+	if inAir and current == nil then
+		-- Startposition = Hoehe im letzten Bodenframe (hier naeherungsweise die aktuelle Hoehe, 1 Frame spaeter)
+		airborne = { startY = y, maxY = y }
+	elseif inAir and current then
+		current.maxY = math.max(current.maxY, y)
+	elseif current then
+		airborne = nil
+		local height = current.maxY - current.startY
+		if height >= FlightConfig.Debug.JumpMinHeight then
+			print(("[Messung Sprung] max. Hoehe ueber Start: %.2f Studs"):format(height))
+		end
+	end
+end
+
+local function onHeartbeat()
+	local m = measurement
+	if m == nil then
+		return
+	end
+	local now = os.clock()
+	if m.t0 == nil then
+		if FlightInput.GetMove() ~= m.armedMove then
+			m.t0 = now
+		elseif now - m.armedAt > FlightConfig.Debug.MeasureArmSeconds then
+			print(("[Messung %s] abgebrochen: kein Eingabewechsel"):format(m.label))
+			measurement = nil
+			return
+		else
+			return
+		end
+	end
+	local t0 = m.t0 :: number
+	local t = now - t0
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local actual = if root and root:IsA("BasePart") then root.AssemblyLinearVelocity.Magnitude else 0
+	table.insert(m.samples, {
+		t = t,
+		speed = FlightController.GetSpeed(),
+		velocity = FlightController.GetVelocity(),
+		actual = actual,
+	})
+	if t >= FlightConfig.Debug.MeasureSeconds then
+		measurement = nil
+		finishMeasurement(m)
+	end
+end
+
+local function onInput(input: InputObject, gameProcessed: boolean)
+	if gameProcessed then
+		return
+	end
+	local keys = InputConfig.Debug
+	local dbg = FlightConfig.Debug
+	local code = input.KeyCode
+	if code == keys.TestOverride then
+		startMeasurement("Override", true)
+		print("SetSpeedOverride:", FlightController.SetSpeedOverride(dbg.TestOverrideSpeed, dbg.TestOverrideDuration))
+	elseif code == keys.TestUnflaggedJump then
+		print("DebugInjectUnflaggedJump:", FlightController.DebugInjectUnflaggedJump(Vector3.new(0, dbg.TestJumpSpeed, 0)))
+	elseif code == keys.TestBlend then
+		startMeasurement("Blend", false)
+		print("BlendFromCurrent:", FlightController.BlendFromCurrent(dbg.TestBlendDuration))
+	elseif code == keys.Measure then
+		startMeasurement("Eingabe", false)
+	end
+end
+
+-- Startet die Testhilfen (nur Studio/Overlay aktiv).
+function FlightDebugTools.Start()
+	if not FlightConfig.Debug.ShowOverlay then
+		return
+	end
+	UserInputService.InputBegan:Connect(onInput)
+	RunService.Heartbeat:Connect(onHeartbeat)
+	RunService.Heartbeat:Connect(onTakeoffHeartbeat)
+	RunService.Heartbeat:Connect(onJumpHeartbeat)
+	MovementState.OnChanged(onMovementChanged)
+end
+
+return FlightDebugTools
