@@ -15,6 +15,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrystalData = require(Shared.Data.CrystalMode)
 local FlightConfig = require(Shared.Data.FlightConfig)
 local Remotes = require(Shared.Remotes)
+local MatchStats = require(script.Parent.Parent.Parent.Match.MatchStats)
 local VaultService = require(script.Parent.VaultService)
 
 local TAG_CRYSTAL = "Crystal"
@@ -241,6 +242,7 @@ local function checkPickups()
 		end
 		if gained > 0 then
 			player:SetAttribute(ATTR_CARRIED, carriedOf(player) + gained)
+			MatchStats.add(player, "Collected", gained)
 			Remotes.CrystalFeedback:FireClient(player, CrystalData.FeedbackKind.Pickup, gained, lastPosition)
 		end
 	end

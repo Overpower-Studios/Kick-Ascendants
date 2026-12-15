@@ -12,6 +12,7 @@ local CrystalData = require(Shared.Data.CrystalMode)
 local InputConfig = require(Shared.Data.InputConfig)
 local Remotes = require(Shared.Remotes)
 local MatchService = require(script.Parent.Parent.Parent.Match.MatchService)
+local MatchStats = require(script.Parent.Parent.Parent.Match.MatchStats)
 local VaultService = require(script.Parent.VaultService)
 
 local TAG_VAULT = "Vault"
@@ -119,6 +120,7 @@ local function onTriggered(player: Player, vault: BasePart)
 	local amount = math.floor(carried)
 	player:SetAttribute(ATTR_CARRIED, 0)
 	VaultService.addCrystals(vault, amount)
+	MatchStats.add(player, "Deposited", amount)
 	Remotes.CrystalFeedback:FireClient(player, CrystalData.FeedbackKind.Deposit, amount, vault.Position)
 end
 

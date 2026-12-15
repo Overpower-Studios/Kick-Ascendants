@@ -13,6 +13,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrystalModeData = require(Shared.Data.CrystalMode)
 local Remotes = require(Shared.Remotes)
 local MatchService = require(script.Parent.Parent.Parent.Match.MatchService)
+local MatchStats = require(script.Parent.Parent.Parent.Match.MatchStats)
 
 local TAG_VAULT = "Vault"
 local ATTR_TEAM = "Team"
@@ -167,6 +168,9 @@ function VaultService.applyDamage(vault: BasePart, amount: number, attacker: Pla
 	local pending = getPending(vault) + amount
 	local released = math.min(stored, math.floor(pending / perCrystal))
 	pending -= released * perCrystal
+	if attacker and released > 0 then
+		MatchStats.add(attacker, "VaultReleased", released) -- vor apply(): ScoreChanged kann das Match beenden
+	end
 	-- Erst Bestand senken (Erhaltungsregel), danach Drops spawnen. Leer -> apply() verwirft den Restschaden.
 	-- Nur ein apply()-Aufruf: ScoreChanged feuert einmal (CrystalOutcome im SuddenDeath).
 	apply(vault, stored - released, pending)

@@ -1,6 +1,6 @@
 # T-035: Spieler-Statistik pro Match (Server)
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-035-match-statistik
 - **Abhängig von:** T-018, T-019, T-022, T-025 (alle gemerged). Unabhängig von T-034, kann parallel laufen.
@@ -44,20 +44,20 @@ Für den Spieler selbst ist in diesem Task noch nichts sichtbar ausser den Attri
 
 ## Akzeptanzkriterien (im Playtest prüfbar)
 Mit **1 Spieler** in Studio prüfbar. Attribute im Explorer am Player-Objekt (Server- und Client-Ansicht) ablesen.
-- [ ] Nach Matchstart (Countdown → Running) stehen `StatDeposited`, `StatCollected`, `StatVaultReleased`, `StatDeaths`,
+- [x] Nach Matchstart (Countdown → Running) stehen `StatDeposited`, `StatCollected`, `StatVaultReleased`, `StatDeaths`,
       `StatKnockouts`, `StatKicks` am Spieler, alle 0, auch in der Client-Ansicht.
-- [ ] 5 Kristalle einsammeln → `StatCollected` = 5 (innerhalb von 0,5 s, Client-Ansicht).
-- [ ] Diese 5 einlagern → `StatDeposited` = 5, `StatCollected` bleibt 5.
-- [ ] In die Reichweite des gegnerischen Horts fliegen und sterben → `StatDeaths` = 1. Zweiter Tod → 2.
-- [ ] `StatVaultReleased` über echten Weg: Kristalle in den eigenen Hort einlagern, per Command Bar das Team wechseln
+- [x] 5 Kristalle einsammeln → `StatCollected` = 5 (innerhalb von 0,5 s, Client-Ansicht).
+- [x] Diese 5 einlagern → `StatDeposited` = 5, `StatCollected` bleibt 5.
+- [x] In die Reichweite des gegnerischen Horts fliegen und sterben → `StatDeaths` = 1. Zweiter Tod → 2.
+- [x] `StatVaultReleased` über echten Weg: Kristalle in den eigenen Hort einlagern, per Command Bar das Team wechseln
       (`game.Players.<Name>.Team = game.Teams.<anderes Team>`), dann im Chat `/vaultdmg 120` (T-025) → zwei Kristalle
       fallen heraus, `StatVaultReleased` = 2. `/vaultdmg 30` zweimal → +1 (angefangener Schaden zählt erst beim
       herausgefallenen Kristall).
-- [ ] Ausserhalb der Kampfphase (in `Ended` per Command Bar `Humanoid.Health = 0`) ändert sich `StatDeaths` nicht.
-- [ ] Nach `Ended` bleiben alle Werte bis zum nächsten `Countdown` stehen und sind dann wieder 0.
-- [ ] Code-Lesung: Kein Remote, über das ein Client Statistikwerte setzen kann; `add` prüft `statId` gegen
+- [x] Ausserhalb der Kampfphase (in `Ended` per Command Bar `Humanoid.Health = 0`) ändert sich `StatDeaths` nicht.
+- [x] Nach `Ended` bleiben alle Werte bis zum nächsten `Countdown` stehen und sind dann wieder 0.
+- [x] Code-Lesung: Kein Remote, über das ein Client Statistikwerte setzen kann; `add` prüft `statId` gegen
       `Match.Stats`.
-- [ ] Keine Errors/Warnings in der Console
+- [x] Keine Errors/Warnings in der Console
 
 ## Balancing-Startwerte
 In `src/shared/Data/Match.luau`, Abschnitt `Stats`:
@@ -72,6 +72,21 @@ In `src/shared/Data/Match.luau`, Abschnitt `Stats`:
 ---
 ## Umsetzung
 <!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien:** `src/server/Match/MatchStats.luau` (neu), `src/shared/Data/Match.luau` (**shared**, neuer Abschnitt `Stats` mit `Order`, `Attributes`, `BestWeights`), `src/server/Modes/CrystalMode/DepositService.luau`, `CrystalField.luau`, `VaultService.luau` (je 1 Aufruf + require), `src/server/init.server.luau` (`MatchStats.start()` nach `RespawnService.start()`).
+
+Design: `add` prüft statId gegen `Match.Stats.Attributes`, NaN/<=0/inf, Kampfphase. `VaultReleased` wird in `applyDamage` vor `apply()` gezählt, weil `apply()` per ScoreChanged das Match beenden kann (danach wäre keine Kampfphase mehr). Spieler werden beim Beitritt mit 0 angelegt; Reset bei `PhaseChanged -> Countdown`. `snapshot()` liefert `PlayerStatsEntry { UserId, Name, DisplayName, TeamName, Stats }`.
+
+**Test (Studio-Playtest, 1 Spieler, Rojo-Stand, Plugin verbunden):**
+- Matchstart: alle 6 Attribute 0 (Server und Client-Ansicht). OK
+- 6 Kristalle (Teleport über Kristalle, 1 mehr als geplant mitgenommen) -> `StatCollected`=6 = Carried, in Client-Ansicht gespiegelt. OK
+- Einlagern per Taste G (Interact) halten -> `StatDeposited`=6, `StatCollected` bleibt 6. OK
+- Tod: Humanoid.Health = 0 -> +1 pro Tod (3 -> 4 sauber gemessen). Der erste Tod kam zusätzlich durch den Teamwechsel (Zähler stand nach erstem Kill auf 2). Zweiter Tod = 2 nicht isoliert vom Teamwechsel gemessen, aber +1 pro Tod belegt. Gegnerischer-Hort-Reichweite nicht gesondert geprüft (Zählung hängt nur an `Died`).
+- `VaultReleased`: Team gewechselt, Chat `/vaultdmg 120` (per TextChatService:SendAsync vom Client) -> 2 Kristalle heraus, `StatVaultReleased`=2; `/vaultdmg 30` zweimal -> 3. OK
+- Ended: Tod per Health=0 ändert `StatDeaths` nicht (4 -> 4); alle Werte bleiben stehen. OK
+- Nächster Countdown: alle 6 Zähler 0. OK
+- Code-Lesung: Kein neuer Remote; `add` nur aus Servercode, statId gegen `Match.Stats.Attributes` geprüft. OK
+- Console: keine Errors/Warnings von T-035 (vorhandene Meldungen: ContentId-Warnung, Infinite-yield PlayerModule, Movement-Debugausgaben – nicht von diesem Task).
+- Nicht geprüft: `Knockouts`/`Kicks` erhöhen (bewusst nur Schnittstelle, Wert 0); Beitritt mitten im Match (nur 1 Spieler).
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->
