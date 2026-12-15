@@ -5,6 +5,7 @@
 local MatchService = require(script.Parent.Parent.Match.MatchService)
 local CrystalField = require(script.CrystalField)
 local DepositService = require(script.DepositService)
+local CrystalOutcome = require(script.CrystalOutcome)
 local CrystalDrops = require(script.CrystalDrops)
 
 local CrystalMode = {}
@@ -16,7 +17,7 @@ local function onPhase(phase: MatchService.Phase)
 		CrystalField.clearAll()
 		CrystalField.spawnAll()
 		CrystalField.startPickup()
-	else
+	elseif phase ~= "SuddenDeath" then -- SuddenDeath: Feld und Aufsammeln laufen weiter
 		CrystalField.stopPickup()
 		CrystalField.clearAll()
 	end
@@ -29,6 +30,7 @@ function CrystalMode.start()
 	started = true
 	CrystalField.init()
 	DepositService.start()
+	CrystalOutcome.start()
 	CrystalDrops.start()
 	MatchService.PhaseChanged:Connect(onPhase)
 	onPhase(MatchService.getPhase())

@@ -78,8 +78,22 @@ end
 -- ---------------------------------------------------------------------------
 
 local toggleCallbacks: { () -> () } = {}
+local pressHandlers: { () -> boolean } = {}
 local lastAscendTap: number? = nil
 local started = false
+
+-- Registriert einen Rueckruf fuer JEDEN neuen Druck der Aktion Ascend (vor der Doppeltipp-Auswertung, synchron im
+-- Eingabe-Ereignis). Gibt der Rueckruf true zurueck, ist der Druck verbraucht: er zaehlt nicht fuer den Doppeltipp und
+-- der Doppeltipp-Zaehler wird zurueckgesetzt. Gibt eine Funktion zurueck, die den Rueckruf entfernt.
+function FlightInput.OnAscendPressed(handler: () -> boolean): () -> ()
+	table.insert(pressHandlers, handler)
+	return function()
+		local index = table.find(pressHandlers, handler)
+		if index then
+			table.remove(pressHandlers, index)
+		end
+	end
+end
 
 -- Meldet "Aktion gedrueckt" (Flanke). Nur Ascend wird ausgewertet. Zwei Drucke mit Abstand <= DoubleTapWindow loesen
 -- ToggleFlight aus; danach zaehlt der naechste Druck wieder als erster Tipp (dreifaches Tippen schaltet nur einmal).
@@ -91,6 +105,17 @@ function FlightInput.NotifyActionPressed(action: Action)
 	if isTextInputActive() then
 		lastAscendTap = nil
 		return
+	end
+	-- Zustands-Module (T-102: Segelabstieg) koennen den Druck vor der Doppeltipp-Logik verbrauchen. Ein verbrauchter
+	-- Druck ist weder erster noch zweiter Tipp; die Erkennung startet danach neu.
+	for _, handler in table.clone(pressHandlers) do
+		local ok, consumed = pcall(handler)
+		if not ok then
+			warn("FlightInput: Ascend-Rueckruf hat einen Fehler geworfen: " .. tostring(consumed))
+		elseif consumed then
+			lastAscendTap = nil
+			return
+		end
 	end
 	local now = os.clock()
 	local previous = lastAscendTap

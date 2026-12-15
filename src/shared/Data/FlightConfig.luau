@@ -6,6 +6,8 @@
 
 local RunService = game:GetService("RunService")
 
+local InputConfig = require(script.Parent.InputConfig)
+
 export type MoveConfig = {
 	BaseSpeed: number,
 	VerticalSpeed: number,
@@ -79,6 +81,18 @@ export type DebugConfig = {
 	TakeoffHeightTime: number,
 	TakeoffHoverFrom: number,
 	JumpMinHeight: number,
+	TransitionMeasureSeconds: number,
+}
+
+export type DescentConfig = {
+	SinkSpeed: number,
+	HorizontalSpeed: number,
+	BlendTime: number,
+	ExitToFlightTime: number,
+	ExitLockTime: number,
+	MinHeight: number,
+	GroundProbeLength: number,
+	ContactDistance: number,
 }
 
 export type BlendConfig = {
@@ -98,6 +112,7 @@ export type TakeoffConfig = {
 
 export type StatesConfig = {
 	StartState: "Ground" | "Flight",
+	AutoCatchFall: boolean,
 }
 
 export type SetupConfig = {
@@ -119,6 +134,7 @@ export type FlightConfig = {
 	Setup: SetupConfig,
 	Walk: WalkConfig,
 	Takeoff: TakeoffConfig,
+	Descent: DescentConfig,
 	States: StatesConfig,
 }
 
@@ -196,6 +212,7 @@ local config: FlightConfig = {
 		TakeoffHeightTime = 0.35, -- s; Zeitpunkt, an dem die Abheb-Hoehe laut Kriterium gelesen wird -- Tuning (P)
 		TakeoffHoverFrom = 1, -- s; ab hier zaehlt die Schwebe-Schwankung (Anstieg und Auslauf vorbei) -- Tuning (P)
 		JumpMinHeight = 1, -- Studs; Luftphasen im Bodengang unter dieser Hoehe werden nicht als Sprung geloggt -- Tuning (P)
+		TransitionMeasureSeconds = 3, -- s; Dauer der Uebergangs-Aufzeichnung (Output) nach jedem Zustandswechsel -- Tuning (P)
 	}),
 
 	Blend = table.freeze({
@@ -217,9 +234,31 @@ local config: FlightConfig = {
 		HopDuration = 0.25, -- s; Obergrenze der Dauer des Aufwaertsanteils (Anstieg endet frueher, sobald HopHeight erreicht ist) -- Tuning (P)
 	}),
 
+	Descent = table.freeze({
+		SinkSpeed = 12, -- Studs/s; Sinkrate im Segelabstieg -- Tuning (P)
+		HorizontalSpeed = 20, -- Studs/s; Gleittempo waagrecht (auch ohne Eingabe, GDD F19) -- Tuning (P)
+		BlendTime = 1.0, -- s; Einklappen/Auffangen: Zeit vom Ist-Tempo auf die Segel-Werte -- Tuning (P)
+		ExitToFlightTime = 0.8, -- s; Ausklinken: Zeit vom Ist-Tempo auf das Flug-Ziel -- Tuning (P)
+		ExitLockTime = 0.35, -- s; Sperre fuer den Ausklink-Tipp nach jedem Eintritt; muss > InputConfig.DoubleTapWindow sein -- Tuning (P)
+		MinHeight = 8, -- Studs Fusshoehe; darunter kein Segeln/Auffangen; muss > Walk.JumpHeight sein -- Tuning (P)
+		GroundProbeLength = 1000, -- Studs; Laenge des Bodenstrahls; kein Treffer = "sehr hoch" -- Tuning (P)
+		ContactDistance = 1, -- Studs Fusshoehe; bis hierhin gilt der Boden als beruehrt (Aufsetzen) -- Tuning (P)
+	}),
+
 	States = table.freeze({
 		StartState = "Ground" :: "Ground" | "Flight", -- Zustand beim Spawn: "Ground" | "Flight" (GDD F14)
+		AutoCatchFall = true, -- bool; Fall aus Hoehe im Bodengang geht in den Segelabstieg ueber (GDD F16b)
 	}),
 }
+
+-- Abhaengigkeiten zwischen Werten (sonst bricht Tuning still die Doppeltipp-/Segel-Logik).
+assert(
+	config.Descent.ExitLockTime > InputConfig.DoubleTapWindow,
+	"FlightConfig: Descent.ExitLockTime muss groesser als InputConfig.DoubleTapWindow sein (Ausklink-Tipp vs. Doppeltipp)"
+)
+assert(
+	config.Descent.MinHeight > config.Walk.JumpHeight,
+	"FlightConfig: Descent.MinHeight muss groesser als Walk.JumpHeight sein (sonst loest ein normaler Sprung das Auffangen aus)"
+)
 
 return table.freeze(config)

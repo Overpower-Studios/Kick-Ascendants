@@ -31,6 +31,7 @@ local CrystalMode = {
 	VaultDefenseRange = 25,
 	VaultDefenseDamage = 25,
 	VaultDefenseInterval = 1.0,
+	VaultAlertCooldown = 3, -- Sekunden, max. 1 VaultAlert pro Hort
 
 	-- Trage-Anzeige ueber Spielern (T-029)
 	OverheadMaxDistance = 300,
@@ -39,6 +40,9 @@ local CrystalMode = {
 	DropScatterRadius = 6,
 	DropLifetime = 15,
 	CountsCarriedAtEnd = false,
+
+	-- Minimap (T-030)
+	MinimapUpdateRate = 10, -- Hz, feste Aktualisierungsrate der Marker
 }
 
 -- Geschwindigkeits-Multiplikator für `carried` getragene Kristalle.

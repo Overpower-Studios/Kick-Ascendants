@@ -4,6 +4,7 @@
 
 local FlightCamera = require(script.Camera.FlightCamera)
 local FlightController = require(script.Movement.FlightController)
+local Minimap = require(script.UI.Minimap)
 local FlightDebugTools = require(script.Movement.FlightDebugTools)
 local MovementState = require(script.Movement.MovementState)
 
@@ -12,7 +13,7 @@ local DepositPromptVisibility = require(script.UI.DepositPromptVisibility)
 FlightCamera.Start()
 MovementState.Start()
 FlightController.Start()
-
 require(script.UI.CarryOverhead).Start()
+Minimap.Start()
 DepositPromptVisibility.Start()
 FlightDebugTools.Start()
