@@ -32,7 +32,7 @@ am Ende erscheint das Ergebnis, und er wird gewarnt, wenn ein eigener Hort angeg
 - [x] Nach Einlagern ändert sich der Teamscore im HUD innerhalb von 0,5 s.
 - [x] Trage-Anzeige folgt `CarriedCrystals` innerhalb von 0,2 s und zeigt kein „/ Maximum“; bei 9 kein Hinweis, ab 10 erscheint der Einlager-Hinweis; auch 3-stellige Werte (per Command Bar 120) passen ins Feld.
 - [x] Während der Respawn-Wartezeit wird ein Countdown angezeigt, der bei 0 endet, wenn der Spieler erscheint.
-- [x] Bei Hort-Schaden (Debug-Befehl aus T-025) sehen nur Spieler des betroffenen Teams das Warnbanner.
+- [ ] Bei Hort-Schaden (Debug-Befehl aus T-025) sehen nur Spieler des betroffenen Teams das Warnbanner.
 - [x] Bei Matchende sehen Gewinner „Sieg“, Verlierer „Niederlage“, bei Draw beide „Unentschieden“, jeweils mit Endstand.
 - [x] Im Device-Emulator (Phone, Querformat) sind alle Elemente vollständig sichtbar und überlappen sich nicht.
 - [x] Keine Errors/Warnings in der Console
