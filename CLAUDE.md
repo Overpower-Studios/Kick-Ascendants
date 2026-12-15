@@ -26,7 +26,8 @@ Subagents können keine weiteren Subagents starten – orchestriert wird immer a
 1. **Code nur in `src/` als Datei bearbeiten, nie per Studio-MCP.** Rojo synct Dateien → Studio;
    Änderungen in Studio gehen verloren. Studio-MCP nur zum Lesen, Playtesten, Console-Output.
 2. **Nie auf `main` committen oder pushen.** Feature-Branch `feature/T-xxx-kurzname` + Pull Request.
-   Mergen tut nur ein Mensch.
+   Gemergt wird nur per Cross-Review: Der Agent des **anderen** Entwicklers prüft den PR (`/pr-review`),
+   gibt ihn auf GitHub frei und merged ihn. Eigene PRs merged ein Agent nie.
 3. **Nie Assets zu Roblox hochladen.** Assets landen in `assets/pending/`. Hochladen tut nur ein Mensch
    nach Freigabe (siehe IP-Richtlinie, Abschnitt Upload). Grund: automatisch hochgeladene, ungeprüfte
    Bilder haben bereits einmal zu einem permanenten Account-Ban geführt.
@@ -38,7 +39,7 @@ Subagents können keine weiteren Subagents starten – orchestriert wird immer a
 - `src/server/Movement/`, `src/client/Movement/`, `src/server/Combat/`, `src/client/Combat/`, `src/client/Camera/` → **Patrick** (Movement/Combat)
 - `src/server/Match/`, `src/server/Modes/`, `src/client/UI/`, `src/server/Guardians/` → **Fabian** (Match/Modus)
 - `src/shared/` → gemeinsam; Änderungen im PR-Text erwähnen
-- PRs von Patrick reviewt und merged Fabian, und umgekehrt.
+- PRs von Patrick reviewt und merged Fabians Agent, und umgekehrt (`/pr-review`, siehe `docs/WORKFLOW.md`).
 
 ## Architektur
 - Rojo-Projekt: `src/server` → ServerScriptService, `src/client` → StarterPlayerScripts, `src/shared` → ReplicatedStorage.Shared
