@@ -1,6 +1,6 @@
 # T-103: Sturzflug (W) und Anbremsen (S) im Segelabstieg
 
-- **Status:** umgesetzt
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-103-sturzflug-anbremsen
 - **Abhängig von:** T-106 (Schwung-Modell; bringt T-102/T-104 mit)
@@ -144,5 +144,49 @@ Sturz→Segeln (77 / 60 = 1,3 s), Anbremsen-Rampe (0,5 s), Ausklinken (bestehend
 - Sturz → Flug-Übergang und Aufsetzen sind nur im Playtest zu bewerten; ggf. `ContactDistance` bei hohem Sturztempo nachziehen.
 - Blend-Vorrang (siehe oben) könnte beim Sturz direkt nach dem Einklappen spürbar sein – bei Bedarf Blend im Sturz verwerfen (kleine API in FlightController).
 
-## Review
-<!-- reviewer -->
+## Review (2026-12-15, Runde 1)
+Urteil: **FREIGEGEBEN** (Auflagen: Prüfanleitung-Korrekturen W1/W2 vor dem manuellen Playtest, nur Text; manueller Playtest aller Kriterien durch einen Menschen vor dem Merge)
+
+Grundlage: `git diff 1918a93 8cccf4c`, statische Prüfung aller geänderten Dateien plus der unveränderten Aufrufer
+(`FlightController.step`, `MovementState.tryExitDescent/landFromDescent/watchStep`, `Momentum.StepExcess`). `rojo build` läuft durch.
+**Kein Playtest möglich (kein Studio-MCP):** alle Kriterien unten sind nur rechnerisch oder aus dem Code abgeleitet.
+
+### Akzeptanzkriterien
+| Kriterium | Bewertung | Begründung |
+|---|---|---|
+| Segeln → Sturzflug | statisch erfüllt | `DiveSpeed` mit Rate 40 × sin 40° = 25,7 → 23,3 → 100 in 2,98 s, Höhenverlust sin40·(100²−23,3²)/(2·25,7) ≈ 118. Deckel `math.min(.., MaxDiveSpeed)`. Ziel-Richtung fester 40°-Vektor, unabhängig von der Kamera-Neigung (`horizontal()`) → Verhältnis 0,84. Erster Frame: Richtungswechsel 31° → 40° ≈ 3,7 Studs/s bei Rate 211 → 1–2 Frames, unter 600 → Zähler bleibt 0. |
+| Sturzflug → Segeln | statisch erfüllt | Abstand (76,6/−64,3) → (20/−12) = 77,1 bei 60 → 1,29 s; der Betrag fällt auf der Geraden monoton (kein vorzeitiges Umschalten von `aboveSail`). |
+| Mitten im Aufbau loslassen | statisch erfüllt | gleiche Rampe ab dem Ist-Vektor (`moveToward`). |
+| Segeln ↔ Anbremsen | statisch erfüllt | Rate \|(15/−6)\|/0,5 = 32,3, beide Achsen kommen gleichzeitig nach 0,5 s an; Ziel horizontal immer `direction × 5`, also nie rückwärts. Rückweg über `releasingBrake` mit derselben Rate (ohne den Merker würde die Segel-Rate 20 gelten → 0,8 s; richtig gelöst). |
+| Anbremsen → Sturzflug | statisch erfüllt | Start bei 7,8; actual/speed = 0,77 > sin 40° → volle Rate; (100−7,8)/25,7 ≈ 3,6 s. |
+| Sturzflug → Anbremsen | statisch erfüllt | `aboveSail` → Rate 60 bis zum Segel-Tempo, dann das Minimum mit 32 (die Rate sinkt, das Tempo springt nicht). |
+| Ausklinken mit W | statisch plausibel, siehe W2 | `tryExitDescent` unverändert. Im Flug übernimmt `StepExcess`, der Blend ruht. Bei waagrechter Kamera kostet die 40°-Kurve (0,41 s) etwa 7–8 Studs/s Überschuss, Schätzung 85 nach ≈ 0,65–0,75 s, also am oberen Rand der Toleranz. Bei nach unten geneigter Kamera bleibt das Tempo bei 100 (T-106-Gefälle), das Kriterium scheitert dann scheinbar. |
+| Ausklinken ohne Eingabe | statisch erfüllt, aber **mit 250 Studs Start nicht prüfbar** (W1) | ohne Eingabe kein Gewinn (`effectiveDown = 0`), 25 → 85 in 0,6 s, 10 → 60 in 2,5 s, Rampe 20 → 0 in 3 s, zusammen ≈ 6,1 s. |
+| Ausklinken aus Anbremsen | statisch erfüllt | Tempo 7,8 unter dem Grundtempo → Rampe mit Blend ab dem Ist-Vektor, kein Sprung. |
+| Aufsetzen aus dem Sturz | statisch erfüllt (Risiko bewertet, K5) | `landFromDescent` unverändert, Y verworfen, Horizontale 76,6 an T-105. |
+| W + S | erfüllt | `GetMove().Z = 0` → Segeln. |
+| D im Sturz | erfüllt | Richtung `(f + r)`, auf 1 begrenzt, Neigung bleibt 40°. Wie in T-102 dreht D die Bahn um bis zu 45° (keine reine Seitendrift). Konform mit T-102. |
+| Kamera steil nach unten | erfüllt | Neigung aus der Config, nicht aus der Kamera. |
+| Console | nicht prüfbar | Statisch keine Warn-Pfade, Provider-Fehler würden einmal gewarnt. |
+
+**Entscheidungen T-102/T-106 unverändert:** `MovementState.luau` und `FlightInput` sind nicht angefasst, also bleibt A1 (`SuppressAscendUntilRelease`, ein Tipp, Sperrzeit) gleich. `FlightController.step` ist unverändert, damit auch W4 (Leertaste/Strg nur vertikal), K1 (Rampenziel ≤ 60 im Schwung-Modus) und der Blend-Vorrang. `Momentum.StepExcess` ist unverändert: W2 (kein Gewinn beim Ausgleiten), W3 (Bremsen bei Winkel > 120°) und W5 (Kurvenkriterium). `ApplyHeightGain` ist nur auf `HeightGainRate` umgestellt und rechnet identisch (min(kommandiert, actual/speed) × 40, ≤ 0 → unverändert).
+
+**Exploit-Prüfung Höhe → Tempo:** Der Gewinn im Sturz hängt an `AssemblyLinearVelocity.Y` (echte Physik). Am Boden oder Hindernis ist actualDown ≈ 0, also kein Gewinn. Am Boden setzt außerdem `IsGroundContact` → `Ground` ein. An einer senkrechten Wand ist der Höhenverlust echt. Wer über das Einklappen mit Flugtempo in den Sturz geht, bringt nur das Tempo mit, das er vorher hatte (danach ≤ 100). Einen Zugewinn ohne Höhenverlust habe ich nicht gefunden.
+
+### Mängel
+**Kritisch:** keine.
+
+**Wichtig**
+1. `docs/tasks/T-103-sturzflug-anbremsen.md:122` (Prüfanleitung 8) und Akzeptanzkriterium „Ausklinken ohne Eingabe“: Die Höhe reicht nicht. Der Sturz auf 100 kostet ≈ 118 Studs. Ohne Eingabe behält `StepExcess` und danach die Rampe die 40°-Abwärtsrichtung bei, das Ausgleiten bis zum Schweben kostet also weitere ≈ 210 Studs (100 → 85: 36, 85 → 60: 117, 60 → 0: 58). Ab 250 Studs schlägt man vor dem Schweben auf. Lösung: In der Prüfanleitung für Schritt 8 einen Start ≥ 450 Studs über dem Boden vorschreiben. Der Planner passt die Start-Höhe im AK für dieses Kriterium an. Hinweis für den Planner: Ob das Ausklinken ohne Eingabe weiter steil abwärts gleiten soll, ist eine T-106-Designfrage, nicht Teil von T-103.
+2. `docs/tasks/T-103-sturzflug-anbremsen.md:121` (Prüfanleitung 7): Die Kamera-Neigung ist nicht vorgegeben. Mit `Move.FollowCameraPitch = true` und Blick nach unten bleibt man im Flug bei 100 (T-106-Gefälle), das Kriterium scheitert dann scheinbar. Lösung: „Kamera waagrecht“ ergänzen und als Erwartung „85 nach ≈ 0,6–0,75 s (die 40°-Kurve kostet ≈ 7–8 Studs/s)“ notieren, damit ein Wert am Toleranzrand nicht als Fehler gilt.
+
+**Kosmetisch**
+3. `src/client/Movement/Momentum.luau:173-175`: Die Umsetzung nennt `HeightGainRate` die „einzige Stelle“. `StepExcess` rechnet den Gewinn aber weiterhin selbst (`min(commandedDown, actualDownSpeed / speed)` × HeightToSpeed). Das stammt aus T-106 und wurde in T-103 nicht neu dupliziert, die Task-Anforderung ist also erfüllt. Vorschlag: Den Gewinnzweig von `StepExcess` (hasInput, commandedDown > 0) bei Gelegenheit über `HeightGainRate` führen (die Steigkosten bleiben separat) und die Aussage im Kommentar richtigstellen.
+4. `src/client/Movement/FlightController.luau:292` und `:720`: `GetActualDownSpeed()` dupliziert die `actualDown`-Berechnung in `step()`. Vorschlag: `step()` nutzt eine gemeinsame lokale Hilfsfunktion.
+5. `src/client/Movement/Momentum.luau:98-105` (`DiveSpeed`): Ohne echten Höhenverlust (actualDown ≈ 0, etwa wenn man an einer Kante hängt, ohne dass der Bodenkontakt erkannt wird) bleibt das Tempo stehen, statt zu verfallen. Das bringt keinen Zugewinn, also kein Exploit. Optional später: bei Rate ≈ 0 ein Verfall wie im Flug.
+6. Bewertung der gemeldeten Risiken:
+   - **Blend beim Sturzstart:** Wer innerhalb von 1 s nach dem Einklappen W drückt, steigt nur dann langsamer, wenn die Blend-Rate unter 26 liegt. Das ist praktisch nur aus dem Schweben der Fall (Rate 23,3), also ≤ 10 % für < 1 s. `DiveSpeed` rechnet vom Ist-Tempo aus, es baut sich kein Rückstand auf. Unkritisch, keine API-Änderung nötig.
+   - **Aufsetzen bei 64 Studs/s:** 1,07 Studs pro Frame bei 60 FPS. Die Physik rechnet mit 240 Hz (≈ 0,27 Studs pro Schritt), die Kollision stoppt den Charakter, und im nächsten Heartbeat liegt der Abstand bei ≤ 1, also `Ground`. ≤ 0,2 s ist erfüllt. Ein Durchtunneln ist nur bei sehr dünnen Teilen (< 0,3 Studs) denkbar. Im Playtest auf normalem Boden prüfen, `ContactDistance` vorerst nicht ändern.
+   - **`Descent.InputThreshold`:** Der neue Wert ist begründet (Stick-Totzone statt Magic Number), steht im Typ, hat einen Assert und ist für den PR vermerkt. Der Sturz ist damit binär (Stick halb gedrückt = voller Sturz). Der GDD legt das nicht fest, das ist ein Hinweis für T-008.
+
+**Regeln:** `--!strict` vorhanden, keine deprecated APIs, keine neuen Magic Numbers (`SPEED_EPSILON` ist eine benannte Toleranz), Ownership eingehalten (Movement + shared Config, im PR zu erwähnen). Der Scope bleibt im Task, `FlightDebugOverlay` muss nicht geändert werden (zeigt den Provider-Zustand). Kein Netzwerk- oder Remote-Anteil. Die Zustands-Merker werden in `Reset`/`NotifyEntered` zurückgesetzt (Respawn über `onSession`). Keine neuen Connections. IP: keine Original-Namen.
