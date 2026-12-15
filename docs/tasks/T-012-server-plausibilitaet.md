@@ -42,8 +42,9 @@ hohem Ping, auch beim Laufen, Springen, Fallen und im Segelabstieg – werden da
   character)` aus Fabians T-017 (nur aufrufen, nicht ändern). Spieler ohne Team (Zuschauer) oder ohne gefundenen Spawn:
   `ServerTeleport.teleport` auf `ArenaConfig.FallbackSpawnPosition`.
   Zusätzlich feuert der Validator das Server-Signal `FlightValidator.FellOut(player, position)`, damit der
-  Kristall-Modus darauf reagieren kann (z. B. getragene Kristalle fallen lassen – Entscheidung F32, Fabian). Dieser
-  Task reagiert selbst nicht darauf.
+  Kristall-Modus darauf reagieren kann (GDD F32, entschieden 2026-12-15: getragene Kristalle fallen wie beim Tod;
+  umgesetzt von Fabian in T-033). Dieser Task reagiert selbst nicht darauf. `position` = letzte Position des
+  Spielers beim Erkennen des Absturzes (liegt unter `MinHeight`; T-033 klemmt sie selbst auf `TestArena.Bounds`).
 - Erst nach `Validation.ViolationsBeforeCorrection` Verstössen in Folge: Korrektur auf die letzte gültige Position
   über `MovementCorrection(cframe, "Correction")`; Client setzt Position und Geschwindigkeit zurück, Zustand bleibt.
 - **Remote `MovementCorrection`** im **bestehenden** `src/shared/Remotes.luau` (Fabians T-015) ergänzen, nach dem dort
@@ -53,11 +54,11 @@ hohem Ping, auch beim Laufen, Springen, Fallen und im Segelabstieg – werden da
   - Neuer Charakter (`CharacterAdded`, Respawn aus `RespawnService`): letzte gültige Position verwerfen und für
     `Validation.SpawnGraceTime` keine Prüfung (deckt das `PivotTo` an den Team-Spawn kurz nach dem Spawn ab).
   - Zyklusstart (`MatchService.PhaseChanged` → `Countdown`): `MatchService` versetzt **lebende** Spieler per `PivotTo`
-    an den Spawn. Lösung (mit Fabian abgestimmt, siehe „Abstimmung mit Fabian“ unten): In `MatchService.moveToSpawn`
-    wird die Zeile `character:PivotTo(...)` durch `ServerTeleport.teleport(player, ...)` ersetzt – **einzige erlaubte
-    Änderung in `src/server/Match/` in diesem Task, nur wenn Fabian zustimmt.** Ohne Zustimmung: Fallback – bei
-    `PhaseChanged` → `Countdown` für alle Spieler `SpawnGraceTime` keine Prüfung; der Client behält dann aber seinen
-    Schwung über die Versetzung (bekannte Einschränkung, unter „Umsetzung“ vermerken).
+    an den Spawn. Lösung: In `MatchService.moveToSpawn` wird die Zeile `character:PivotTo(CFrame.lookAt(position,
+    center))` durch `ServerTeleport.teleport(player, CFrame.lookAt(position, center))` ersetzt.
+    **Ausdrückliche Erlaubnis (Fabian, 2026-12-15):** Diese eine Zeile in `src/server/Match/MatchService.luau` darf in
+    diesem PR geändert werden (plus der nötige `require` von `ServerTeleport`); sonst nichts in `src/server/Match/`.
+    Server-Code versetzt Spieler künftig nur über `ServerTeleport`. (Der frühere Fallback ohne Zustimmung entfällt.)
 - Verstösse werden mit Spielername und Messwert per `warn` geloggt (kein Kick, kein Bann).
 - **Nicht** Teil dieses Tasks: Prüfung der Schubenergie (GDD F6), Kampf-Validierung, Tempo-Multiplikator (T-014).
 
@@ -68,11 +69,13 @@ hohem Ping, auch beim Laufen, Springen, Fallen und im Segelabstieg – werden da
 - `src/shared/Remotes.luau` (bestehend, `MovementCorrection` ergänzen – shared, im PR erwähnen)
 - `src/shared/Data/FlightConfig.luau`, `src/shared/Data/ArenaConfig.luau` (neue Werte, shared)
 - `src/client/Movement/FlightController.luau` (auf `MovementCorrection` reagieren)
-- `src/server/Match/MatchService.luau` – **nur** falls Fabian zustimmt: eine Zeile in `moveToSpawn` (siehe Umfang)
+- `src/server/Match/MatchService.luau` – eine Zeile in `moveToSpawn` + `require` (Fabians Erlaubnis vom 2026-12-15, siehe Umfang; im PR erwähnen)
 
-## Abstimmung mit Fabian (vor Umsetzung klären)
-- Darf `MatchService.moveToSpawn` auf `ServerTeleport.teleport` umgestellt werden (eine Zeile, in diesem PR)?
-- Was passiert mit getragenen Kristallen beim Absturz (Signal `FellOut`, GDD F32)?
+## Abstimmung mit Fabian (geklärt 2026-12-15)
+- `MatchService.moveToSpawn` → `ServerTeleport.teleport`: **ja**, in diesem PR (eine Zeile).
+- Getragene Kristalle beim Absturz (GDD F32): fallen wie beim Tod; Fabian setzt das in T-033 über `FellOut` um.
+  Ebenso den Segment-Reset des Kristall-Pickups bei `ServerTeleport.Teleported` (T-033). Dieser Task muss beide
+  Signale nur bereitstellen.
 
 ## Akzeptanzkriterien (im Playtest prüfbar)
 - [ ] 2 Minuten normales Fliegen mit allen Manövern (Schub-Ketten, Haken, Kehre, Randzone): kein einziges Warn-Log, keine Korrektur.
@@ -87,7 +90,7 @@ hohem Ping, auch beim Laufen, Springen, Fallen und im Segelabstieg – werden da
 - [ ] Gleiches als Spieler ohne Team (per Command Bar `player.Team = nil`): Spieler steht auf `FallbackSpawnPosition`.
 - [ ] Kristall-Pickup (Fabians T-019, gemerged): Absturz unter `MinHeight` an einer Stelle, deren gerade Linie zum eigenen Team-Spawn durch eine Kristall-Reihe führt: Danach ist `CarriedCrystals` unverändert (kein Einsammeln entlang der Teleport-Linie). Gleiches für eine Cheat-Korrektur.
 - [ ] Respawn über Fabians `RespawnService` (Command Bar `Health = 0`), 5× hintereinander: kein Verstoss, kein Warn-Log.
-- [ ] Zyklusstart: Mit Schwung (≥ 80 Studs/s) fliegen, während `Countdown` beginnt (`MinPlayersToStart = 1`, `MatchDuration` lokal auf 15): kein Verstoss, kein Warn-Log. Mit Fabians Zustimmung zusätzlich: Spieler steht danach mit Tempo 0 im Zustand `Ground` auf dem Spawn.
+- [ ] Zyklusstart: Mit Schwung (≥ 80 Studs/s) fliegen, während `Countdown` beginnt (`MinPlayersToStart = 1`, `MatchDuration` lokal auf 15): kein Verstoss, kein Warn-Log; Spieler steht danach mit Tempo 0 im Zustand `Ground` auf dem Spawn (über `ServerTeleport`).
 - [ ] Gleiches mit Studio-Netzwerksimulation (Incoming Replication Lag 0,25 s): keine Korrektur.
 - [ ] Cheat-Simulation Teleport: in der Client-Command-Bar den eigenen HumanoidRootPart um 300 Studs versetzen → Server loggt Verstoss; bei 3-maliger Wiederholung binnen 1 s wird der Spieler an die letzte gültige Position zurückgesetzt.
 - [ ] Client setzt per Command Bar die `LinearVelocity` auf 400 Studs/s und hält sie: nach ≤ 1 s Korrektur (Spieler zurückgesetzt, Warn-Log mit Tempo).

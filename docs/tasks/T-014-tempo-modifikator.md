@@ -34,12 +34,12 @@ Der Client läuft und fliegt entsprechend langsamer, und die Server-Prüfung pas
 - Kurze Nutzungsdoku als Kommentar am Modulkopf (für Fabians Modus-Tasks): Modi setzen **nur** über
   `SetModifier`/`ClearModifier` (eigene `sourceId`, z. B. `"CrystalCarry"`), nie das Attribut direkt; Attribut-Name
   immer über `FlightConfig.Attributes.FlightSpeedMultiplier` (wirkt trotz des Namens in allen Zuständen).
-- **Abgleich mit Fabians T-020 (Trage-Slowdown):** Die Kristall-Anbindung macht T-020 serverseitig mit einer Zeile
+- **Abgleich mit T-020 (Trage-Slowdown, Owner Patrick):** Die Kristall-Anbindung macht T-020 serverseitig mit einer Zeile
   `SetModifier(player, "CrystalCarry", CrystalMode.getSpeedMultiplier(carried))` bei jeder Änderung von
   `CarriedCrystals`. Der dort geplante client-seitige `src/client/Movement/SpeedModifiers.luau` und die
   Übergangslösung über `Humanoid.WalkSpeed` entfallen: Der Bodengang (T-101/T-105) steuert das Lauftempo selbst, und
-  der Server-Validator sähe einen nur client-seitigen Faktor nicht. (Anpassung von T-020 macht Fabian.)
-- **Nicht** Teil dieses Tasks: konkrete Abzüge pro Modus (Kristall-Modus: Fabians T-020), Erhöhungen über 1.
+  der Server-Validator sähe einen nur client-seitigen Faktor nicht. (T-020 wurde am 2026-12-15 entsprechend umgeschnitten.)
+- **Nicht** Teil dieses Tasks: konkrete Abzüge pro Modus (Kristall-Modus: T-020), Erhöhungen über 1.
 
 ## Betroffene Dateien (geplant)
 - `src/server/Movement/SpeedModifiers.luau` (neu)
@@ -52,7 +52,7 @@ Der Client läuft und fliegt entsprechend langsamer, und die Server-Prüfung pas
 - [ ] Mit 0,5 im Bodengang: Lauftempo 8 ±1 Studs/s, Sprunghöhe unverändert 7,2 ±1 Studs; im Segelabstieg: horizontal 10 ±1, Sinkrate unverändert 12 ±1 Studs/s; voller Sturzflug: höchstens 50 ±2 Studs/s; nach Ausklinken gehaltener Schwung höchstens 42,5; keine Server-Korrektur.
 - [ ] Zwei Quellen 0,5 und 0,8 → Multiplikator 0,4.
 - [ ] Senken im Flug: waagrecht mit 60 (W gehalten), Multiplikator 1 → 0,5: Sprung-Zähler (T-104) bleibt 0; Tempo ≤ 43 nach 1,0 s, 30 ±2 nach ≤ 3,5 s.
-- [ ] Mit `CrystalMode.getSpeedMultiplier(5)` (= 0,85) als Quelle `"CrystalCarry"`: Grundtempo im Flug 51 ±1, Laufen 13,6 ±0,5 Studs/s (Messwerte passend zu Fabians T-020: 85 %).
+- [ ] Mit `CrystalMode.getSpeedMultiplier(5)` (= 0,85) als Quelle `"CrystalCarry"`: Grundtempo im Flug 51 ±1, Laufen 13,6 ±0,5 Studs/s (Messwerte passend zu T-020: 85 %).
 - [ ] Multiplikator 0,85 → 1 (Einlagern): volles Grundtempo 60 ±2 nach ≤ 0,2 s.
 - [ ] Quelle mit 0,1 → Multiplikator wird auf 0,3 geklemmt.
 - [ ] `ClearModifier` aller Quellen → Tempo wieder 60 / 110 Studs/s.
