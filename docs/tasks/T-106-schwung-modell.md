@@ -1,6 +1,6 @@
 # T-106: Schwung-Modell im Flug (Überschuss, Höhe ↔ Tempo, harte Grenzen)
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-106-schwung-modell
 - **Abhängig von:** T-102 (Zustände + Ausklinken; bringt T-101/T-104 mit). Muss vor T-103 gemerged sein.
@@ -159,3 +159,63 @@ Für Messungen: Numpad 5 startet/beendet das Schwung-Log (Output: Zeile alle 0,1
 
 ## Review
 <!-- reviewer -->
+
+## Review (2026-12-15)
+Urteil: **ÄNDERUNGEN NÖTIG**
+
+Geprüft: `git diff origin/feature/T-102-segelabstieg...origin/feature/T-106-schwung-modell` (da7ab1b), jede Datei.
+**Kein Studio-MCP verfügbar, kein Playtest.** Die Prüfung ist statisch: Code gelesen und Formeln aus `Momentum.StepExcess`
+in einer eigenen Simulation nachgerechnet (Perl, 30/60/240 FPS), Ergebnisse unten. Fabians Bereiche (`src/server/Match`,
+`Modes`, `Guardians`, `src/client/UI`) sind unverändert. Es gibt keine neuen Remotes und damit keine Server-Angriffsfläche.
+`--!strict`, `task.*`, Services oben und benannte Konstanten sind eingehalten. Im Repo stehen keine Namen oder Inhalte des Originals.
+
+### Akzeptanzkriterien
+Alle sind im Studio **nicht geprüft**. „Rechnung“ heisst: per Code und Simulation nachvollzogen.
+- Anfänger-Komfort (W 60 ≤ 0,4 s, Leertaste 45, W→S 0,7 s): Rechnung erfüllt, die Rampe ist unverändert (171/s). Ausnahme: Direkt nach dem Abheben kann W wegen des neuen Hop-Blends mit bis zu ≈ 250/s anfahren (klein, siehe K3).
+- Ausgleiten aus 60: Rechnung erfüllt (3,0 s / 90 Studs), aber nur waagrecht. Wer in einer Neigung von mehr als 30° loslässt, schwebt nie (siehe W2).
+- Schnell anhalten aus 60: Rechnung erfüllt (60/171 = 0,35 s). Mit Überschuss bremst S **nicht** (siehe W3).
+- Anfänger-Stopp an der Wand (mit 60): Rechnung erfüllt (Anhalteweg ≈ 10,5 Studs). Nicht prüfbar ohne Playtest.
+- Höhe → Tempo: Rechnung erfüllt (100 nach ≈ 87 Studs Höhenverlust, nicht darüber). Das gilt **nur ohne Hindernis darunter** (siehe C1).
+- Deckel: Rechnung erfüllt (100 → 85 in 0,6 s, 85 → 65 in 4,0 s).
+- Tempo → Höhe: Rechnung 40,3 Studs. Das liegt im Toleranzband 45 ±8, aber am Rand, weil der Verfall mitläuft. F28 nennt 45 ohne Verfall.
+- Steigen ohne Schwung: Rechnung erfüllt (W allein, Blick nach oben: 60). Mit W+Leertaste entsteht ein Sägezahn von 60–63 (siehe K1).
+- Kurve 90° bei 85: Rechnung **12,7** Überschuss (Tempo 72,7), über 30/60/240 FPS gleich (±0,1), also framerate-unabhängig. Das liegt im angepassten Band 11,7 ±2, aber nicht im Original-Kriterium 15,5 ±2. Die Anpassung des Kriteriums braucht eine Entscheidung (siehe W5).
+- Loslassen mit Schwung (85, waagrecht): Rechnung erfüllt (2,5 s bis 60, 5,5 s und ≈ 271 Studs bis zum Stillstand).
+- W beim Ausgleiten: Rechnung erfüllt (Verfall 10 → 5, stetig).
+- Ausklinken mit Schwung: Nur das **angepasste** Kriterium ist erfüllbar, das Original nicht. Entscheidung nötig (siehe W5).
+- Absolute Klemme: Code erfüllt (`ClampAbsolute` steht am Ende von `step()` hinter Override, Impuls und Provider). Der Prüfweg „Command Bar `SetSpeedOverride(300, 0.5)`“ ist laut Prüfanleitung nicht gangbar, Ersatzweg ist eine Config-Änderung (klein, siehe K4).
+- Keine Errors/Warnings: nicht prüfbar. Der Luau-Analyzer ist nicht gelaufen, im Code ist kein Typfehler erkennbar.
+
+### Mängel
+**Kritisch**
+- **C1** `src/client/Movement/Momentum.luau:126-131` und `:78`, Aufruf in `FlightController.luau:289-319`: Schwung entsteht ohne echten Höhenverlust. Höhe → Tempo rechnet mit der **kommandierten** Richtung (`currentVelocity.Y`), nicht mit der tatsächlichen Bewegung. Im Zustand Flight gibt es kein Aufsetzen, das gibt es nur aus Descent (`MovementState.luau:297ff`). Das ergibt einen Exploit: Man steht am Boden oder schwebt dicht über einem Dach, schaut senkrecht nach unten und hält W. Der Charakter wird in den Boden gedrückt und bewegt sich nicht, trotzdem steigt das Tempo in ≈ 1,1 s auf 100. Kamera waagrecht ziehen ergibt ≈ 90 Studs/s horizontal (Simulation, bei allen FPS gleich). Das ist beliebig oft wiederholbar und kostet keine Höhe. Es verletzt F27 („nur durch Höhenverlust“) und die Balance-Rechnung („vom Stillstand kein Vorteil“): Ein Profi hätte jederzeit 25 % Vorsprung. Dazu kommt mit W2: Wer im Sturz loslässt, liegt am Boden fest, ist dauerhaft mit 100 abwärts kommandiert und schiesst beim nächsten W mit ≈ 90 los.
+  **Lösung:** Den Gewinn auf den echten Höhenverlust begrenzen, z. B. `actualDown = max(-root.AssemblyLinearVelocity.Y, 0) / speed` (oder ΔY der Root-Position pro Frame). Für den Gewinn `min(down, actualDown)` verwenden, für die Kosten beim Steigen weiter die kommandierte Richtung (konservativ). Das gilt für `StepExcess` und `ApplyHeightGain`. Ergänzend die kommandierte Abwärtskomponente bei Bodenkontakt verwerfen. Dazu ein Prüfschritt in der Anleitung: „am Boden nach unten schauen + W 2 s → Überschuss bleibt 0“.
+
+**Wichtig**
+- **W1** `Momentum.luau:131-139`: Tempo über `MaxDiveSpeed` bleibt im senkrechten Sturz unbegrenzt erhalten. Bei Überschuss > 40 und `down = 1` gilt `decay = 25·(1−1) = 0`, der Gewinn-Deckel lässt den alten Wert stehen. Ein Impuls oder Override auf 150 (später Schub `Schwung+15` = 115) bleibt dann beim senkrechten Sturz für immer bei 150 bzw. 115. Das widerspricht der harten Grenze „Sturz-Höchsttempo 100“.
+  **Lösung:** Oberhalb von `MaxDiveSpeed − BaseSpeed` immer mit `FastExcessDecay` verfallen lassen (ohne Gefälle-Abschlag), höchstens bis `maxExcess`.
+- **W2** `FlightController.luau:296-320` / `Momentum.luau:126-142`: Loslassen in einer Abwärtsbewegung führt nie zum Schweben. Ohne Eingabe gewinnt man `40·down`. Unter Grundtempo überwiegt das ab `down > 0,5` (30°) gegen `CoastDecel 20`, mit Überschuss ab `down > 0,25` (14,5°) gegen `Idle 10`. Wer im Sinkflug loslässt, beschleunigt also weiter auf 85 bzw. 100 und schlägt am Boden auf (dort greift C1). F29 sagt „bremst nur langsam ab … bis zum Schweben“, der Task sagt „wer abwärts gleitet, bleibt schneller“. Die heutige Umsetzung macht daraus ein „wird schneller“. Das ist ein Anfänger-Komfort-Risiko.
+  **Lösung, Entscheidung Patrick/Planner:** Ohne Eingabe den Gewinn höchstens den Verfall ausgleichen lassen (netto ≤ 0, „bleibt schneller“), oder die Flugrichtung beim Ausgleiten langsam waagrecht ziehen.
+- **W3** `Momentum.luau:94-101` (`rotateToward`): Gegenrichtung (S) bremst mit Überschuss nicht. S wird bei Überschuss eine Kehrtwende mit Radius ≈ 40 Studs zu einer **festen Seite** (Hilfsachse `Cross(yAxis)`). Simulation aus 85: 1,37 s und ≈ 63 Studs seitlicher Versatz, dann ≈ 65 rückwärts. F29 verspricht „Gegenrichtung drücken: S bremst mit der normalen Rate“, das gilt aber nur ohne Überschuss. Wer nach einem Sturz S drückt, fliegt einen Bogen statt anzuhalten. Der implementer nennt das nur unter „Tuning“.
+  **Lösung, Entscheidung nötig:** Bei einer Zielrichtung mit `dot < 0` (oder Winkel > ≈ 120°) den Überschuss mit Bremsrate abbauen (z. B. Rampe 171/s auf den Betrag) und erst unter Grundtempo per Rampe wenden. Zusätzlich ein Akzeptanzkriterium „Anhalten mit 85 per S“ aufnehmen.
+- **W4** `FlightController.luau:289-292` und `:306-311`: Leertaste oder Strg allein ist im Überschuss-Regime eine volle Richtungseingabe. Mit Strg allein und Tempo ≥ ≈ 60 waagrecht ergibt der Sonderzweig sofort einen Betrag über 60 (waagrecht gleitet man aus, senkrecht −45). Dann dreht `StepExcess` die Flugrichtung senkrecht nach unten und beschleunigt bis 100. Aus dem Schweben sinkt man dagegen mit 45. Das ist widersprüchlich, und der Task fordert „Leertaste/Strg zählen nur für die Vertikale“. Die Energie stimmt (echter Höhenverlust), die Steuerlogik nicht.
+  **Lösung:** Im Überschuss-Regime ohne W/A/S/D die Richtung nicht zur Vertikalen drehen. Stattdessen die bisherige Richtung behalten und nur die vertikale Komponente mit Rate auf ±Vertikaltempo führen (mit Höhe↔Tempo), oder Patrick entscheiden lassen.
+- **W5** Task-Datei, Akzeptanzkriterien „Kurve“ und „Ausklinken mit Schwung“: Der implementer hat die Kriterien selbst umgeschrieben. Akzeptanzkriterien gehören dem Planner bzw. Patrick, sie gelten erst nach deren Bestätigung (siehe unten). Die Begründungen sind fachlich korrekt.
+- **W6** Nicht im Studio gelaufen, kein Analyzer: Es gibt nur Rechnungen. Für die Freigabe braucht es mindestens den manuellen Playtest der Schritte 1–15 und zusätzlich C1, W1–W4.
+
+**Klein**
+- **K1** `FlightController.luau:296-316`: Liegt das Ziel über 60 (W+Leertaste: 75, W+Leertaste mit Blick nach oben: 105), schiebt die Rampe pro Frame um `171·dt` über 60, danach verbrennt `StepExcess` den Rest. Das ergibt einen Sägezahn zwischen 60 und ≈ 63 mit ständigem Regimewechsel. Die Amplitude hängt von der Framerate ab (30 FPS ≈ 5,7, 240 FPS ≈ 0,7). Das ist ein kleiner Gratis-Überschuss beim Steigen, und W+Leertaste fliegt jetzt 60 statt 75 (T-002 hatte 75). **Lösung:** Das Rampenziel im Schwung-Modus auf den Betrag `BaseSpeed` begrenzen, oder den Regimewechsel erst ab Betrag > `max(BaseSpeed, |target|)` zulassen. Die Diagonale bewusst festlegen.
+- **K2** GDD Z. 65–66 („ohne Eingabe läuft er mit der normalen Abbremsrate aus“) widerspricht F29 und `IdleExcessDecay`. Das GDD anpassen (Planner).
+- **K3** `MovementState.luau:101-105`: Der Hop-Blend ist mit `rampTime` (≈ 0,24 s) kürzer als die T-104-Annahme „duration ≥ 0,4 s“. Drückt man in diesem Fenster W, hebt das Retargeting die Rate auf ≈ 60/0,24 = 250/s (statt 171, unter dem Sprung-Grenzwert 600). Der Kommentar „Arming im nächsten Frame“ stimmt nicht, der Blend wird im selben `step()` scharf, weil der Provider vor dem Blend-Block läuft. **Lösung:** Den Blend nur ohne Eingabe setzen (`inputTarget == Vector3.zero`) und den Kommentar korrigieren.
+- **K4** Prüfanleitung Schritt 13: Das Kriterium nennt die Command Bar, die Anleitung weicht auf eine Config-Änderung aus. **Lösung:** Das Kriterium auf „Numpad 1 mit `TestOverrideSpeed = 300`“ umformulieren oder eine eigene Debug-Taste vorsehen. Schritt 6/9 („Kamera um 90° drehen“) ist per Maus kaum reproduzierbar. Ein Debug-Impuls mit fester Drehung wäre messbarer, das ist optional.
+- **K5** Override ohne `endRate` läuft jetzt über das Überschuss-Regime aus (110 → 85 in 1 s, dann 5 s Schwung). Das ändert den T-104-Vertrag und steht im Widerspruch zu F27 („Schub hebt nur kurz an“), sobald T-004 ohne `endRate` aufruft. Heute ruft nur das Debug-Tool so auf. Akzeptabel, wenn T-004 verpflichtend `GetExcessSpeed()` sichert bzw. `endRate` nutzt. Das bitte als Vertrag in T-004 eintragen (Planner).
+
+### Bewertung der Abweichungen
+1. F29-Änderung gegenüber T-002: vom GDD gedeckt, ok.
+2. Override-Auslauf über das Überschuss-Regime: technisch ok, braucht aber einen Vertragseintrag für T-004 (K5).
+3. Kurve 11,7 statt 15,5: fachlich richtig (meine Rechnung ergibt 12,7). **Planner/Patrick muss entscheiden**, ob der Verfall in der Kurve mitlaufen soll. F30 („90° kostet ≈ 10 Studs/s“) meint nur die Kurve.
+4. Ausklink-Kriterium: Das Original-Kriterium ist mit GDD-Zeile „Einklappen baut über BlendTime ab“ nicht vereinbar, die Umdeutung ist plausibel. **Patrick muss entscheiden**, ob Descent (T-103) den Überschuss speichern soll.
+5. „Nur Leertaste/Strg“-Auslegung: im Überschuss-Regime nicht taskkonform (W4).
+6. `DecelTime` bleibt für Provider, Klemme ohne T-014-Multiplikator: ok.
+
+Scope: Die Debug-Tools (Numpad 5–7) und der Hop-Blend gehen über die geplante Dateiliste hinaus, sind aber zur Messung bzw. für die T-101-Kompatibilität begründet. Kein Mangel.
