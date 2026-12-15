@@ -410,8 +410,8 @@ Kristall-Fundorte der einen Hälfte entsprechen exakt denen der anderen.
 | Wert | Start | Status / Quelle |
 |---|---|---|
 | Teamgrösse | 4 | belegt |
-| Matchdauer | 180 s | eine Quelle |
-| Kristalle im Umlauf | 50 | eine Quelle; Bedeutung offen (K-4) |
+| Matchdauer | 180 s | eine Quelle, entschieden (K-9) |
+| Kristalle im Umlauf | 50 | eine Quelle; Bedeutung entschieden (K-4) |
 | Tragelimit | keins | entschieden, K-5 |
 | Slowdown pro Kristall | -3 % Max-Speed je Kristall (linear) | entschieden (Prinzip), Wert (V), K-5 |
 | Mindestgeschwindigkeit | 50 % Max-Speed (ab 17 Kristallen erreicht) | entschieden (Prinzip), Wert (V), K-5 |
@@ -425,13 +425,13 @@ Kristall-Fundorte der einen Hälfte entsprechen exakt denen der anderen.
 | Horte pro Team | 1, nahe am Team-Spawn | entschieden, K-11 |
 | Hort-HP | eingelagerte Kristalle × 60 | entschieden, K-6 |
 | Hort-Schadensschritt | 60 Schaden = 1 Kristall fällt heraus | entschieden, K-6 |
-| Hort-Abwehr Reichweite | 25 Studs | (V), K-7 |
-| Hort-Abwehr Schaden / Intervall | 25 Schaden pro Gegner alle 1,0 s (alle Gegner in Reichweite) | (V), K-7 |
-| Respawn-Zeit | 5 s am Team-Spawn | (V), K-8 |
-| Spawnschutz | 2 s | (V), K-8 |
-| Drop beim Tod: Streuradius | 6 Studs | (V), K-1 |
-| Drop beim Tod: Lebensdauer | 15 s, danach zurück zum Fundort | (V), K-1 |
-| Sudden Death max. | 60 s | (V), K-2 |
+| Hort-Abwehr Reichweite | 25 Studs | Startwert, Regel entschieden (K-7) |
+| Hort-Abwehr Schaden / Intervall | 25 Schaden pro Gegner alle 1,0 s (alle Gegner in Reichweite) | Startwert, Regel entschieden (K-7) |
+| Respawn-Zeit | 10 s am Team-Spawn | entschieden, K-8 |
+| Spawnschutz | 2 s | Startwert, Regel entschieden (K-8) |
+| Drop beim Tod: Streuradius | 6 Studs | Startwert, Regel entschieden (K-1) |
+| Drop beim Tod: Lebensdauer | 15 s, danach zurück zum Fundort | Startwert, Regel entschieden (K-1) |
+| Sudden Death max. | 60 s | Startwert, Regel entschieden (K-2) |
 | Zeitdruck-Hinweis | letzte 20 s | (V) |
 
 Hinweis: Wie schnell ein Hort leer geprügelt wird (60 HP pro Kristall) und wie stark die Abwehr ist,
@@ -483,17 +483,17 @@ Partikel-/Sound-Politur, Karten-Variationen.
 Die Tasks setzen jeweils den **Vorschlag** um; alle Werte sind Daten und lassen sich ohne Codeänderung
 anpassen. Bei abweichender Entscheidung bitte hier abhaken und Wert/Regel eintragen.
 
-- [ ] **K-1 Tod mit getragenen Kristallen.** Quellen widersprechen sich (verloren vs. zurück zum Fundort;
+- [x] **K-1 Tod mit getragenen Kristallen – ENTSCHIEDEN (Fabian, 2026-12-15): Vorschlag übernommen.** Quellen widersprechen sich (verloren vs. zurück zum Fundort;
   unklar, ob der Besieger etwas bekommt).
   *Vorschlag:* Kristalle fallen am Todesort verstreut (Radius 6) und sind für **alle** einsammelbar;
   nach 15 s unaufgesammelt kehren sie an ihren Fundort zurück. Verbindet beide Quellen und belohnt Kämpfe.
-- [ ] **K-2 Gleichstand bei Zeitablauf.**
+- [x] **K-2 Gleichstand bei Zeitablauf – ENTSCHIEDEN (Fabian, 2026-12-15): Vorschlag übernommen; Hort-Schaden kann entscheiden.**
   *Vorschlag:* Sudden Death bis max. 60 s – das nächste Team, das seinen Teamscore erhöht oder den des
   Gegners senkt, gewinnt sofort. Danach immer noch gleich → Unentschieden.
-- [ ] **K-3 Was zählt beim Abpfiff?** Quellen sagen nur „gehaltene“ Kristalle.
+- [x] **K-3 Was zählt beim Abpfiff? – ENTSCHIEDEN (Fabian, 2026-12-15): Vorschlag übernommen.** Quellen sagen nur „gehaltene“ Kristalle.
   *Vorschlag:* Teamscore = **nur eingelagerte** Kristalle (Summe aller Horte des Teams). Getragene zählen
   nicht – macht das Einlagern zur Pflicht und die Schlussphase spannend.
-- [ ] **K-4 Bedeutung der „50“.**
+- [x] **K-4 Bedeutung der „50“ – ENTSCHIEDEN (Fabian, 2026-12-15): Vorschlag übernommen.**
   *Vorschlag:* 50 Kristalle sind fest **im Umlauf** (Feld + getragen + eingelagert + Drops = 50). Kein
   Nachschub; ein Kristall erscheint nur dann wieder an einem Fundort, wenn ein Drop abläuft.
 - [x] **K-5 Tragelimit und Slowdown – ENTSCHIEDEN (Fabian).**
@@ -508,14 +508,14 @@ anpassen. Bei abweichender Entscheidung bitte hier abhaken und Wert/Regel eintra
     bleibt aber aktiv (Einlagern und Abwehr funktionieren immer).
   - Keine Regeneration: Sie würde entweder Kristalle erzeugen oder wäre bedeutungslos. Angefangener
     Schaden (< 60) bleibt bis zum nächsten Treffer bestehen und verfällt nur, wenn der Hort leer wird.
-- [ ] **K-7 Hort-Abwehr.** Quelle: „wenige Treffer töten, schneller bei mehreren Gegnern“ – mehrdeutig.
+- [x] **K-7 Hort-Abwehr – ENTSCHIEDEN (Fabian, 2026-12-15): Vorschlag übernommen.** Quelle: „wenige Treffer töten, schneller bei mehreren Gegnern“ – mehrdeutig.
   *Vorschlag:* Hort trifft jeden Gegner in 25 Studs alle 1,0 s mit 25 Schaden (4 Treffer = tot bei 100 HP; setzt voraus, dass Spieler-HP nicht regenerieren, T-031).
   Kein Zusatzbonus pro weiterem Gegner. Spawnschutz wird respektiert. Die Abwehr feuert auch bei leerem Hort.
-- [ ] **K-8 Respawn.** Nicht belegt.
+- [x] **K-8 Respawn – ENTSCHIEDEN (Fabian, 2026-12-15): 10 s Wartezeit (wie im Original laut Recherche), 2 s Spawnschutz.** Ursprünglich ohne Beleg.
   *Vorschlag:* 5 s Wartezeit, Respawn am eigenen Team-Spawn, 2 s Spawnschutz (kein Schaden). Schutz endet
   vorzeitig, wenn der Spieler selbst angreift (erst relevant mit Kick-Kampf).
-- [ ] **K-9 Matchdauer.** Nur eine Quelle (180 s). *Vorschlag:* 180 s übernehmen, nach Playtests prüfen.
-- [ ] **K-10 Wächter im Kristall-Modus.** Quellen sagen nichts.
+- [x] **K-9 Matchdauer – ENTSCHIEDEN (Fabian, 2026-12-15): 180 s.** Nur eine Quelle (180 s). *Vorschlag:* 180 s übernehmen, nach Playtests prüfen.
+- [x] **K-10 Wächter im Kristall-Modus – ENTSCHIEDEN (Fabian, 2026-12-15): im ersten Wurf keine Wächter.** Quellen sagen nichts.
   *Vorschlag:* Im ersten Wurf keine Wächter. Spätere Option: Ein besiegter Wächter lässt eine Handvoll
   Kristalle fallen (nur wenn K-4 dann Nachschub erlaubt).
 - [x] **K-11 Anzahl und Platzierung der Horte – ENTSCHIEDEN (Fabian).**

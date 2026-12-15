@@ -1,6 +1,6 @@
 # T-015: Shared-Grundlage Kristall-Modus (Daten + Remotes)
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian (Bereich `src/shared/` ist gemeinsam – im PR-Text erwähnen, Patrick reviewt)
 - **Branch:** feature/T-015-kristall-shared-daten
 - **Abhängig von:** –
