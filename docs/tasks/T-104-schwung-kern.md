@@ -1,6 +1,6 @@
 # T-104: Schwung-Kern im FlightController (Blend, Impulse, Sprung-Zähler)
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-104-schwung-kern
 - **Abhängig von:** T-002 (gemerged). Muss **vor** T-101 gemerged sein.
@@ -160,3 +160,103 @@ Alle 11 Kriterien: **nicht geprüft** (kein Playtest möglich). Nur der Rojo-Bui
 
 ## Review
 <!-- reviewer -->
+
+## Review (2026-12-15)
+Urteil: **ÄNDERUNGEN NÖTIG**
+
+Geprüft: `git diff origin/docs/flug-bodengang-schwung...origin/feature/T-104-schwung-kern` (Commit 3e452dc), alle 6 Dateien.
+**Kein Studio-MCP verfügbar – kein Playtest, keine Script Analysis.** Alle Kriterien sind nur statisch bewertet
+(Code gelesen, Raten nachgerechnet). Kein Kriterium ist im Playtest bestätigt.
+
+### Akzeptanzkriterien
+- [~] T-002-Messwerte unverändert – **nicht prüfbar** (Playtest). Statisch erfüllt: Rampe unverändert (`moveToward`,
+  Raten 60/0,35 = 171,4 und 60/0,6 = 100 Studs/s²) → 60 in 0,35 s, 60 → 0 in 0,6 s, Steigen 45. Ohne Provider,
+  Override und Blend ist `step` rechnerisch gleich wie in T-002. Keine Regression bei Rampe und Schweben gefunden.
+- [~] Overlay zeigt „Beschleunigung“ und „Sprünge: n“ – **nicht prüfbar**. Statisch erfüllt (FlightDebugOverlay.luau:53-73).
+- [~] 2 min freies Fliegen, 0 Sprünge, nie > 600 – **nicht prüfbar**. Statisch plausibel: Gemessen wird die Soll-Änderung
+  `|Δ currentVelocity| / dt`. In Rampen-Frames ist das genau die Rate (≤ 171,4), unabhängig von dt. Physik-Ist,
+  Kollision und Rampe gehen nicht ein. Respawn startet mit `previous = 0` → kein Fehlalarm. `dt <= 0` wird abgefangen.
+- [~] W → S stetig, 0,7 ±0,1 s – **nicht prüfbar**. Statisch: Δ = 120 bei Rate 171,4 → 0,70 s, Vektor-Rampe geht durch 0.
+- [~] `SetSpeedOverride(110, 0.5)` → Zähler 0, weiches Ende – **nicht prüfbar** (siehe Mangel W3: Command-Bar-`require`).
+  Statisch erfüllt: Start über `fresh` als Impuls markiert (Z. 192-195), Ende über Rampe mit 171,4 bzw. `endRate`.
+- [~] Nicht markierter Sprung erhöht Zähler – **nicht prüfbar** (W3). Statisch erfüllt (`DebugInjectUnflaggedJump`).
+- [~] `BlendFromCurrent(1.0)` + Loslassen → < 1 nach 1,0 ±0,1 s – **nicht prüfbar**. Statisch nur erfüllt, wenn
+  die Kamera beim Aufruf still steht (siehe W1). Prüfschritt 7 ist so nicht durchführbar (W3).
+- [~] Override ohne Richtung beim Schrägflug geht 3D – **nicht prüfbar**. Statisch erfüllt (`currentVelocity.Unit`, sonst
+  `camera.CFrame.LookVector`, Z. 382-389). Damit ist T-002-Review-Punkt 3 behoben.
+- [~] Respawn 10× → je genau ein Constraint-Satz – **nicht prüfbar**. Statisch erfüllt: Nach dem Yield wird
+  `player.Character == character` geprüft, danach `cleanup()` (Z. 265-269). Damit ist T-002-Review-Punkt 2 behoben.
+  Restfall: siehe K5.
+- [~] T-018-Respawn ohne „Infinite yield“ – **nicht prüfbar**. Statisch erfüllt: `WaitForChild` mit Timeout in Controller und
+  Kamera, stiller Abbruch.
+- [~] Keine Errors/Warnings – **nicht prüfbar** (keine Console/Script Analysis). Auffällige Strict-Typfehler habe ich nicht gefunden.
+
+Regeln: `--!strict` ja; `task.*` ja; Services oben ja; Cleanup über die `connections`-Liste (neue InputBegan-
+Verbindung wird mit aufgeräumt); keine Magic Numbers (neue Werte in FlightConfig/InputConfig, numerische Schwellen
+benannt); Ownership eingehalten (nur Movement, Camera und shared/Data, keine Dateien von Fabian); keine Remotes
+(Sicherheit nicht betroffen); IP: keine Original-Namen oder -Inhalte. Shared-Änderungen sind in der Umsetzung für
+den PR-Text vermerkt. T-002-Review-Punkt 4 (NaN/negativ) ist behoben (Z. 371-380).
+
+### Mängel
+
+**kritisch:** keine.
+
+**wichtig:**
+- **W1** src/client/Movement/FlightController.luau:201-206 – `BlendFromCurrent` legt die Rate im ersten Frame mit
+  Abstand > `BLEND_RATE_EPSILON` (1e-3) fest. Dreht der Spieler beim Aufruf die Kamera (W gehalten), ändert sich das
+  Eingabe-Ziel jeden Frame leicht. Der Blend startet dann sofort mit einem winzigen Abstand, z. B. 1 Stud/s → Rate
+  1 Studs/s². Diese Rate gilt die ganze `duration` lang, auch wenn sich das Ziel danach stark ändert (W loslassen,
+  Zustandswechsel). Der Spieler kann dann ~1 s praktisch weder lenken noch bremsen. Das Gleiche passiert in
+  T-101/T-102, wenn das Ziel beim Start fast erreicht ist und sich danach ändert („Ziel ändert sich nach Aufruf“).
+  Kriterium 7 besteht damit nur zufällig (Maus still halten).
+  *Lösung:* (a) Rate neu festlegen, wenn sich das Ziel während des Blends um mehr als eine benannte Schwelle ändert
+  (z. B. `FlightConfig.Blend.RetargetThreshold`), mit Rate = Abstand / Restdauer bzw. Neustart mit voller Dauer, und
+  (b) zum Scharfstellen eine sinnvolle benannte Schwelle statt 1e-3 nehmen (z. B. 1 Stud/s). Gewähltes Verhalten
+  unter „Umsetzung“ dokumentieren.
+- **W2** src/client/Movement/FlightController.luau:201-210 + 189-196 – Ein abgelaufener, nie gestarteter Blend wird
+  nicht verworfen, wenn im selben Frame Abstand besteht. Die Abstandsprüfung kommt **vor** `now >= armUntil`, und
+  während eines Overrides läuft der Blend-Zweig gar nicht. Beispiel: `BlendFromCurrent(1)` während eines Overrides
+  (oder kurz davor), Override endet Sekunden später → der veraltete Blend startet dann mit
+  Rate (110 − 60)/1. Das widerspricht dem Kommentar Z. 405 („die Zeit läuft trotzdem ab“).
+  *Lösung:* zuerst `if now >= blend.armUntil then current.blend = nil` prüfen, erst danach scharfstellen. Den Ablauf
+  auch im Override-Zweig prüfen.
+- **W3** docs/tasks/T-104-schwung-kern.md, Prüfanleitung Schritte 5-8 – Der Pfad
+  `game.Players.LocalPlayer.PlayerScripts.Client.Movement.FlightController` passt zu default.project.json
+  (`StarterPlayerScripts/Client` mit `init.client.luau`, also ein LocalScript mit Kindern). **Aber** ein `require` aus
+  der Command Bar bekommt sehr wahrscheinlich eine **eigene Modul-Instanz**: Command Bar und Spiel-Skripte haben
+  getrennte Require-Caches. Dann ist dort `session == nil`, alle Aufrufe geben `false` zurück und die Kriterien
+  5-8 sind so nicht prüfbar. Bitte im ersten Playtest bestätigen. Ausserdem lässt sich Schritt 7 („W halten und in
+  der Command Bar ausführen“) nicht durchführen: Die Command Bar nimmt den Tastatur-Fokus, W ist dann nicht mehr
+  gedrückt. Die Zeitkriterien (0,7 ±0,1 s, 1,0 ±0,1 s) haben wie in T-002 (Review-Punkt 1) kein reproduzierbares
+  Messverfahren.
+  *Lösung:* Eine Debug-Testhilfe, die das **laufende** Modul erreicht. Beispiel: Nur bei `Debug.ShowOverlay` legt
+  der Controller eine `BindableFunction` (oder ein Attribut-gesteuertes Kommando) unter dem LocalPlayer an, die die
+  Testaufrufe weiterreicht. Oder Debug-Tasten in `InputConfig.Debug` für Override, Blend und unmarkierten Sprung.
+  Blend-Test per Taste oder `task.delay`. Dazu ein Mess-Snippet wie in T-002 (Zeit ab Tastendruck, Soll-Tempo per
+  `GetSpeed`) in die Anleitung.
+
+**klein:**
+- **K1** FlightController.luau:262-264 und FlightCamera.luau:182-184 – Läuft der Timeout ab und der Charakter ist
+  **noch aktuell** (z. B. sehr langsames Laden), bricht das Setup ebenfalls still ab. Dann gibt es weder Flug noch
+  Flugkamera und keinen Hinweis. Der Task verlangt den stillen Abbruch nur für ersetzte Charaktere. *Lösung:*
+  `warn(...)`, wenn nach dem Timeout `player.Character == character` und der Charakter in workspace ist.
+- **K2** FlightController.luau:217-223 und 396-400 – Vorrang `exitRate` > Blend > Provider/Standard ist nicht dokumentiert.
+  Eine kleine `endRate` gilt, bis das Ziel exakt erreicht ist, also u. U. lange und auch gegen einen später gesetzten
+  Provider oder Blend. `ClearSpeedOverride` lässt eine laufende `exitRate` stehen. *Lösung:* Vorrang im Kommentar
+  festhalten. `exitRate` auch in `ClearSpeedOverride` und `BlendFromCurrent` löschen (oder bewusst nicht, dann dokumentieren).
+- **K3** FlightController.luau:168 – Ein Fehler im Ziel-Provider wirft jeden Heartbeat-Frame einen Error (Console-Spam,
+  Flug steht). *Lösung:* `pcall` um den Provider-Aufruf, bei Fehler einmal `warn` und wie `nil` behandeln.
+- **K4** FlightController.luau:384 – Für die Richtungsschwelle wird `HIDDEN_SPEED_EPSILON` mitbenutzt (Name passt
+  nicht). *Lösung:* eigene benannte Schwelle, z. B. `OVERRIDE_DIRECTION_SPEED_EPSILON`.
+- **K5** FlightController.luau:311 – `FlightDebugOverlay.new()` kann ohne Timeout auf `PlayerGui` warten. Das passiert
+  **nach** dem Anlegen der Constraints und **vor** `session = …`. Ein überlappendes `setup` würde dann einen
+  zweiten Constraint-Satz anlegen. Das war schon in T-002 so und ist praktisch unwahrscheinlich. *Lösung:* das
+  Overlay vor dem Anlegen der Instanzen erzeugen und nach dem Yield noch einmal `player.Character == character` prüfen.
+- **K6** Scope: „Spitze“ im Overlay und `GetVelocity` wurden nicht verlangt. Beides ist klein und dokumentiert. Ok,
+  aber im PR-Text erwähnen.
+- **K7** FlightController.luau:137-138 – doppelte Leerzeile (Formatierung, StyLua).
+
+### Für den Menschen vor dem Merge
+W1-W3 beheben. Danach einen Playtest mit den Schritten 1-11 machen, besonders: Kriterium 7 mit **drehender** Kamera
+beim Aufruf, `BlendFromCurrent` während eines laufenden Overrides (W2), 10× Respawn und Script Analysis der fünf
+Lua-Dateien.
