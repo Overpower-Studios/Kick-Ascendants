@@ -1,6 +1,6 @@
 # T-004: Schub und Schubenergie (Flug, Bodengang, Segelabstieg)
 
-- **Status:** umgesetzt
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-004-schub
 - **Abhängig von:** T-105 (Boden-Schwung und waagrechter Boden-Impuls; bringt T-101–T-104 und T-106 mit)
@@ -403,3 +403,67 @@ K-R2-5. Task-Datei Zeile 131: „Auffangen mit `Dive.RecoverRate`“ ist falsch.
 ### Neue Prüfschritte 19–23
 19–21 sind rechnerisch stimmig (siehe K-R2-4). 22 (Sitz/Leiter) passt zu `CanImpulse`. 23 ist stimmig (Abweichung ≤ 0,5).
 Es fehlen Prüfschritte für R2-1.
+
+## Review Runde 3 (2026-12-15)
+Urteil: **FREIGEGEBEN (mit Auflagen)**
+
+Grundlage: `git diff 37b4f30 dd538be` (Boost, FlightController, Task-Datei), statische Rechnung, `rojo build` fehlerfrei
+(`t004r3.rbxlx`), Probe-Merge mit origin/main ohne Konflikt. Weiterhin ohne Studio-Playtest.
+
+### R2-1 (Schub-Tempo über Boden-Übergänge): behoben
+- **(a) Boden-Schub, W los, Abheben, W:** `takeoff` setzt `currentVelocity` = 110 waagrecht + Hop. `onStateChanged(Flight, Ground)`
+  sieht `carry` (Grenze 16) und startet `StartBoostExit(171, 0)`. Die Rate 171 hat Vorrang vor der Hop-Rate 100. Nach dem Hop läuft
+  das Tempo weiter auf das Eingabeziel, `momentumMode` bleibt bis dahin aus, und das Überschuss-Regime greift nicht. Prüfschritt 24
+  ist rechnerisch erfüllt.
+- **(b) Flug-Schub im Hop:** `GetHeldMomentum` liefert `exitHold.excess` = 0 statt des Hop-Überschusses. Der Flug-Schub läuft auf 60
+  zurück. Prüfschritt 25 ist erfüllt.
+- **(c) Auffangen:** `StartBoostExit(60, 0)`. Die Rate hat Vorrang vor dem Auffang-Blend, das Tempo läuft auf das Segel-Ziel.
+  `GetHeldMomentum` liefert 0, also auch ein Segel-Schub ohne Schwung. Ausklinken im Auslauf löst `RetargetBoostExit(171)` aus und
+  führt auf das Eingabeziel. Prüfschritt 26 ist erfüllt.
+- **Abgeschwächter Fall (Schub → Landen → Abheben):** Bei der Landung ist `boosting` gesetzt oder `now < tailUntil`, daher
+  `carry` = 60 + `lastStored`. Ein Abheben bei Bodentempo > Grenze + 1 startet den Auslauf. Prüfschritt 27 ist erfüllt.
+- **`tailUntil`:** `Duration + speed/rate` (Flug 1,24 s, Segel 2,43 s) ist eine obere Schranke für den Auslauf im **gleichen**
+  Zustand und daher konservativ. Zu früh kann sie nur nach einem Wechsel in einen langsameren Zustand ablaufen (siehe K-R3-1).
+- **Mehrfach Landen und Abheben:** Ein zweites Landen während eines `StartBoostExit`-Auslaufs setzt kein `carry` mehr
+  (`tailUntil` ist bei der ersten Landung auf −∞ gesetzt). Das übernommene Tempo liegt dann aber höchstens bei ≈ 60–70, und der
+  nächste Hop (Rate 100/171 über 0,25 s) bringt es unter das Grundtempo. **Kein Überschuss**, kein Exploit.
+- **Schub-Kette Boden/Luft:** Ein zweiter Boden-Schub ersetzt die Grenze nicht (`carry == nil`-Prüfung). Ein Flug-Schub im Auslauf
+  liest `exitHold`. Alle Ketten enden bei `60 + gespeicherter Schwung`.
+
+### K-R2-1 bis K-R2-5: alle behoben
+K-R2-1: `RetargetBoostExit` zielt auf die aktuelle Richtung und zieht Kurvenkosten ab. K-R2-2: `exitHold` wird in `SetActive`
+(beide Zweige) und in `ClearSpeedOverride` gelöscht. K-R2-3: Kommentar korrigiert. K-R2-4 und K-R2-5: Text korrigiert.
+
+### Unverändert ohne Schub
+Der Flug-Schritt im FlightController (A1, W2–W5, K1) ist in dieser Runde nicht geändert. `Descent`, `MovementState`,
+`GroundMovement` und `Momentum` sind ebenfalls nicht geändert, der T-103-Ausklink-Übergang auch nicht. Ohne Schub ist `carry` nil,
+`tailUntil` −∞ und `exitHold` nil. Damit sind `onStateChanged`, `RetargetBoostExit` und der `BlendFromCurrent`-Sonderfall No-ops.
+T-101 Abheben, T-102 Auffangen/Einklappen/Ausklinken und T-105 Landen laufen unverändert. Das zusätzliche Löschen von `exitHold` in
+`SetActive` hat ohne Schub keine Wirkung.
+
+### Prüfschritte 24–27
+Rechnerisch stimmig (siehe oben). Für 26 ist eine Kante ≥ `Descent.MinHeight` nötig, wie in Prüfschritt 8.
+
+### Verbleibende Punkte (kosmetisch / Playtest)
+- **K-R3-1** `Boost.luau:279ff` mit `:121/:182`: `RetargetBoostExit` verlängert `tailUntil` nicht. Bei Flug-Schub → Einklappen
+  läuft der Segel-Auslauf (60 Studs/s²) bis ≈ 2 s, `tailUntil` endet aber nach 1,24 s. Eine Landung in diesem Fenster setzt
+  kein `carry`. Wirkung: Bodentempo ≤ ≈ 75, das der Hop beim Abheben unter 60 bringt. **Kein Überschuss.** Sauberer wäre:
+  `tailUntil` bei `RetargetBoostExit` bzw. `StartBoostExit` neu schätzen.
+- **K-R3-2** `FlightController.luau:615ff` (`StartBoostExit`): Lag vor dem Boden-Schub ein Landeschwung > 60 vor (Grenze z. B. 77),
+  rampt der Auslauf nach dem Hop mit 171 wieder **hoch** auf 77, statt beim kleineren Ist-Tempo zu bleiben. Das ist gespeicherter,
+  aus Höhe verdienter Schwung (GDD: Schub kehrt zum gespeicherten Schwung zurück), aber man spürt eine kurze Beschleunigung ohne
+  Eingabe. Der Vorteil ist ≈ 17 Überschuss für ≈ 3 s und nur mit vorherigem Landeschwung möglich. Vorschlag: `excess` auf
+  `max(|v_waagrecht| − 60, 0)` am Hop-Ende begrenzen (Rampenziel nie über dem Ist-Tempo). Im Playtest beobachten.
+- **K-R3-3** Hop nach Boden-Schub: Die Auslauf-Rate 171 ersetzt im Hop die Rate 100 (ohne Eingabe). `hopSpec` rechnet den
+  Nachlauf aber mit `inputMaxRate`, der Hop fällt daher etwas flacher aus als `Takeoff.HopHeight`. Nur mit vorausgehendem Schub.
+  Im Playtest prüfen (Prüfschritt 24: Hop sichtbar, kein Ruck).
+- `CARRY_SPEED_EPSILON` (1 Studs/s) ist eine benannte numerische Toleranz, kein Balancing-Wert. In Ordnung.
+
+### Auflagen für den Merge
+1. Manueller Playtest aller Kriterien nach der Prüfanleitung (Schritte 1–27). Bisher ist kein Kriterium in Studio bestätigt.
+2. Patrick bestätigt die Orchestrator-Entscheidung (Zustandswechsel übernimmt nur gespeicherten Schwung) und den GDD-Abgleich
+   F25/F27/Übergänge (siehe Notizen für Planner).
+3. PR-Text: shared-Änderungen nennen (`FlightConfig.Boost.GroundSpeed`/`MomentumBonus`/`AttributeStep`, `Debug.TestDiveSpeed`,
+   Asserts, `InputConfig.Debug` Numpad 8/9/0) sowie die eine Zeile in `src/client/init.client.luau`. T-004 ist auf T-105 gestapelt:
+   T-105 zuerst mergen.
+4. K-R3-1 bis K-R3-3 nach dem Playtest entscheiden (beheben oder als akzeptiert vermerken).
