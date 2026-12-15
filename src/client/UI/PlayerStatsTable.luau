@@ -36,7 +36,7 @@ local CORNER_RADIUS = 4
 local ROW_PADDING = 6 -- virtuelle px, links/rechts in Zeilen
 local ROW_GAP = 2
 local TEXT_SIZE = 14
-local HEADING_TEXT_SIZE = 12
+local HEADING_TEXT_SIZE = 10 -- fest (kein Skalieren), damit alle Spaltenkoepfe gleich gross sind
 local HEADER_TEXT_SIZE = 18
 local COLUMN_HEADING_HEIGHT = 18
 local BAR_HEIGHT = 10
@@ -268,10 +268,6 @@ function PlayerStatsTable.new(parent: Instance, showCombat: boolean): TeamTable
 			local label = newLabel("Heading" .. column.id, headings, HEADING_TEXT_SIZE, Enum.TextXAlignment.Center)
 			label.Text = column.heading
 			label.TextColor3 = MUTED_COLOR
-			label.TextScaled = true
-			local constraint = Instance.new("UITextSizeConstraint")
-			constraint.MaxTextSize = HEADING_TEXT_SIZE
-			constraint.Parent = label
 			placeColumn(label, offsets, column)
 		end
 	end

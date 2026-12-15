@@ -1,6 +1,6 @@
 # T-036: Punktetafel-Overlay (beide Teams, Spielerwerte)
 
-- **Status:** in-arbeit
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-036-scoreboard-overlay
 - **Abhängig von:** T-035 (Stat-Attribute), T-034 (`HudConfig.luau` existiert)
@@ -136,6 +136,12 @@ In `src/shared/Data/InputConfig.luau`:
 - Scrollleiste: VerticalScrollBarInset Always, Inhaltsbreite um Leistenbreite verringert, Tafelhoehe aufgerundet: Canvas 77,46 <= Fenster 77,46 (Breite 725,6 <= 729,5).
 - teamColor: eine Quelle, `CrystalHud.teamColor` (Kopie in PlayerStatsTable entfernt).
 - Namensspalte: Spalten schmaler (72/50/62/36), MIN_NAME_WIDTH 128, `HudConfig.Scoreboard.PanelMaxWidth` 720 -> 760 (shared); am Desktop kein TextFits=false mehr (Fantasie_mond voll sichtbar). Device-Simulator quer/hoch nach der Aenderung NICHT erneut geprueft (Rechnung: Hochformat Namensspalte ~131 px >= 128).
+
+**Nachbesserung Runde 2**
+- Touch-Schliessen: TextButton `CloseButton` (Active, ueber der Scrollflaeche) auf der ganzen Tafel; sichtbar nur wenn `PreferredInput == Touch` oder per ScoresTapped geoeffnet, und nicht wenn die Tafel scrollt (Scrollen hat Vorrang). Bei Maus/Tastatur keine Klickflaeche: Tab halten + Linksklick laesst die Tafel offen (CloseButton.Visible = false). Ursache der verlorenen Tipps war die ScrollingFrame, die Touch schluckt, nicht der Frame.
+- Test Simulator hochkant: Tipp auf Scores oeffnet, Tipp auf Tafel schliesst, 5/5 (10 Wechsel, am Ende zu). Mit Mausklicks im Simulator (als Touch gemeldet).
+- `HEIGHT_ROUNDING_MARGIN` als Konstante; Spaltenkoepfe feste Textgroesse 10 statt skaliert (nicht per Screenshot beurteilt).
+- Simulator auf default, Testgeraete geloescht, DebugFillRows = 0. Console ohne Tafel-Meldungen.
 
 ## Notizen für Planner
 - Wenn `ShowCombatColumns = true`: Namensspalte wird sehr schmal, Tafel stapelt dann auch im Querformat (automatisch); Feintuning im Kampf-Feature.

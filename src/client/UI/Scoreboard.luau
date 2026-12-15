@@ -32,6 +32,7 @@ local GUI_NAME = "Scoreboard"
 local GUI_DISPLAY_ORDER = 7 -- ueber HUD (CrystalHud = 6); das Ergebnis-Overlay (Phase Ended) ersetzt die Tafel
 local EDGE_MARGIN = 8 -- virtuelle px
 local PANEL_PADDING = 8
+local HEIGHT_ROUNDING_MARGIN = 1 -- virtuelle px Reserve gegen Rundung, damit keine Scrollleiste entsteht
 local TEAM_GAP = 12
 local CORNER_RADIUS = 8
 local PANEL_TRANSPARENCY = 0.3
@@ -55,6 +56,10 @@ local gui: ScreenGui? = nil
 local root: Frame? = nil
 local uiScale: UIScale? = nil
 local panel: Frame? = nil
+local closeButton: TextButton? = nil
+local scrolls = false -- Inhalt hoeher als die Tafel: Scrollflaeche hat Vorrang vor der Schliessflaeche
+local updateCloseButton: () -> ()
+local openedByTap = false -- per ScoresTapped geoeffnet: Schliessflaeche aktiv
 local scroll: ScrollingFrame? = nil
 local content: Frame? = nil
 local contentLayout: UIListLayout? = nil
@@ -121,8 +126,10 @@ local function layout()
 
 	local contentHeight = list.AbsoluteContentSize.Y / factor
 	local maxHeight = virtualHeight - EDGE_MARGIN * 2
-	local panelHeight = math.min(math.ceil(contentHeight) + PANEL_PADDING * 2 + 1, maxHeight)
+	local panelHeight = math.min(math.ceil(contentHeight) + PANEL_PADDING * 2 + HEIGHT_ROUNDING_MARGIN, maxHeight)
 	panelFrame.Size = UDim2.fromOffset(panelWidth, panelHeight)
+	scrolls = math.ceil(contentHeight) + PANEL_PADDING * 2 + HEIGHT_ROUNDING_MARGIN > maxHeight
+	updateCloseButton()
 	panelFrame.Position = UDim2.fromOffset(virtualWidth / 2, virtualHeight / 2)
 	contentFrame.Size = UDim2.new(0, innerWidth, 0, 0)
 end
@@ -159,6 +166,14 @@ local function stopOpenLoop()
 	end
 end
 
+-- Schliessflaeche (Tipp auf die Tafel) nur bei Touch bzw. wenn per Tipp geoeffnet; bei Maus/Tastatur keine Klickflaeche.
+function updateCloseButton()
+	local button = closeButton
+	if button then
+		button.Visible = isOpen and not scrolls and (openedByTap or UserInputService.PreferredInput == Enum.PreferredInput.Touch)
+	end
+end
+
 local function setOpen(open: boolean)
 	local screen = gui
 	if not screen or open == isOpen then
@@ -169,6 +184,10 @@ local function setOpen(open: boolean)
 	end
 	isOpen = open
 	screen.Enabled = open
+	if not open then
+		openedByTap = false
+	end
+	updateCloseButton()
 	stopOpenLoop()
 	if not open then
 		return
@@ -324,15 +343,24 @@ local function build()
 	content = contentFrame
 	contentLayout = list
 
+	local closer = Instance.new("TextButton")
+	closer.Name = "CloseButton"
+	closer.Text = ""
+	closer.AutoButtonColor = false
+	closer.BackgroundTransparency = 1
+	closer.Active = true
+	closer.ZIndex = 3 -- ueber der Scrollflaeche, die Touch sonst verschluckt
+	closer.Size = UDim2.fromScale(1, 1)
+	closer.Visible = false
+	closer.Parent = panelButton
+	closeButton = closer
 	table.insert(
 		connections,
-		panelButton.InputBegan:Connect(function(input: InputObject)
-			if input.UserInputType ~= Enum.UserInputType.Touch then
-				return
-			end
+		closer.Activated:Connect(function()
 			setOpen(false)
 		end)
 	)
+	table.insert(connections, UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(updateCloseButton))
 	table.insert(connections, screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
 	table.insert(connections, list:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(layout))
 end
@@ -354,7 +382,13 @@ function Scoreboard.Start()
 		InputConfig.Gamepad.Scoreboard
 	)
 	table.insert(connections, CrystalHud.ScoresTapped:Connect(function()
-		setOpen(not isOpen)
+		if not isOpen then
+			setOpen(true)
+			openedByTap = isOpen
+			updateCloseButton()
+		else
+			setOpen(false)
+		end
 	end))
 	-- Fensterwechsel bei gehaltener Taste: Loslassen kommt nicht an -> Tafel schliessen.
 	table.insert(connections, UserInputService.WindowFocusReleased:Connect(function()
@@ -431,6 +465,7 @@ function Scoreboard.Stop()
 	if gui then
 		gui:Destroy()
 		gui = nil
+		closeButton = nil
 	end
 	started = false
 end
