@@ -1,6 +1,6 @@
 # T-029: Trage-Anzeige über Spielern
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Fabian
 - **Branch:** feature/T-029-trage-anzeige-ueber-spielern
 - **Abhängig von:** T-019
@@ -66,3 +66,34 @@ In `src/shared/Data/CrystalMode.luau`:
 
 ## Review
 <!-- reviewer -->
+
+## Review (2026-12-15)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft: `git diff main...HEAD` (Commit 59b6d59), Playtest in Studio (Rojo-Sync bestätigt: Studio-Quelle = Datei, Selbst-Ausblendung aktiv).
+Testvorrichtung ohne Dateiänderung: eine 1:1-Kopie der Modul-Logik (nur Selbst-Ausblendung entfernt, anderer GUI-Name) per Client-`execute_luau` gestartet; das Original-Modul lief parallel und erzeugte für den eigenen Spieler korrekt kein Billboard. Nach dem Test Play gestoppt, keine Datei geändert.
+
+### Akzeptanzkriterien
+- **3 Kristalle in ≤ 0,3 s sichtbar: erfüllt (eingeschränkt).** Gemessen per `GetServerTimeNow`: Server-Zeitstempel beim `SetAttribute` → erster Client-Frame (RenderStepped) mit `Enabled=true` und passendem Text. 8 Wechsel (0/3/0/9/10/24/0/5): 34–51 ms in Studio-Loopback. Unter echtem Ping kommt die Netzwerklatenz hinzu; der Code selbst ist ereignisgesteuert, ohne Polling. Ein echter Test mit 2 Clients war nicht möglich.
+- **0 Kristalle, keine Anzeige: erfüllt.** `Enabled=false` beim Start und nach jedem Zurücksetzen auf 0.
+- **9 normal / ab 10 hervorgehoben / 24 vollständig: erfüllt.** Nach Properties: 9 → 64x30 weiss, 10 und 24 → 96x44 gold. Visuell über einen Proxy geprüft: BillboardGuis erscheinen in `screen_capture` grundsätzlich nicht (bestätigt). Deshalb wurde der Frame des echten Billboards in eine ScreenGui geklont, in gleicher Pixelgrösse. Screenshot: „9“ klar lesbar, „10“ und „24“ deutlich grösser und gold, beide Ziffern vollständig (TextBounds 41x39 in 96x44). Nicht pulsierend, das war aber nur ein Beispiel im Task.
+- **Lesbar auf 150 Studs / weg ab `OverheadMaxDistance`: teilweise prüfbar.** `AbsoluteSize` des echten Billboards bleibt bei Kameradistanz 20/150/290/310 konstant bei 96x44 (Grösse nur in Offset, daher distanzunabhängig, also auf 150 Studs genauso lesbar wie im Proxy-Screenshot). `MaxDistance=300` aus Daten gesetzt, `AlwaysOnTop=true`. Das Ausblenden ab 300 Studs übernimmt die Engine und war mangels Billboard-Rendering im Capture nicht visuell prüfbar.
+- **Rahmenfarbe = Teamfarbe: erfüllt.** Proxy-Screenshot zeigt einen roten bzw. blauen Rahmen. Nach dem Teamwechsel Rot → Blau zur Laufzeit gilt `UIStroke.Color == Team.TeamColor.Color` (0.27, 0.40, 0.64).
+- **Tod/Respawn: erfüllt.** Bei 24 Kristallen Health=0, Respawn: danach genau 1 Billboard im Spiel, am neuen Head, Text 24, `entries=1`, 4 Verbindungen, kein verwaistes Billboard.
+- **Keine Errors/Warnings: erfüllt (Laufzeit).** In der Console nur die bekannte, fremde Meldung „ContentId rbxassetid://203785492 … Asset type does not match“. **Aber:** Typfehler unter `--!strict`, siehe Mangel 1.
+
+Aufräumen: Der PlayerRemoving-Pfad (`untrack`) wurde direkt aufgerufen: Billboard zerstört, `entries` leer, Verbindungs-Tabelle entfernt. CharacterRemoving zerstört das Billboard, und der Respawn-Test zeigte, dass sich nichts ansammelt. Die beiden Top-Level-Verbindungen (PlayerAdded/PlayerRemoving) leben so lange wie der Client. Das ist in Ordnung, `Start()` ist idempotent.
+
+Sicherheit: keine Remotes. Reine Anzeige eines vom Server gesetzten Attributs, der Client entscheidet nichts. In Ordnung.
+IP: Platzhalter ist ein um 45° gedrehtes Quadrat, kein Asset, keine Original-Namen oder -Texte. In Ordnung.
+Scope: wie geplant. Zusätzlich 2 Zeilen in `src/client/init.client.luau` für den Start; das ist nötig und in der Umsetzung genannt.
+
+### Mängel
+**Wichtig**
+- `src/client/UI/CarryOverhead.luau:32` und `:130`: Typ `RTBConnection` existiert nicht (Tippfehler für `RBXScriptConnection`). Unter `--!strict` meldet die Typprüfung „Unknown type“, und `conns`/`playerConns` sind dadurch faktisch ungetypt. Zur Laufzeit wirkungslos, verletzt aber die `--!strict`-Konvention (die Datei typcheckt nicht sauber). Lösung: an beiden Stellen `RBXScriptConnection` verwenden, wie in `FlightCamera.luau:36`.
+
+**Klein**
+- `src/client/UI/CarryOverhead.luau:48, 50–63`: Layout-Zahlen stehen inline (`StudsOffsetWorldSpace` 3, `BackgroundTransparency` 0.2, CornerRadius 8, Stroke-Thickness 3, Positionen/Grössen von Symbol und Label). Farben und Grössen sind dagegen schon Konstanten. Vorschlag: mindestens den Kopf-Offset (`HEAD_OFFSET`) und die Stroke-Dicke als benannte Konstanten oben im Modul. Kein Balancing-Wert, daher nicht in `Data/` nötig.
+- Task verlangt „Grösse in Offset+Scale“, umgesetzt ist nur Offset. Fachlich vertretbar (konstante Pixelgrösse = auf jede Distanz lesbar, siehe Messung), sollte aber im PR-Text kurz begründet werden.
+- `src/shared/Data/CrystalMode.luau` (gemeinsamer Bereich) und `src/client/init.client.luau` müssen laut CLAUDE.md im PR-Text erwähnt werden.
+- Nicht prüfbar mit den vorhandenen Werkzeugen und deshalb vor dem Merge manuell mit 2 Clients anzusehen: echtes Billboard-Rendering und Ausblenden ab 300 Studs.
