@@ -1,6 +1,6 @@
 # T-024: Hort-Abwehr beschiesst Gegner in der Nähe
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Fabian
 - **Branch:** feature/T-024-hort-abwehr
 - **Abhängig von:** T-018, T-021
@@ -64,4 +64,71 @@ In `src/shared/Data/CrystalMode.luau` (aus T-015):
 - Ziele sind nur Spieler (`Players`). NPC/Dummy-Ziele wuerden nicht getroffen.
 
 ## Review
-<!-- reviewer -->
+## Review (2026-12-15)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft: `git diff main...HEAD` (T-024-Anteil = Commit 9c33eb6: `VaultDefense.luau` neu, `init.server.luau` +2 Zeilen;
+der Rest des Diffs ist T-021/PR #10, hier nicht erneut bewertet). Studio-Code per Rojo synchron (Quelltextlänge
+identisch). Eigener Playtest, 1 Spieler (Team Rot), Phase Running, beide Horte `Stored = 0`.
+
+### Akzeptanzkriterien
+- **25 HP/s, Tod nach 4 Treffern (≈ 3–4 s): NICHT ERFÜLLT.** Schaden 25 pro 1,0 s stimmt, aber der Tod kommt erst
+  nach **5** Treffern: HP 100 → 75 → 51 → 27 → 3 → 0 (Treffer bei t = 7,2 / 8,2 / 9,3 / 10,3 / 11,2 s). Ursache ist das
+  Roblox-Standardskript `Health` im Charakter (+1 % MaxHealth pro Sekunde), das nicht deaktiviert ist
+  (`StarterCharacterScripts.Health` fehlt). Das Implementer-Protokoll zeigt dieselben 5 Treffer, das Kriterium wurde
+  trotzdem abgehakt. Die Dauer passt zur Spanne (4,0 s ab dem ersten Treffer), „4 Treffer = tot“ aus GDD K-7 nicht.
+- **26+ Studs: kein Schaden: ERFÜLLT.** Grenzfall selbst gemessen (Root verankert, Abstand zur Hort-Mitte):
+  25,000 → getroffen (2 Strahlen in 2,2 s, min. HP 51); 25,5 und 26,0 → kein Treffer, kein Strahl. `<=` an der Grenze ist richtig.
+- **Eigener Hort macht keinen Schaden: ERFÜLLT.** Team Rot 3 und 20 Studs vor Vault_Rot, je 2,5 s: HP 100, kein Strahl.
+- **Zwei Gegner gleichzeitig: NICHT PRÜFBAR** (nur ein Studio-Client, das MCP startet keinen Mehrspieler-Test). Laut Code
+  OK: `fireVault` läuft über alle `Players:GetPlayers()` und bricht nicht ab (VaultDefense.luau:52–67). Vor dem Merge im
+  Studio mit Test → Clients & Servers (2 Spieler, Team Blau) einmal von Hand prüfen.
+- **Spawnschutz beim echten Respawn: ERFÜLLT.** `Spawn_Rot` testweise 12 Studs neben Vault_Blau gesetzt, Spieler
+  getötet. Der echte T-018-Respawn nach 5,1 s brachte das ForceField `SpawnProtection`. In den 2 s danach gab es
+  2 Strahlen und keinen Schaden; nach Ablauf des ForceFields setzte der Schaden ein.
+- **Leerer Hort schiesst: ERFÜLLT.** Alle Tests mit `Stored = 0`. Der Code fragt `Stored` nicht ab.
+- **Strahl pro Treffer sichtbar: ERFÜLLT.** Screenshot (Kopie des Strahls festgehalten): roter Neon-Strahl von der
+  Hort-Mitte zum HumanoidRootPart, Endpunkte exakt (168,100,24) → (156,104,14). Auf dem Client per ChildAdded
+  5 Strahlen in 5 s gezählt, sie werden also trotz 0,15 s Lebensdauer übertragen. `CanQuery = false`, stört also die
+  Raycasts der Treffererkennung nicht.
+- **Keine Errors/Warnings: ERFÜLLT.** Nur 3× „ContentId rbxassetid://203785492 … Asset type does not match“ vom
+  Avatar-Laden, nicht aus unserem Code.
+
+### Regeln / Sicherheit / Robustheit / Scope / IP
+- `--!strict`, Services oben, `task.*`, keine deprecated APIs, Werte aus `Data/CrystalMode.luau`: OK. Strahl-Optik
+  als benannte Konstanten (Platzhalter, kein Balancing): OK.
+- Ownership: `src/server/Modes/` (Fabian) und die Einstiegsdatei `init.server.luau`: OK.
+- Sicherheit: kein neues Remote. Schaden nur serverseitig über `TakeDamage`, Positionen vom Server gelesen. Ein Exploiter
+  kann nur seine eigene Position fälschen (Movement mit Client-Ownership), also der Abwehr ausweichen. Das ist Sache der
+  Plausibilitätsprüfung im Movement, nicht dieses Tasks.
+- Robustheit: Spieler ohne Team, ohne Charakter oder tot werden übersprungen. Verlässt jemand das Spiel, ist er im
+  nächsten Tick nicht mehr in `GetPlayers()`. Es gibt keine dauerhaften Connections, also kein Leak.
+- Scope: nicht mehr gebaut als verlangt. IP: keine Original-Namen oder -Inhalte.
+- **Match-Phasen (Waiting/Ended):** Die Abwehr feuert in jeder Phase. Für T-024 ist das **akzeptabel**: Der Task-Umfang
+  verlangt keine Phasen-Kopplung, und T-027 legt ausdrücklich fest, dass in `Ended` „keine Hort-Abwehr mehr“ läuft. In
+  Waiting/Countdown stehen die Spieler am eigenen Spawn (30 Studs vom eigenen Hort, weit weg vom gegnerischen), sie
+  werden also nur getroffen, wenn sie aktiv zum gegnerischen Hort fliegen. Bis T-027 bleibt ein Restrisiko: Wer in
+  `Ended` am gegnerischen Hort stirbt, wird erst im nächsten Countdown neu geladen (`RespawnService.canRespawnNow`).
+  Das ist kein Mangel dieses Tasks, sollte aber in T-027 abgedeckt werden (siehe unten).
+
+### Mängel (nach Schwere: kritisch / wichtig / klein)
+- **wichtig** – docs/tasks/T-024-hort-abwehr.md (Kriterium 1) / VaultDefense.luau:64 – „Tod nach 4 Treffern“ wird
+  wegen der Standard-Lebensregeneration nicht erreicht (5 Treffer nötig), das Kriterium wurde trotzdem abgehakt.
+  Vorschlag (eine Entscheidung von Fabian/Planner, nicht im Alleingang des Implementers):
+  (a) Standard-Regeneration abschalten, mit einem leeren Script `Health` in `StarterCharacterScripts` (über Rojo, z. B.
+  `src/character/Health.server.luau` + Eintrag in `default.project.json`). Das betrifft das ganze Spiel und auch Combat:
+  mit Patrick abstimmen, am besten als eigener kleiner Task. Danach T-024 erneut prüfen. Oder (b) das Kriterium im
+  Task bzw. im GDD K-7 bewusst an „5 Treffer bei Standard-Regeneration“ anpassen. Danach den Haken im
+  Umsetzungs-Abschnitt korrigieren.
+- **klein** – VaultDefense.luau:70–92 – `stop()` gefolgt von `start()` innerhalb eines Intervalls: Die alte Schleife
+  sieht nach dem `task.wait` wieder `running == true` und läuft weiter, dazu startet eine zweite, also doppelter
+  Schaden. Vorschlag: Generationszähler wie `runId` in MatchService (`local myRun = runId` in der Schleife, `stop()`
+  erhöht `runId`).
+- **klein** – VaultDefense.luau:16–17 – `TAG_VAULT`/`ATTR_TEAM` doppelt zu VaultService definiert. Vorschlag: Horte über
+  `VaultService.getVaultForTeam` holen oder die Konstanten aus VaultService exportieren, damit sich der Tag nur an einer
+  Stelle ändert.
+- **klein (Hinweis für T-027/Planner)** – Abwehr läuft auch in `Ended` und `Waiting`. Beim Umsetzen von T-027 die Abwehr
+  an `MatchService.PhaseChanged` koppeln (nur Countdown/Running/SuddenDeath, oder nur Running) und das als
+  Akzeptanzkriterium in T-027 testen.
+- **Hinweis Merge:** Nach Merge von PR #9 (T-019) den Start von `init.server.luau` nach `CrystalMode/init.luau`
+  verschieben, wie in den Notizen vermerkt.
