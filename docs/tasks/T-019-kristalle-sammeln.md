@@ -1,6 +1,6 @@
 # T-019: Kristalle erscheinen und werden eingesammelt
 
-- **Status:** geplant
+- **Status:** in-arbeit
 - **Owner:** Fabian
 - **Branch:** feature/T-019-kristalle-sammeln
 - **Abhängig von:** T-015, T-016, T-017

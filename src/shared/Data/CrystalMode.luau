@@ -11,6 +11,7 @@ local CrystalMode = {
 	HeavyCarryThreshold = 10, -- nur UI-Hervorhebung, kein Limit
 
 	PickupRadius = 4,
+	PickupCheckRate = 10, -- Hz, Abstandspruefung des Servers (mind. 10)
 	DepositHoldTime = 1.5,
 	DepositZoneRadius = 12,
 
