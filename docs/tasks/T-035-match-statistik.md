@@ -1,6 +1,6 @@
 # T-035: Spieler-Statistik pro Match (Server)
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-035-match-statistik
 - **Abhängig von:** T-018, T-019, T-022, T-025 (alle gemerged). Unabhängig von T-034, kann parallel laufen.
@@ -93,3 +93,32 @@ Design: `add` prüft statId gegen `Match.Stats.Attributes`, NaN/<=0/inf, Kampfph
 
 ## Review
 <!-- reviewer -->
+## Review (2026-12-15)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff origin/feature/T-034-lebensleiste-hud...HEAD` (6 Quelldateien), eigener Studio-Playtest (1 Spieler, Rojo-Stand verifiziert: `MatchStats`, `Stats` in `Match.luau`, Aufrufe in Vault-/DepositService im Edit-DataModel vorhanden).
+
+### Akzeptanzkriterien
+- Attribute nach Matchstart alle 0 (Server + Client) – **erfüllt** (Running, Client-Ansicht: alle 6 `Stat*` = 0).
+- 5 Kristalle einsammeln → `StatCollected` – **erfüllt** (Kristalle lagen gebündelt, 5 Teleports ergaben 9 Kristalle; `StatCollected` stieg jeweils synchron mit `CarriedCrystals` auf 9, Client-Ansicht nach 0,33–0,43 s).
+- Einlagern → `StatDeposited` = Menge, `StatCollected` unverändert – **erfüllt** (per `DepositPrompt:InputHoldBegin/End`, 1,5 s gehalten: Deposited 9, Collected 9, Hort-Stored 9).
+- Tod in gegnerischer Hort-Reichweite → 1, zweiter Tod → 2 – **erfüllt, isoliert gemessen** (Hort-Abwehr tötet nach ca. 4,5 s: 0 → 1, nach Respawn weiter 1; zweiter Tod → 2; kein Doppelzählen bei Respawn). Teamwechsel erzeugte in meinem Lauf keinen zusätzlichen Tod.
+- `StatVaultReleased` über `/vaultdmg` – **erfüllt** (nach Teamwechsel: 120 → 2, 30 → 2, 30 → 3).
+- Tod in `Ended` ändert `StatDeaths` nicht – **erfüllt** (Health = 0 in Ended: 2 → 2).
+- Werte bleiben in `Ended`, Reset bei `Countdown` – **erfüllt** (Ended: 9/9/3/2/0/0; Countdown: alle 0, auch Client).
+- Kein Remote zum Setzen; `add` prüft `statId` – **erfüllt** (kein neuer Remote; `MatchStats.add` nur aus Servercode; `ATTRIBUTES[statId] == nil` → return; NaN/≤0/+inf abgewiesen, -inf durch ≤0).
+- Keine Errors/Warnings – **erfüllt** für T-035 (nur vorbestehende ContentId-Warnung, Infinite-yield PlayerModule aus Movement, Movement-Debugausgaben).
+
+Zu den Prüfschwerpunkten:
+- **Drops/Collected:** Drops (Tod und Hort) werden über `CrystalField.spawnAt` ins Feld gelegt und nur in `checkPickups` gutgeschrieben → zählen als `Collected`. Das ist laut Task gewollt („inkl. Drops“). `BestWeights.Collected` = 0, das Hochtreiben durch Sterben und Wiedereinsammeln hat also keine MVP-Wirkung.
+- **Kampfphasen:** `isFightPhase()` = Running oder SuddenDeath → SuddenDeath zählt mit.
+- **Reihenfolge VaultReleased vor apply():** korrekt und unschädlich. Hinweis: Der Ort hat Deferred SignalBehavior (getestet: `BindableEvent:Fire` ruft den Handler nicht synchron auf), d. h. `ScoreChanged` → `MatchService.finish()` läuft ohnehin erst nach `applyDamage`. Die Reihenfolge ist trotzdem die robustere Wahl.
+- **Ownership/Regeln:** nur Fabians Bereiche + `src/shared/Data/Match.luau` (shared → im PR-Text erwähnen). `--!strict`, Services via `GetService`, keine Magic Numbers (Stat-IDs/Gewichte zentral), Connections in `stop()` getrennt, `counters` bei `PlayerRemoving` geleert. Kein require-Zyklus (MatchStats → MatchService/RespawnService, beide ohne CrystalMode-Abhängigkeit). GDD-Schnittstelle (Knockouts/Kicks) bereits im Plan-Commit vermerkt. Kein Scope-Überhang, keine IP-Probleme.
+
+### Mängel
+**kritisch:** keine
+**wichtig:** keine
+**klein:**
+- `src/server/Modes/CrystalMode/DepositService.luau:122` – `MatchStats.add(..., "Deposited", ...)` steht *nach* `VaultService.addCrystals`, das über `ScoreChanged` im SuddenDeath das Match beenden kann. Mit Deferred Signals derzeit korrekt (gemessen), bei Immediate-Signals würde aber gerade der entscheidende Einlager-Vorgang nicht gezählt – genau der Fall, den `VaultService.luau:171` bewusst vermeidet. Vorschlag: aus Konsistenzgründen `MatchStats.add` vor `addCrystals` ziehen (gleicher Kommentar wie in VaultService).
+- `src/server/Match/MatchStats.luau:103-105` – Bei `PlayerRemoving` werden die Zähler verworfen, `snapshot()` enthält nur anwesende Spieler. Für T-037 (MVP/Ergebnis) fehlen damit Spieler, die kurz vor Matchende gehen. Laut Task nicht verlangt; in T-037 bewusst entscheiden (z. B. Snapshot bei `Ended` einfrieren).
+- `src/server/Match/MatchStats.luau:59-62` – Die zweite `nil`-Prüfung nach `resetPlayer` ist unerreichbar (nur für den Typprüfer). Kosmetisch, kann bleiben.
