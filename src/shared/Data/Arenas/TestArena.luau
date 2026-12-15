@@ -84,7 +84,7 @@ local arena: TestArena = {
 		{ Position = Vector3.new(-40, 110, -60), Size = Vector3.new(24, 4, 24) },
 	},
 
-	SpawnMarkerSize = Vector3.new(10, 1, 10),
+	SpawnMarkerSize = Vector3.new(20, 1, 20),
 	VaultSize = Vector3.new(10, 8, 10),
 	CrystalMarkerSize = Vector3.new(1, 1, 1),
 }
