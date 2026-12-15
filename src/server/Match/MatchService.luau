@@ -2,7 +2,8 @@
 -- Match-Grundgeruest (T-017): Phasen Waiting -> Countdown -> Running -> Ended (-> Waiting ...),
 -- Teamzuteilung ueber Roblox-Teams, Spawn am Team-Spawn der Arena.
 -- Phase/Restzeit werden als Attribute an ReplicatedStorage gespiegelt (MatchPhase, MatchTimeLeft).
--- Siegermittlung (T-027) und Respawn (T-018) sind nicht Teil dieses Moduls.
+-- Siegermittlung liegt im Modus (T-027, CrystalOutcome); MatchService bietet dafuer zwei Haken:
+-- setTimeUpHandler (Entscheidung bei Zeitablauf: Ended oder SuddenDeath) und finish (vorzeitiges Ende).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,7 +14,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local MatchData = require(Shared.Data.Match)
 local TestArena = require(Shared.Data.Arenas.TestArena)
 
-export type Phase = "Waiting" | "Countdown" | "Running" | "Ended"
+export type Phase = "Waiting" | "Countdown" | "Running" | "SuddenDeath" | "Ended"
+export type TimeUpResult = "Ended" | "SuddenDeath"
 
 local ATTR_PHASE = "MatchPhase"
 local ATTR_TIME_LEFT = "MatchTimeLeft"
@@ -32,6 +34,9 @@ local phaseEvent = Instance.new("BindableEvent")
 MatchService.PhaseChanged = phaseEvent.Event
 
 local phase: Phase = "Waiting"
+local finishRequested = false -- finish() hat SuddenDeath vorzeitig beendet
+local endedAt: number? = nil -- os.clock() des Wechsels zu Ended durch finish()
+local timeUpHandler: (() -> TimeUpResult)? = nil
 local started = false
 local runId = 0 -- erhoeht bei stop(); beendet die Phasenschleife
 local teams: { Team } = {}
@@ -50,6 +55,30 @@ end
 
 function MatchService.getPhase(): Phase
 	return phase
+end
+
+-- true, solange gekaempft wird (Running oder SuddenDeath). In allen anderen Phasen (v. a. Ended)
+-- gibt es kein Einlagern, Aufsammeln oder Hort-Abwehr. Andere Systeme fragen dies ab.
+function MatchService.isFightPhase(): boolean
+	return phase == "Running" or phase == "SuddenDeath"
+end
+
+-- Der Modus entscheidet bei Zeitablauf von Running, ob das Match endet oder in SuddenDeath geht.
+-- Ohne Handler endet das Match.
+function MatchService.setTimeUpHandler(handler: (() -> TimeUpResult)?)
+	timeUpHandler = handler
+end
+
+-- Beendet SuddenDeath sofort: Phase wechselt synchron zu Ended (PhaseChanged feuert einmal, Ended-Dauer
+-- zaehlt ab jetzt). Nur in SuddenDeath wirksam; in Running erzeugt ein Aufruf nichts (Ergebnis/MatchEnded
+-- bei Zeitablauf kommen aus dem TimeUpHandler).
+function MatchService.finish()
+	if phase ~= "SuddenDeath" then
+		return
+	end
+	finishRequested = true
+	endedAt = os.clock()
+	setPhase("Ended", MatchData.EndScreenDuration)
 end
 
 -- Team-Objekte aus den Arena-Daten (einzige Definition von Name/Farbe).
@@ -156,9 +185,18 @@ end
 
 -- Wartet Sekunde fuer Sekunde auf eine Phase. Gibt false zurueck, wenn abgebrochen
 -- (stop() oder Abbruchbedingung). Zeit wird aus os.clock abgeleitet, damit kein Drift entsteht.
-local function runTimedPhase(myRun: number, newPhase: Phase, duration: number, keepGoing: (() -> boolean)?): boolean
-	local endTime = os.clock() + duration
-	setPhase(newPhase, duration)
+-- enteredAt: Phase wurde schon frueher gesetzt (durch finish()); dann kein erneutes setPhase.
+local function runTimedPhase(
+	myRun: number,
+	newPhase: Phase,
+	duration: number,
+	keepGoing: (() -> boolean)?,
+	enteredAt: number?
+): boolean
+	local endTime = (enteredAt or os.clock()) + duration
+	if not enteredAt then
+		setPhase(newPhase, duration)
+	end
 	while runId == myRun do
 		local remaining = endTime - os.clock()
 		if remaining <= 0 then
@@ -190,14 +228,33 @@ local function loop(myRun: number)
 			return
 		end
 
-		if runTimedPhase(myRun, "Countdown", MatchData.PreMatchCountdown, enoughPlayers) then
-			if runTimedPhase(myRun, "Running", MatchData.MatchDuration, nil) then
-				if runTimedPhase(myRun, "Ended", MatchData.EndScreenDuration, nil) then
-					-- naechster Zyklus
-					continue
+		if not runTimedPhase(myRun, "Countdown", MatchData.PreMatchCountdown, enoughPlayers) then
+			continue
+		end
+		finishRequested = false
+		endedAt = nil
+		local notFinished = function(): boolean
+			return not finishRequested
+		end
+		local timeUp = runTimedPhase(myRun, "Running", MatchData.MatchDuration, notFinished)
+		if runId ~= myRun then
+			return
+		end
+		if timeUp then
+			local handler = timeUpHandler
+			local result: TimeUpResult = if handler then handler() else "Ended"
+			if runId ~= myRun then
+				return
+			end
+			if result == "SuddenDeath" and not finishRequested then
+				runTimedPhase(myRun, "SuddenDeath", MatchData.SuddenDeathMax, notFinished)
+				if runId ~= myRun then
+					return
 				end
 			end
 		end
+		-- Nach finish() steht die Phase schon auf Ended; nur die Restzeit weiterlaufen lassen.
+		runTimedPhase(myRun, "Ended", MatchData.EndScreenDuration, nil, endedAt)
 	end
 end
 

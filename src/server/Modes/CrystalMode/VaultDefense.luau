@@ -1,6 +1,7 @@
 --!strict
 -- Hort-Abwehr (T-024): Jeder Hort (Tag "Vault") trifft alle VaultDefenseInterval Sekunden jeden lebenden Gegner
--- innerhalb VaultDefenseRange mit VaultDefenseDamage. Feuert immer, auch bei leerem Hort.
+-- innerhalb VaultDefenseRange mit VaultDefenseDamage. Feuert auch bei leerem Hort, aber nur in
+-- Running/SuddenDeath (MatchService.isFightPhase), nie in Waiting/Countdown/Ended (T-027).
 -- Schaden nur ueber Humanoid:TakeDamage (Spawnschutz-ForceField aus T-018 wirkt dadurch).
 -- Platzhalter-Feedback: kurzer Strahl (duenner Part) vom Hort zum Ziel.
 -- Nicht Teil: finale Effekte/Sounds, Zielpriorisierung, Sichtlinie.
@@ -12,6 +13,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrystalModeData = require(Shared.Data.CrystalMode)
+local MatchService = require(script.Parent.Parent.Parent.Match.MatchService)
 local VaultService = require(script.Parent.VaultService)
 
 local BEAM_DURATION = 0.15 -- Sekunden
@@ -70,6 +72,9 @@ function VaultDefense.start()
 			task.wait(CrystalModeData.VaultDefenseInterval)
 			if runId ~= myRun then
 				break
+			end
+			if not MatchService.isFightPhase() then
+				continue
 			end
 			for _, team in Teams:GetTeams() do
 				local vault = VaultService.getVaultForTeam(team)

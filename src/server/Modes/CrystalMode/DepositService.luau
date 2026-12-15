@@ -91,7 +91,7 @@ local function onTriggered(player: Player, vault: BasePart)
 	if (hold.endTime or now) - hold.startTime < CrystalData.DepositHoldTime - CrystalData.DepositHoldTolerance then
 		return -- zu kurz gehalten
 	end
-	if MatchService.getPhase() ~= "Running" then
+	if not MatchService.isFightPhase() then
 		return
 	end
 	local team = player.Team

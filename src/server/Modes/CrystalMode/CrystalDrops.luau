@@ -112,7 +112,7 @@ local function dropCarried(player: Player, position: Vector3?)
 		return
 	end
 	player:SetAttribute(ATTR_CARRIED, 0)
-	if MatchService.getPhase() ~= "Running" then
+	if not MatchService.isFightPhase() then
 		return -- ausserhalb der Runde ist das Feld leer, nichts zu verteilen
 	end
 	CrystalDrops.spawnDrops(position, carried)
