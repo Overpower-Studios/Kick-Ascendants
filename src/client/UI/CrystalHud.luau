@@ -134,6 +134,7 @@ CrystalHud.Layout = table.freeze({
 	MinScale = MIN_SCALE,
 	MaxScale = MAX_SCALE,
 	Gap = STACK_PADDING,
+	CarryWidth = CARRY_SIZE.X,
 })
 
 type ScoreBox = {

@@ -13,8 +13,10 @@ local FlightConfig = require(Shared.Data.FlightConfig)
 local CrystalHud = require(script.Parent.CrystalHud)
 
 local GUI_NAME = "BoostEnergyBar"
-local GUI_DISPLAY_ORDER = 5
-local BAR_SIZE = Vector2.new(200, 16) -- virtuelle Pixel
+local GUI_DISPLAY_ORDER = 4 -- unter Minimap (5) und CrystalHud (6)
+-- Hoehe in virtuellen Pixeln; Breite = Breite der Trage-Anzeige (CrystalHud.Layout.CarryWidth), damit die
+-- Leiste hochkant auf kleinen Phones weder Sprungknopf noch Thumbstick-Ring beruehrt.
+local BAR_HEIGHT = 16
 local SEGMENT_GAP = 4
 local CORNER_RADIUS = 4
 local PANEL_TRANSPARENCY = 0.35
@@ -93,7 +95,7 @@ local function build()
 	frame.Name = "Bar"
 	frame.AnchorPoint = Vector2.new(0.5, 1)
 	frame.Position = UDim2.new(0.5, 0, 1, -(info.BottomStackHeight + info.Gap))
-	frame.Size = UDim2.fromOffset(BAR_SIZE.X, BAR_SIZE.Y)
+	frame.Size = UDim2.fromOffset(info.CarryWidth, BAR_HEIGHT)
 	frame.BackgroundColor3 = PANEL_COLOR
 	frame.BackgroundTransparency = PANEL_TRANSPARENCY
 	frame.BorderSizePixel = 0
@@ -157,6 +159,8 @@ function BoostEnergyBar.Stop()
 	end
 	table.clear(connections)
 	table.clear(fills)
+	uiScale = nil
+	root = nil
 	if gui then
 		gui:Destroy()
 		gui = nil

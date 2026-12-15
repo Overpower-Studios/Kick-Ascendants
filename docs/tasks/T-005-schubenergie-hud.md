@@ -150,3 +150,15 @@ CARRY_* oder HEAVY_HINT_HEIGHT, wandert die Leiste automatisch mit. Nachteile si
 - Der Branch enthält T-028 (PR #26). PR für T-005 erst nach #26 mergen bzw. gegen `feature/T-028-kristall-hud` öffnen,
   sonst reviewt der Partner den T-028-Code doppelt.
 - Bei T-004: `BoostEnergy` beim Start explizit setzen (wie in den Planner-Notizen).
+
+## Nachbesserung nach Review
+**Änderungen:** Breite der Leiste = Breite der Trage-Anzeige (neu `CrystalHud.Layout.CarryWidth`, 140 virtuelle px; vorher fest 200; `BAR_HEIGHT` als Konstante). `DisplayOrder` 4 (unter Minimap 5 und CrystalHud 6). `Stop()` setzt jetzt auch `uiScale` und `root` zurück.
+
+**Nachtest** (Playtest, gemessene AbsolutePosition/AbsoluteSize + screen_capture; Attribut BoostEnergy=50, CarriedCrystals=120 manuell):
+- Galaxy A06 hochkant (359x718): Leiste x115-243 y563-578; Sprungknopf x264-334, Thumbstick-Ring (ThumbstickStart) x29-103 -> kein Kontakt (21 px bzw. 12 px Abstand).
+- iPhone 17 Pro hochkant (401x778): Leiste x130-270 y614-630; Sprungknopf x306-376, Thumbstick x29-103 -> kein Kontakt.
+- iPhone 17 Pro quer (750x381): Leiste x326-424 y248-260; Sprungknopf x655-725, Thumbstick x29-103 -> kein Kontakt.
+- PC (1495x764): Leiste x679-816 y602-618, Hinweis y622-643, Trage-Anzeige y647-690 -> keine Überlappung.
+- Console: keine neuen Meldungen. Simulator auf Default zurückgesetzt.
+
+**Beobachtung (nicht T-005):** Das Rechteck des Einlager-Hinweises aus CrystalHud (T-028) ist 2,4x Trage-Breite; auf A06 hochkant (x25-333, y581-601) überlappt es rechnerisch den Sprungknopf (y570-640), der Text selbst ist aber zentriert und kürzer (Screenshot: kein sichtbarer Kontakt). Ggf. Hinweisbreite in T-028 deckeln.
