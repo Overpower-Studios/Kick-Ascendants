@@ -211,3 +211,60 @@ Weitere Prüfpunkte:
   Zahlenspalten schmaler/Überschriften kürzer oder `PanelMaxWidth` erhöhen.
 
 Nach Behebung von Mangel 1 genügt eine Kurzprüfung (Tab + Linksklick, Console) zur Freigabe.
+
+### Runde 2 (2026-12-15, Commit 279e898)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft per Playtest (Rojo-Stand = 279e898, Dateigrößen verglichen). Für den Layouttest wurde `DebugFillRows` nur lokal
+und nicht committet auf 4 gesetzt und danach wieder auf 0 zurückgesetzt (`git checkout`, in Studio bestätigt). Die
+Simulator-Geräte wurden wieder entfernt, Studio steht auf „default“.
+
+**Behobene Punkte aus Runde 1**
+- **Mangel 1 (Mausklick) – behoben.** Tab gehalten (Desktop 1495×764, `LockCenter`), Linksklick in die Bildmitte über der
+  Tafel: Tafel bleibt offen, `UserInputService.InputBegan` meldet `MouseButton1` mit `gameProcessedEvent = false`, der
+  Klick wird also nicht verbraucht. Unter dem Cursor liegen nur Elemente mit `Active = false`.
+- **Scrollleiste – behoben.** Desktop: Leinwand 725,6×77,46, Fenster 729,5×77,46, also keine Leiste. Quer 749×359 mit
+  8 Zeilen: Leinwand 114,80 = Fenster 114,80, keine Leiste. Hochkant 400×756 mit 8 Zeilen: Leinwand 327,67 = Fenster
+  327,67, keine Leiste. Der Inhalt ist immer schmaler als das Fenster.
+- **`teamColor` – behoben** (nur noch `CrystalHud.teamColor`).
+- **Desktop-Namensspalte – behoben.** „Fantasie_mond“ wird bei 1495×764 vollständig angezeigt.
+
+**Device-Simulator (eigene Geräte 750×381 und 778×401 hochkant, `DebugFillRows = 4`, 2 × 4 Zeilen)**
+- **Quer (Viewport 749×359, Skala 0,7):** Teams nebeneinander, Tafel 108,87–640,213, vollständig im Bild. Kein
+  `TextLabel` mit `TextFits = false`; lange Namen werden mit „…“ gekürzt.
+- **Hochkant (Viewport 400×756, Skala 0,97):** Teams untereinander, Tafel 7,177–391,520, vollständig im Bild, keine
+  Überläufe (`TextFits` überall true). Die Tafel verdeckt hier die Teamscores oben (ScoresButton liegt bei y 238–265,
+  innerhalb der Tafel).
+- **Touch:** Die Maus wird im Simulator als `Touch` gemeldet, das ließ sich also prüfen. Ein Tipp auf die Teamscores bei
+  geschlossener Tafel öffnet sie (`ScoresButton.Activated` → `en=true`), das funktioniert. **Das Schliessen per Tipp
+  funktioniert nicht zuverlässig**, siehe Mangel R2-1.
+
+**Console:** keine Meldungen der Tafel. Die „Infinite yield … PlayerModule“ kommen aus MovementState, nicht aus T-036.
+
+#### Mängel Runde 2
+**wichtig**
+- `src/client/UI/Scoreboard.luau:275, 329-334`: Seit die Tafel ein `Frame` (`Active = false`) ist, kommt der Touch-Tipp
+  dort meist nicht mehr an. Hochkant mit offener Tafel habe ich 8 Tipps auf die Tafel bzw. die verdeckten Scores gemacht
+  (Positionen 200,450 / 135,251 / 140,252 / 350,210 / 300,380). Bei 7 davon feuerte `Panel.InputBegan` nicht, die
+  Tafel blieb offen und `ScoresButton.Activated` kam ebenfalls nicht an. `UserInputService` meldete die Touches jeweils
+  mit `gameProcessed = true`. Nur ein einziger Tipp schloss die Tafel. Wahrscheinliche Ursache: Unter der nicht
+  sinkenden Tafel liegt die Touch-Steuerung (`TouchGui` / `DynamicThumbstickFrame`, `GetGuiObjectsAtPosition`), und
+  sie bekommt den Touch. Folge: Im Hochformat (`ScreenOrientation = Sensor`) verdeckt die Tafel die Scores, und ein
+  Touch-Spieler kann sie praktisch nicht mehr schliessen. Damit ist das Kriterium „zweiter Tipp (Scores oder Tafel)
+  schliesst“ nicht erfüllt.
+  **Lösung:** Ein Schliessen-Knopf über die ganze Tafel (`TextButton`, `Active = true`, `Activated` → `setOpen(false)`),
+  der nur bei Touch sichtbar bzw. aktiv ist. Zum Beispiel `Visible = UserInputService.PreferredInput == Enum.PreferredInput.Touch`
+  (auf `PreferredInput`-Änderung reagieren) oder nur aktiv, wenn die Tafel über `ScoresTapped` geöffnet wurde. Bei Maus
+  und Tastatur bleibt die Tafel damit ohne Klickfläche, Mangel 1 bleibt also behoben. Danach im Simulator hochkant
+  prüfen: Tipp auf die Tafel schliesst sie, und ein Tipp auf die Scores bei geschlossener Tafel öffnet sie.
+
+**klein**
+- `src/client/UI/Scoreboard.luau:124`: `+ 1` ist eine unbenannte Zahl (Rundungsreserve). **Lösung:** benannte
+  Konstante, z. B. `PANEL_HEIGHT_SLACK = 1`.
+- `src/client/UI/PlayerStatsTable.luau:268-273`: Die Spaltenköpfe „Getragen“ und „Eingelagert“ stossen ohne Abstand
+  aneinander (Screenshots Desktop und hochkant: „GetragenEingelagert“). „Tode“ steht leicht versetzt, weil
+  `TextScaled` unterschiedlich verkleinert. **Lösung:** pro Kopf einen kleinen Innenabstand (`UIPadding`) oder kürzere
+  Köpfe (z. B. „Trägt“ / „Lager“). Einheitliche Grösse erreicht man mit festem `TextSize` statt `TextScaled`.
+
+Nach Behebung von R2-1 genügt eine Kurzprüfung (Simulator hochkant: Tipp öffnet und schliesst; Desktop: Tab + Klick bleibt
+offen; Console).
