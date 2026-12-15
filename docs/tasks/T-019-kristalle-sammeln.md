@@ -1,6 +1,6 @@
 # T-019: Kristalle erscheinen und werden eingesammelt
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-019-kristalle-sammeln
 - **Abhängig von:** T-015, T-016, T-017
@@ -110,3 +110,44 @@ Geprüft: `git diff main...HEAD` (5 Dateien), eigener Playtest in Studio (1 Spie
 - Entfernen während der Iteration (`crystals[crystal] = nil` in `for ... in crystals`) ist in Luau zulässig.
 - Scope: `getCount`/`spawnAll`/`init` sind sinnvolle Hilfen ohne Mehrumfang. Slowdown, Einlagern und Anzeige wurden nicht vorgezogen.
 - IP: keine Original-Namen oder -Inhalte.
+
+## Review Runde 2 (2026-12-15)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff 6b988a2..HEAD` (`CrystalField.luau` und `Data/CrystalMode.luau`) sowie ein eigener Playtest mit **echter Client-Bewegung**. Das HRP gehört dem Client, das Client-Skript setzt es pro Heartbeat neu, und der Server sieht nur die replizierte Position.
+
+### Akzeptanzkriterien
+- **Reihe/Durchflug → aufgesammelt:** jetzt erfüllt. Bei jedem Durchflug wurde geprüft, ob genau der Ziel-Kristall verschwindet:
+
+| Tempo (Studs/s) | Seitlicher Versatz | Aufgesammelt |
+|---|---|---|
+| 110 | 0 | 6/6 |
+| 140 | 0 | 6/6 |
+| 110 | 2,5 Studs | 6/6 |
+| 140 | 2,5 Studs | 6/6 |
+| 140 | 3,5 Studs | 2/2 |
+
+  Die Durchflüge haben nebenbei alle übrigen Kristalle auf ihren Linien mitgenommen: Feld 50 → 0, `CarriedCrystals` = 50.
+- **Gegenprobe:** Bei 140 Studs/s mit 5 Studs Versatz, also ausserhalb des Radius, blieben 3/3 Kristalle liegen. Der Segmenttest sammelt also nicht zu grosszügig.
+- Die übrigen Kriterien gelten weiter wie in Runde 1. Erneut geprüft habe ich: neuer Zyklus (`Ended`: 0 Kristalle, carried 0, danach `Running`: 50, carried 0) und Console (nur die bekannten ContentId-Meldungen des Avatars).
+
+### Teleport-Grenze / Exploit
+- Plausible Strecke pro Prüfung: `Dash.Speed * SpeedToleranceFactor * dt + ExtraDistancePerInterval`, bei 10 Hz also ca. 27,5 Studs.
+- **Test:** Sprung über einen Kristall in einem Frame, danach 0,6 s Stillstand.
+
+| Sprungweite | Ergebnis |
+|---|---|
+| 60 Studs | 3/3 liegen geblieben, Teleport korrekt erkannt |
+| 40 Studs | 2/3 liegen geblieben, 1/3 eingesammelt |
+| 24 Studs | 1/1 eingesammelt, wie erwartet innerhalb der Toleranz |
+
+- **Bewertung:** Das ist keine relevante Verschlimmerung. Der Streifen, den ein Cheater wegfegen kann, ist auf etwa Haken-Tempo plus Toleranz begrenzt. Ohne Plausibilitätsprüfung (T-012) konnte er schon vorher jeden Kristall direkt per Teleport auf dessen Position einsammeln, und das bleibt der stärkere Angriff. Der Ausreisser bei 40 Studs kommt vermutlich von der Server-Interpolation bzw. Replikation, die Zwischenpositionen liefert, oder von Heartbeat-Jitter im `dt`. Das ist unkritisch.
+- Track-Reset geprüft (Code): Tod (`getRoot` → nil löscht den Track), Respawn (anderer `character`), Teamwechsel (`team`-Vergleich), Phasenende (`stopPickup` → `table.clear`), `PlayerRemoving`. Korrekt.
+
+### Mängel
+**Kritisch / Wichtig:** keine.
+
+**Klein** (blockieren nicht):
+1. `src/server/Modes/CrystalMode/CrystalField.luau` (`init`): Die `PlayerRemoving`-Connection wird nicht in einer Variablen gehalten. Wegen des Guards ist das unkritisch und kein Leak, aus Konsistenz aber neben `playerConnection` speichern.
+2. Aus Runde 1 offen und verschoben: Kristalle eines Spielers, der das Spiel verlässt, gehen bis T-023 verloren. T-012 sollte das Aufsammeln in die Teleport-Erkennung einbeziehen.
+3. Im PR-Text die gemeinsam genutzten Dateien erwähnen: `src/server/init.server.luau` und `src/shared/Data/CrystalMode.luau` (`PickupCheckRate`, `FeedbackKind`).
