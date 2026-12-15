@@ -693,9 +693,15 @@ Stand: Fabians T-015–T-018 sind gemerged (Remotes, Testarena, Match, Respawn).
 ### UI & Menüs (entschieden, 2026-12-15)
 Grundlage: `docs/research/game-ui-und-menues.md`. Entschieden von Fabian:
 - **U1 – Lock-on: ja.** Der Kampf bekommt eine Zielaufschaltung (passt zu „Lock-on-basiert“ unter Kampf, K1–K3).
-- **U2 – Zielen durch Antippen.** Gegner in Reichweite erscheinen als Ziel-Icons am Bildschirmrand; Antippen eines
-  Icons schaltet auf dieses Ziel auf. Kein Wisch-Zielen. Die Belegung für Tastatur/Maus und Controller
-  (z. B. Ziel durchschalten per Taste) legt das Kampf-Feature fest (Patrick) – mit eigenem Layout und eigener Optik.
+- **U2 – Zielen über Lock-on** (Fabian, 2026-12-15; geändert auf Vorschlag von Patrick in PR #33). Zielen über
+  Lock-on mit automatischer Zielwahl (Bildmitte/Distanz) und Zielwechsel per Flick; die Ziel-Icons am Rand zeigen
+  Gegner außerhalb des Bildes und sind auf Touch zusätzlich antippbar. Details legt das Kampf-Feature fest (Patrick).
+  Grund: Antippen am Rand zieht den Blick vom Kampf weg und verdeckt auf dem Handy das Bild.
+  - Startvorschlag Belegung (Kampf-Feature entscheidet): Lock Q/Mittelklick, Controller R3, Touch Lock-Button;
+    Wechsel per Mausrad/Wechsel-Taste, rechter Stick kurz schnippen, Wisch über den Lock-Button.
+  - Hilfen bei 1vX (siehe „Kampf – Ideen für später“): Hinweis, wer mich angreift; optional Lock springt bei
+    Treffer auf den Angreifer; Randsymbol blinkt bei Treffern von außerhalb des Bildes.
+  - Eigenes Layout und eigene Optik.
 - **U3 – Eigener Lobby-Place.** Die Lobby (Charakterwahl, Matchsuche, später Shop/Fortschritt) läuft in einem eigenen
   Place, das Match in einem Arena-Place, Wechsel per Teleport. Offen für den planner: Reihenfolge (Lobby-Place erst
   nach spielbarem Kampf?), Datenübergabe Lobby → Match (Team, Charakter) und Testbarkeit des Match-Place in Studio
