@@ -1,6 +1,6 @@
 # T-038: Respawn-Anzeige mit Fortschritt und Kristall-Verlust
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-038-respawn-anzeige
 - **Abhängig von:** T-034 (`HudConfig.luau`, Lebensleiste blendet sich bei Tod aus); baut auf T-018/T-023/T-028 auf (gemerged).
@@ -104,3 +104,60 @@ getragen oder ausserhalb der Kampfphase); beim Absturz ohne Tod (T-033) wird `dr
 
 ## Review
 <!-- reviewer -->
+## Review (2026-12-15)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff origin/feature/T-037-ergebnis-mvp-statistik...HEAD` (f134576), alle 4 Quelldateien gelesen, dazu
+`RespawnService.luau`, `ResultScreen.luau` (Probe/RefreshRespawn), `Scoreboard`/`PlayerStatsTable` (RespawnAt).
+Playtest in Studio mit 1 Spieler, Client-Logger auf Panel/Dim/Countdown/Attribute/CharacterAdded (danach Play beendet,
+keine Dateien geändert; `Match.luau` **nicht** angefasst – das Matchende wurde stattdessen in voller Länge echt abgewartet).
+
+### Akzeptanzkriterien
+- **Ohne Kristalle sterben → Anzeige** – erfüllt. Dim, „Ausgeschaltet“, „Wiedereinstieg in 10“, Fill 0,003 im selben
+  Frame wie `RespawnAt` (noch vor dem client-seitigen `Died`), keine Verlust-Zeile.
+- **Countdown 10…1, Balken bei 5 s = 50 % ± 5 %** – erfüllt. Takt exakt 1,00 s; Messung bei 5 s: 0,500 (dreimal).
+- **7 Kristalle → „7 Kristalle verloren“, nächster Tod ohne → Zeile weg** – erfüllt, **echt** eingesammelt (7 Kristalle
+  über den Pickup, nicht per Attribut). `CrystalsLostOnDeath = 7` kam im selben Frame wie `RespawnAt`, kein Aufblitzen
+  eines alten Werts. Nächster Tod mit 0: Attribut 0, Zeile unsichtbar.
+- **Ausblenden erst bei neuem Charakter (≤ 0,1 s)** – erfüllt. Lücke `CharacterAdded` → Ausblenden 3–4 ms (3 Messungen);
+  „Gleich geht’s weiter“ ca. 0,3–0,7 s vor dem Erscheinen (Ladevorlauf). Kein Moment ohne Anzeige und ohne Charakter.
+- **Absturz ohne Tod zeigt keine Anzeige** – nicht prüfbar (T-033 nicht auf `main`/in `src`). Code-Lesung reicht aus:
+  `CrystalsLostOnDeath` wird nur in `dropCarried` gesetzt, das nur aus `RespawnService.Died` und `PlayerRemoving`
+  aufgerufen wird; die Anzeige hängt ausschliesslich an `RespawnAt`, das nur `onDied` setzt.
+- **Tod kurz vor Zeitablauf / Ended** – erfüllt, im echten Matchablauf: Tod bei 6 s Restzeit → Sudden Death (0:0),
+  Respawn lief dort normal; zweiter Tod bei 4 s SD-Restzeit → `Phase Ended`, `RespawnAt nil`, Panel/Dim aus und
+  `ResultScreen` an im selben Frame. Per-Frame-Wächter (Ergebnis sichtbar UND Dim/Panel sichtbar): 0 Treffer über die
+  ganze Ergebnisphase; nach `Countdown` kein Wiederauftauchen, neuer Charakter normal geladen.
+- **Device-Simulator quer/hochkant** – erfüllt (eigenes Testgerät 778×401; Viewport quer 776×380, hochkant 400×756).
+  Quer: Panel y 90–181, Top-Stapel endet bei y 54, Minimap ab x 637, Carry ab y 280, Sprungknopf rechts aussen ab y 232.
+  Hochkant: Panel x 64–335, y 230–356; Top-Stapel bis y 72, Minimap bis y 91, Carry ab y 640, Sprungknopf ab y 608.
+  Alle Texte `TextFits = true`, nichts ausserhalb des Bilds. Danach Simulation gestoppt, Orientierung LandscapeLeft,
+  Testgerät gelöscht.
+- **Code-Lesung: Attribut nur vom Server gesetzt** – erfüllt (nur `CrystalDrops.luau:112/117/120`; Client liest nur).
+- **Keine Errors/Warnings** – erfüllt für T-038. Vorhandene Ausgaben (PlayerModule-Infinite-Yield aus
+  `Movement/MovementState`, Flug-Debuglog, Asset-Typ-Meldung) stammen nicht aus diesem Task.
+
+### Zusatzprüfungen
+- Klicks: Shade, Panel und alle Kindelemente `Active=false`; zwei echte Mausklicks während der Abdunkelung (auf Dim und
+  auf Panel) kamen mit `gameProcessedEvent=false` beim Spiel an. Die Touch-Region (Thumbstick) liegt teils unter dem
+  Panel, wird aber nicht blockiert.
+- Regression Punktetafel: „Respawn 9“ in der Spielerzeile läuft weiter. Ergebnis-Bildschirm unverändert.
+- Sicherheit: kein neues Remote; das Attribut dient nur der Anzeige, der Server schreibt, der Client liest.
+- Konventionen: `--!strict` vorhanden, Startwerte in `HudConfig.Respawn` / `CrystalMode.LostOnDeathAttribute`,
+  Layout-Konstanten oben im Modul, Heartbeat nur solange die Anzeige aktiv ist, `Stop` trennt und zerstört `RespawnDim`.
+- Scope: nur Geplantes. Ownership: Fabian-Bereiche + shared (im PR-Text erwähnen). IP: keine Originalnamen/-inhalte.
+
+### Mängel (nach Schwere)
+Kritisch: keine. Wichtig: keine.
+
+Klein:
+- `src/client/UI/CrystalHud.luau:92` – `RESPAWN_DIM_ORDER = 4` ist gleich der Schubleiste (`BoostEnergyBar`, ebenfalls 4);
+  welche der beiden oben liegt, ist damit undefiniert, und der Kommentar nennt nur HUD/Minimap. Vorschlag: bewusst
+  entscheiden (Schubleiste mit abdunkeln → DisplayOrders so verteilen, dass das Dim darüber liegt; sonst Kommentar
+  ergänzen, dass die Schubleiste gleichrangig bleibt).
+- `src/client/UI/CrystalHud.luau:411` / `:769` – `refreshRespawn`/`RefreshRespawn` prüfen `started` nicht. Ruft
+  `ResultScreen.Stop` nach `CrystalHud.Stop` `RefreshRespawn` auf, während `RespawnAt` gesetzt ist, entsteht eine
+  Heartbeat-Verbindung auf zerstörten Labels, die erst über das Sicherheitsnetz endet. Vorschlag: früher Return bei
+  `not started`, und in `Stop` `respawnPanel/respawnCountdown/respawnBarFill/lostLabel` auf `nil` setzen.
+- `src/client/UI/PlayerStatsTable.luau:25` (nicht Teil dieses Tasks) – die Tafel sagt „Respawn %d“, die neue Anzeige
+  „Wiedereinstieg in %d“. Uneinheitliche Wortwahl; Notiz für den Planner, nicht in diesem PR ändern.
