@@ -116,3 +116,19 @@ Geprüft: `git diff main...HEAD` (CrystalHud.luau neu, init.client.luau +1 Zeile
   - Hochkant 401x778, mit Overlay: Stapel x 70-330, y 202-340 (Overlay endet y 194, Minimap y 91), Carry x 130-270 y 660-704, JumpButton x 306-376 y 630-700. Ohne Overlay: Stapel x 7-254, y 8-124 (Minimap ab x 263). Alles im Viewport, keine Überlappung eigener Elemente. Das Overlay selbst (460 px breit, x bis 472) ragt im Hochformat ueber den Viewport und liegt unter der Minimap, das gehört zu Patricks Overlay.
   - Quer 750x381, mit Overlay: Stapel x 479-603, y 7-104 (Overlay bis x 472, Minimap ab 612). Ohne Overlay: x 283-465 mittig, y 7-88. Carry x 325-423 y 280-311, JumpButton x 655-725 y 233-303. Keine Überlappung.
 - Console ohne neue Meldungen, Simulator auf default.
+
+## Review-Nachtrag (2026-12-15, Commit df1563a)
+Urteil: bleibt FREIGEGEBEN
+
+- **Code-Diff:** keine neuen Fehler gefunden. `--!strict` ist eingehalten: `freeStrip` liefert jetzt drei Rückgabewerte, die Signatur passt; in `teamConnections[child]` ist `child` nach `IsA("Team")` als Team eingeengt. Die Konstanten sind korrekt ersetzt, das Verhalten ist unverändert. Durch `EDGE_MARGIN` gibt es jetzt links und rechts einen Rand von 8 px (klein #7 erledigt). `ChildRemoved` trennt die Team-Verbindung (klein #5 erledigt).
+- **Playtest iPhone 17 Pro** (Werte aus AbsolutePosition/AbsoluteSize, jeweils mit screen_capture):
+  - **Hochkant (401×778) mit Overlay:** Stapel x 70–330, y 202–268, also unter Overlay (bis y 194) und Minimap (bis y 91). Timer und Scores sind sichtbar, TextFits=true. Wichtig #1 ist behoben.
+  - **Hochkant ohne Overlay:** Stapel x 8–254, y 8–74, links neben der Minimap (ab x 263), keine Überlappung.
+  - **Quer (750×381) mit Overlay:** Stapel x 480–604, y 8–54, zwischen Overlay (bis x 472) und Minimap (ab x 612). Der Streifen ist 124 px breit, also über `MIN_TOP_WIDTH`, und der Stapel bleibt oben.
+  - **Tod im Hochformat mit Overlay:** Patricks Overlay wird beim Tod zerstört und beim Spawn neu erzeugt. Der Stapel springt deshalb für die Zeit des Todes nach oben (y 8) und nach dem Respawn zurück (y 202). Er überlappt dabei das Respawn-Label (y 284–320) nicht. Das Springen ist nur kosmetisch und tritt nur in Studio auf, kein Mangel.
+- **Console:** keine Meldungen aus CrystalHud. Simulator steht wieder auf default.
+- **Weiter offen (klein, unverändert):**
+  - #2 Polling statt Ereignissen
+  - #3 Respawn-Countdown ohne „0“
+  - #6 Teamfarbe aus TestArena
+  - Die Kopplung an Fremd-GUI-Namen bleibt; für später eine gemeinsame Layout-Absprache mit Patrick.
