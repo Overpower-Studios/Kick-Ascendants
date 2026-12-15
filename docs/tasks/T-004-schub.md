@@ -1,6 +1,6 @@
 # T-004: Schub und Schubenergie (Flug, Bodengang, Segelabstieg)
 
-- **Status:** umgesetzt
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-004-schub
 - **Abhängig von:** T-105 (Boden-Schwung und waagrechter Boden-Impuls; bringt T-101–T-104 und T-106 mit)
@@ -180,3 +180,102 @@ Attribute → #13; Doppeltipp → #12; Respawn → #16; Console → #17). Statis
 
 ## Review
 <!-- reviewer -->
+
+## Review Runde 1 (2026-12-15)
+Urteil: **ÄNDERUNGEN NÖTIG**
+
+Grundlage: `git diff db0874a 47a3d5e` (jede Datei gelesen), statische Rechnung gegen `FlightConfig`, `rojo build` fehlerfrei
+(`t004r.rbxlx`), Probe-Merge `git merge-tree origin/main 47a3d5e` **ohne Konflikt**. Kein Studio-MCP (Vorgabe): kein Kriterium ist
+im Playtest bestätigt. Die Einstufung unten ist eine Code- und Rechenprüfung.
+
+### Akzeptanzkriterien (statisch)
+| Kriterium | Ergebnis | Begründung |
+|---|---|---|
+| Flug W+Shift 110 / 0,6 s / 0,3 s auf 60 | rechnerisch erfüllt | Override mit Impuls-Start, `endRate` 171 → (110 − 60)/171 = 0,29 s |
+| Kein Aufbau durch Spammen | rechnerisch erfüllt | `GetHeldMomentum` liest im Override und im Auslauf `hold.excess` (0), nicht das Ist-Tempo |
+| Schub auf Schwung 85 → 110 → 85, 100 → 115 | rechnerisch erfüllt | `min(max(110, 60+held+15), 115)`; Rückkehr auf `60 + stored` in 0,15 s bzw. 0,09 s |
+| Flug im Stand: Kamerarichtung, auslaufen | rechnerisch erfüllt | Richtung `LookVector`, danach 110/171 = 0,64 s auf 0 |
+| Boden 110 / 0,6 s / 0,94 s auf 16, Ground, Höhe | rechnerisch erfüllt | `SetImpulse` + `OverspeedDecel` 100: 94/100 = 0,94 s; nur Ebene beschrieben |
+| Boden, Kamera steil oben: waagrecht | rechnerisch erfüllt | `horizontalUnit`; senkrecht → Fallback in `SetImpulse` |
+| Segeln 110 / −12 / 1,5 s auf 20 | Code erfüllt, **Prüfschritt 9 falsch** (Mangel 3) | (110 − 20)/60 = 1,5 s; Sinkrate wird beim Start eingefroren |
+| Ausklinken direkt nach Segel-Schub mit Schwung wie T-102 | **nicht erfüllt im Auslauf-Fenster** (Mangel 2) | Während des Stosses erfüllt; bis 1,5 s danach greift die alte `exitRate` 60 statt des T-102-Übergangs |
+| Energie 100, −25 je Schub | rechnerisch erfüllt | Kosten nur bei erfolgreichem Start |
+| 5. Shift bei Energie 0 nichts | rechnerisch erfüllt | `energy < Cost` → false |
+| Regeneration 0,8 s Pause, 0 → 100 in 6,7 s | rechnerisch erfüllt | Annahme „Pause ab Stoss-Ende“ dokumentiert; 100/15 = 6,67 s |
+| Attribute `BoostEnergy`/`IsBoosting` | rechnerisch erfüllt | Am LocalPlayer, Namen aus `FlightConfig.Attributes`; kompatibel mit `BoostEnergyBar` auf main (Zahl, 0..MaxEnergy, fehlend = voll) |
+| Doppeltipp im Schub → Segelabstieg ≥ 100 | rechnerisch erfüllt | Override wird gelöscht, `currentVelocity` 110 bleibt, Blend 1,0 s |
+| Respawn → Energie 100 | rechnerisch erfüllt | `onSession(true)` setzt voll; Tod/Entfernen → `IsBoosting` false |
+| Keine Errors/Warnings | nicht prüfbar | `rojo build` ok, kein Typecheck, kein Playtest |
+| Sprung-Zähler 0 | rechnerisch erfüllt | Start als Impuls markiert (Override `fresh`, Boden `fresh`), Auslauf-Raten 171/60/100 < 600 |
+
+**Bestätigt unverändert:** A1 (Ascend-Pfad in `FlightInput` nur umsortiert, Verhalten gleich), W2–W5 und K1 (W4-Zweig, `StepExcess`,
+Rampenziel-Deckel unangetastet). Die neue Abbruch-Bedingung `currentVelocity == rampTarget` ändert alte Aufrufer nicht, weil
+`momentumMode` bei gesetzter `exitRate` immer false ist (`rampTarget == target`, ausser mit `hold`). `Descent.luau`,
+`MovementState.luau`, `GroundMovement.luau` (T-105-Bodenlogik) und `Momentum.luau` sind nicht geändert. Der T-103-Ausklink-Übergang
+ist im Code unverändert, wird aber durch die neue Schub-`exitRate` im Auslauf-Fenster übersteuert (Mangel 2).
+**K5:** `endExcess` ist optional, wird nur mit `endRate` angenommen und ist sonst ein No-op. Bestehende Aufrufer (Debug Numpad 1,
+T-104) sind abwärtskompatibel. **RecoverRate 60 statt ≈ 75:** begründet. GDD-Balancing-Tabelle und T-103 legen 60 fest; der Name
+`Dive.RecoverTime` im Umfang existiert nicht. **Merge mit main:** `init.client.luau` mischt sauber. `Boost.Start()` steht vor
+`FlightController.Start()` und vor `BoostEnergyBar.Start()`. **IP:** keine Original-Namen oder -Inhalte. **Sicherheit:** keine
+neuen Remotes. Die Energie ist nur am Client (bekannt, F6/T-012, in den Notizen festgehalten).
+
+### Mängel
+
+**Wichtig**
+
+1. `src/client/Movement/Boost.luau:221-227` mit `MovementState.luau:273-288`: **Schub wird über das Ausklinken zu dauerhaftem
+   Überschuss.** Das verletzt GDD F27 und „Manöver bauen keinen Schwung auf“. Ablauf: im Segelabstieg Shift (waagrecht 110,
+   Gesamt ≈ 110,6), noch im Stoss einmal Leertaste. `onStateChanged` löscht den Override, der Flug übernimmt 110,6 und
+   `StepExcess` läuft über das Überschuss-Regime: 110 → 85 in ≈ 1 s (25 Studs/s²), danach 85 → 60 in 5 s (5 Studs/s²). Ein
+   Schub für 25 Energie bringt so ≈ 6 s Überschuss und ≈ 100 Studs Zusatzweg. Ein normaler Flug-Schub bringt ≈ 37 Studs. Höhe
+   kostet das kaum (0,35 s Sperre ≈ 4 Studs Sinken). Der Ablauf lässt sich wiederholen: Einklappen, 0,35 s, Shift, Ausklinken.
+   Mit 4 Schüben plus Regeneration fliegt man fast dauernd mit 85+ statt 60, ohne die Höhe, die F27 verlangt. Abgeschwächt gilt
+   das auch für Flug-Schub → Einklappen → Ausklinken (≈ 78 beim Ausklinken, ≈ 3,5 s Überschuss). Die Aussage in „Exploit-Überlegungen“
+   (Zeile 128-129: „Gewinn auf wenige Zehntelsekunden begrenzt“, „im Flug über 100 mit 25 Studs/s²“) ist **falsch**: Unter 85 gilt
+   `SlowExcessDecay` 5 Studs/s². Boden-Schub → Abheben ist harmlos, weil der Hop mit 171 Studs/s² rampt (Rest ≈ 7).
+   **Lösung (Entscheidung Patrick/Planner, weil der Umfang „Tempo als Schwung übernehmen“ verlangt):** Beim Zustandswechsel
+   während eines Schubs bleibt das Tempo stetig, aber nur `Grundtempo + gespeicherter Schwung` (Segel-Schub: Tempo vor dem Stoss)
+   darf als Überschuss gelten. Der Rest baut sich mit der Schub-Auslaufrate ab, im Flug 171 und im Segelabstieg über den Blend.
+   Technisch zum Beispiel: `FlightController.EndOverrideToHold()` statt `ClearSpeedOverride`. Das wandelt den laufenden Override in
+   `exitRate`/`exitHold` um. Der Segel-Schub übergibt dafür `endExcess = max(Tempo vor dem Stoss − BaseSpeed, 0)`. Kriterium
+   „Doppeltipp → Segelabstieg ≥ 100“ bleibt erfüllt (Startwert). Exploit-Text korrigieren und ein Kriterium „Segel-Schub +
+   Ausklinken: 1 s danach Tempo ≤ 60 + gespeicherter Schwung + 2“ ergänzen.
+
+2. `src/client/Movement/Boost.luau:222` (`if not boosting then return`) mit `FlightController.luau:296/324` und
+   `SetActive` (`FlightController.luau:688-697`): **Die Auslauf-Rate des Schubs überlebt Zustandswechsel.** `SetActive(true, …)`
+   ohne `initialVelocity` (Einklappen, Ausklinken) setzt `exitRate` nicht zurück. Ist der Stoss vorbei und der Auslauf läuft noch,
+   gilt im neuen Zustand die Schub-Rate statt des vorgesehenen Übergangs (Rate-Vorrang `exitRate` > Blend):
+   (a) Segel-Schub, danach innerhalb von 1,5 s Ausklinken: `momentumMode` ist false, der Flug rampt mit 60 Studs/s² auf das
+   Eingabeziel (60). Der T-102/T-103-Übergang mit Schwung (`ExitToFlightTime` 0,8 s, danach Überschuss-Regime) entfällt, was
+   Kriterium 8 im Fenster nach dem Stoss widerspricht.
+   (b) Flug-Schub, danach innerhalb von 0,3 s Einklappen: Der Segelabstieg rampt mit 171 statt über `BlendTime` 1,0 s (GDD-Tabelle
+   Übergänge). Das Verhalten hängt also davon ab, ob man 0,1 s vor oder nach dem Stoss-Ende tippt.
+   **Lösung:** In `onStateChanged` auch den laufenden Auslauf des eigenen Schubs beenden (z. B. `FlightController.IsOverrideExiting()`
+   abfragen oder ein Schub-eigenes Flag „Auslauf läuft“ führen). Mit Mangel 1 zusammen lösen: dann Auslauf in Hold umwandeln statt
+   verwerfen. Prüfschritt ergänzen: Ausklinken 0,3 s **nach** Stoss-Ende.
+
+3. `docs/tasks/T-004-schub.md` Prüfschritt 9 (Zeile 148): „Doppeltipp (Segeln), **0,5 s** warten, Shift“ ergibt nicht −12 ±1.
+   Der Einklapp-Blend dauert `Descent.BlendTime` = 1,0 s. Nach 0,5 s (aus dem Schweben) liegt das Soll bei ≈ (10, −6), und
+   `triggerDescent` friert diese Sinkrate (−6) für den Stoss ein. Die Rückkehr läuft dann mit 60 zu (20, −12). Der Schritt würde
+   also fälschlich scheitern. **Lösung:** „≥ 1,2 s warten (Overlay Vertikal −12)“. Da es keinen Studio-Test gab, ist die
+   Prüfanleitung der einzige Nachweis, deshalb „wichtig“.
+
+**Kosmetisch**
+
+4. `src/client/Movement/Boost.luau:98`: Das Schub-Tempo rechnet mit dem ungeminderten `held`, die Rückkehr mit dem kurvengeminderten
+   `stored`. Schub gegen die Flugrichtung bei Schwung 100 ergibt 115 statt 110. Das ist klein, aber inkonsequent. **Lösung:**
+   `stored` auch für `speed` verwenden.
+5. `src/client/Movement/Boost.luau:116` mit `GroundMovement.luau:197-208`: Boden-Schub in einem nicht erlaubten Humanoid-Zustand
+   (Sitz, Klettern) liefert `true`. Er kostet 25 und setzt `IsBoosting` für 0,6 s, aber der Override wird im nächsten Schritt
+   verworfen. **Lösung:** Zustand vor `SetImpulse` prüfen (z. B. `GroundMovement.CanImpulse()`) oder hinnehmen und notieren.
+6. Prüfschritt 3 (Zeile 142): „in ≈ 0,1 s auf ≈ 85“. Richtig ist (110 − 85)/171 ≈ **0,15 s**.
+7. Prüfschritt 12 (Zeile 151): Die Bedingung „hoch oben (≥ `Descent.MinHeight`)“ aus dem Kriterium fehlt. Knapp über dem Boden
+   landet der Doppeltipp statt einzuklappen.
+8. Kriterium „Segelabstieg“: Der implementer hat das Akzeptanzkriterium selbst von 1,2 auf 1,5 s geändert. Fachlich ist das
+   richtig (RecoverRate 60, GDD), es braucht aber die Bestätigung von Planner/Patrick (wie T-106 W5).
+9. `src/client/Movement/Boost.luau:205-206`: Während der Regeneration wird das Attribut in jedem Frame gesetzt (≈ 60 Änderungen/s,
+   jedes Mal ein HUD-Refresh). Das funktioniert, könnte aber auf eine Nachkommastelle oder auf Änderungen ≥ 0,1 gedrosselt werden.
+
+### Für die nächste Runde
+Mangel 1 braucht vorher eine Design-Entscheidung, weil er gegen den Umfangs-Text „aktuelles Tempo als Schwung übernehmen“ steht.
+Mängel 2 und 3 sind unabhängig davon zu beheben. Danach weiterhin: manueller Playtest aller Kriterien nach der Prüfanleitung.
