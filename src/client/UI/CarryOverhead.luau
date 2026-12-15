@@ -24,7 +24,7 @@ local HEAD_OFFSET = 3 -- Studs ueber dem Kopf
 local STROKE_THICKNESS = 3
 local CORNER_RADIUS = 8
 local FRAME_TRANSPARENCY = 0.2
-local HUMANOID_WAIT_TIMEOUT = 10 -- s
+local HUMANOID_WAIT_TIMEOUT = 10 -- s; max. Wartezeit auf Head/Humanoid eines neuen Charakters
 local BAR_GAP = 4 -- px zwischen Zaehler und Lebensleiste
 local BAR_BACK_COLOR = Color3.fromRGB(35, 38, 48)
 local BAR_NORMAL_COLOR = Color3.fromRGB(95, 215, 120)
@@ -33,7 +33,10 @@ local BAR_CORNER_RADIUS = 3
 
 local Config = HudConfig.Overhead
 -- Fester Platz: Zaehler (hoechstens HEAVY_SIZE) oben, Lebensleiste darunter
-local GUI_SIZE = UDim2.fromOffset(HEAVY_SIZE.X.Offset, HEAVY_SIZE.Y.Offset + BAR_GAP + Config.HealthBarHeight)
+local GUI_SIZE = UDim2.fromOffset(
+	math.max(HEAVY_SIZE.X.Offset, Config.HealthBarWidth),
+	HEAVY_SIZE.Y.Offset + BAR_GAP + Config.HealthBarHeight
+)
 
 local CarryOverhead = {}
 
@@ -197,11 +200,11 @@ end
 
 local function attach(player: Player, character: Model)
 	destroyEntry(player)
-	local head = character:WaitForChild("Head", 10)
+	local head = character:WaitForChild("Head", HUMANOID_WAIT_TIMEOUT)
 	if not head or not head:IsA("BasePart") or not character:IsDescendantOf(game) then
 		return
 	end
-	if player.Character ~= character then
+	if player.Character ~= character or not playerConns[player] then -- ersetzt oder Spieler inzwischen gegangen
 		return
 	end
 	local entry = createGui()
@@ -240,8 +243,13 @@ local function track(player: Player)
 	table.insert(conns, player.CharacterAdded:Connect(function(character)
 		attach(player, character)
 	end))
-	table.insert(conns, player.CharacterRemoving:Connect(function()
-		destroyEntry(player)
+	table.insert(conns, player.CharacterRemoving:Connect(function(character)
+		-- Nur den Eintrag dieses Charakters entfernen: kommt das Signal erst nach CharacterAdded, bleibt die neue Anzeige.
+		local entry = entries[player]
+		local adornee = entry and entry.gui.Adornee
+		if entry and (adornee == nil or adornee:IsDescendantOf(character)) then
+			destroyEntry(player)
+		end
 	end))
 	if player.Character then
 		task.spawn(attach, player, player.Character)
