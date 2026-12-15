@@ -334,7 +334,8 @@ local function step(dt: number)
 			local rampTarget = target
 			if hold and hold.excess > 0 and not providerActive then
 				rampTarget = hold.direction * (FlightConfig.Move.BaseSpeed + hold.excess)
-			elseif momentumMode and target.Magnitude > FlightConfig.Move.BaseSpeed then
+			elseif (momentumMode or (hold ~= nil and not providerActive)) and target.Magnitude > FlightConfig.Move.BaseSpeed then
+				-- Auch im Schub-Auslauf mit gemerktem Schwung 0: Eingabeziel auf Grundtempo klemmen (W + Leertaste waeren sonst bis ca. 105).
 				rampTarget = target.Unit * FlightConfig.Move.BaseSpeed
 			end
 			current.currentVelocity = moveToward(velocity, rampTarget, rate * dt)
