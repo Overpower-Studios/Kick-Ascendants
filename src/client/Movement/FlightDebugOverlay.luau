@@ -8,10 +8,17 @@ local FlightConfig = require(game:GetService("ReplicatedStorage").Shared.Data.Fl
 local OVERLAY_NAME = "FlightDebugOverlay"
 local TEXT_SIZE = 18
 local PADDING_OFFSET = UDim2.fromOffset(12, 12)
-local LABEL_SIZE = UDim2.fromOffset(300, 145)
+local LABEL_SIZE = UDim2.fromOffset(420, 170)
 
 local FlightDebugOverlay = {}
 FlightDebugOverlay.__index = FlightDebugOverlay
+
+-- Zusatzzeile(n) von anderen Modulen (T-102: Bodenabstand, Horizontal-/Vertikaltempo); ueberlebt Respawn.
+local extraProvider: (() -> string)? = nil
+
+function FlightDebugOverlay.SetExtraProvider(provider: (() -> string)?)
+	extraProvider = provider
+end
 
 export type Overlay = typeof(setmetatable(
 	{} :: {
@@ -62,7 +69,7 @@ function FlightDebugOverlay.Update(
 	peakAccel: number,
 	jumps: number
 )
-	self._label.Text = string.format(
+	local text = string.format(
 		"Tempo: %.1f studs/s\nHoehe: %.1f\nZustand: %s\nBewegung: %s\nBeschleunigung: %.0f studs/s2 (Spitze %.0f)\nSprünge: %d",
 		speed,
 		height,
@@ -72,6 +79,11 @@ function FlightDebugOverlay.Update(
 		peakAccel,
 		jumps
 	)
+	local provider = extraProvider
+	if provider then
+		text ..= "\n" .. provider()
+	end
+	self._label.Text = text
 end
 
 function FlightDebugOverlay.Destroy(self: Overlay)
