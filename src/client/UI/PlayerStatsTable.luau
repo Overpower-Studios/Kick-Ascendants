@@ -12,8 +12,8 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrystalData = require(Shared.Data.CrystalMode)
 local HudConfig = require(Shared.Data.HudConfig)
+local CrystalHud = require(script.Parent.CrystalHud)
 local MatchData = require(Shared.Data.Match)
-local TestArena = require(Shared.Data.Arenas.TestArena)
 
 local ATTR_SCORE = "CrystalScore"
 local ATTR_CARRIED = "CarriedCrystals"
@@ -43,16 +43,16 @@ local BAR_HEIGHT = 10
 local ROW_TRANSPARENCY = 0.55
 local HEADER_TRANSPARENCY = 0.25
 local OWN_STROKE_THICKNESS = 2
-local MIN_NAME_WIDTH = 88 -- virtuelle px, schmalste sinnvolle Namensspalte
+local MIN_NAME_WIDTH = 128 -- reicht fuer NameMaxChars = 16 (GothamBold 14) -- virtuelle px, schmalste sinnvolle Namensspalte
 local DEBUG_LONG_NAME_EVERY = 3 -- jede n-te Platzhalterzeile bekommt den langen Namen
 
 local COLUMN_WIDTH = {
-	State = 80,
-	Carried = 56,
-	Deposited = 68,
-	Deaths = 40,
-	Knockouts = 40,
-	Kicks = 40,
+	State = 72,
+	Carried = 50,
+	Deposited = 62,
+	Deaths = 36,
+	Knockouts = 36,
+	Kicks = 36,
 }
 
 local ROW_COLOR = Color3.fromRGB(15, 18, 25)
@@ -127,19 +127,6 @@ function PlayerStatsTable.minWidth(showCombat: boolean): number
 		total += column.width
 	end
 	return total
-end
-
--- Teamfarbe aus den Arena-Daten (Roblox rundet TeamColor auf BrickColor), Rueckfall auf TeamColor.
-function PlayerStatsTable.teamColor(team: Team?): Color3
-	if not team then
-		return FALLBACK_TEAM_COLOR
-	end
-	for _, info in { TestArena.Teams.A, TestArena.Teams.B } do
-		if info.Name == team.Name then
-			return info.Color
-		end
-	end
-	return team.TeamColor.Color
 end
 
 local function readNumber(instance: Instance, attribute: string): number
@@ -328,6 +315,10 @@ function PlayerStatsTable.new(parent: Instance, showCombat: boolean): TeamTable
 		local stateText = newLabel("Respawn", row, TEXT_SIZE, Enum.TextXAlignment.Center)
 		stateText.TextColor3 = DEAD_COLOR
 		stateText.Visible = false
+		stateText.TextScaled = true
+		local stateLimit = Instance.new("UITextSizeConstraint")
+		stateLimit.MaxTextSize = TEXT_SIZE
+		stateLimit.Parent = stateText
 		placeColumn(stateText, offsets, stateColumn)
 
 		local function value(id: string): TextLabel
@@ -427,7 +418,7 @@ function PlayerStatsTable.new(parent: Instance, showCombat: boolean): TeamTable
 
 	local function rebuild()
 		-- Kopfzeile
-		local color = PlayerStatsTable.teamColor(team)
+		local color = if team then CrystalHud.teamColor(team) else FALLBACK_TEAM_COLOR
 		header.BackgroundColor3 = color
 		headerStroke.Enabled = team ~= nil and team == ownTeam
 		teamName.Text = if team then team.Name else TEXT.NoValue

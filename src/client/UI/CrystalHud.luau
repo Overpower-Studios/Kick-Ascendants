@@ -192,6 +192,8 @@ local function teamColor(team: Team): Color3
 	return team.TeamColor.Color
 end
 
+CrystalHud.teamColor = teamColor -- gemeinsame Quelle fuer andere UI (Punktetafel, T-036)
+
 local function teamColorByName(name: string): Color3
 	local team = Teams:FindFirstChild(name)
 	if team and team:IsA("Team") then

@@ -40,7 +40,7 @@ local config: HudConfig = {
 
 	Scoreboard = {
 		RefreshRate = 10,
-		PanelMaxWidth = 720,
+		PanelMaxWidth = 760,
 		RowHeight = 26,
 		HeaderHeight = 30,
 		StackBelowAspect = 1.2,

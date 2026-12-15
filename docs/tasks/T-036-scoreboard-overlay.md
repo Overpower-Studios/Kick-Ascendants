@@ -131,6 +131,12 @@ In `src/shared/Data/InputConfig.luau`:
 - [x] Phase `Ended` (per Server-Attribut gesetzt): Tab öffnet nicht.
 - [x] Console: keine Meldungen von der Tafel. Es gibt bestehende Warnungen "Infinite yield ... PlayerModule" aus MovementState (Patrick, nicht T-036).
 
+**Nachbesserung nach Review (2026-12-15)**
+- Tafel ist jetzt ein Frame; Schliessen per Tipp nur bei Touch (InputBegan, UserInputType Touch). Mausklicks werden nicht verbraucht. Test: Tab halten + Linksklick auf Tafelmitte: Tafel bleibt offen. ScoresButton im CrystalHud liegt oben ueber den Score-Feldern, nicht in Bildmitte; bei gesperrter Maus (Bildmitte) kein Treffer; unveraendert.
+- Scrollleiste: VerticalScrollBarInset Always, Inhaltsbreite um Leistenbreite verringert, Tafelhoehe aufgerundet: Canvas 77,46 <= Fenster 77,46 (Breite 725,6 <= 729,5).
+- teamColor: eine Quelle, `CrystalHud.teamColor` (Kopie in PlayerStatsTable entfernt).
+- Namensspalte: Spalten schmaler (72/50/62/36), MIN_NAME_WIDTH 128, `HudConfig.Scoreboard.PanelMaxWidth` 720 -> 760 (shared); am Desktop kein TextFits=false mehr (Fantasie_mond voll sichtbar). Device-Simulator quer/hoch nach der Aenderung NICHT erneut geprueft (Rechnung: Hochformat Namensspalte ~131 px >= 128).
+
 ## Notizen für Planner
 - Wenn `ShowCombatColumns = true`: Namensspalte wird sehr schmal, Tafel stapelt dann auch im Querformat (automatisch); Feintuning im Kampf-Feature.
 - Namensspalte im Querformat nebeneinander ist ~90 virtuelle px breit; evtl. `NameMaxChars` oder Spaltenbreiten anpassen.

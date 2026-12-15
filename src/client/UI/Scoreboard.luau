@@ -54,7 +54,7 @@ local openConnection: RBXScriptConnection? = nil
 local gui: ScreenGui? = nil
 local root: Frame? = nil
 local uiScale: UIScale? = nil
-local panel: TextButton? = nil
+local panel: Frame? = nil
 local scroll: ScrollingFrame? = nil
 local content: Frame? = nil
 local contentLayout: UIListLayout? = nil
@@ -110,7 +110,7 @@ local function layout()
 	rootFrame.Size = UDim2.fromOffset(virtualWidth, virtualHeight)
 
 	local panelWidth = math.min(Config.PanelMaxWidth, virtualWidth - EDGE_MARGIN * 2)
-	local innerWidth = panelWidth - PANEL_PADDING * 2
+	local innerWidth = panelWidth - PANEL_PADDING * 2 - SCROLLBAR_THICKNESS -- Platz fuer die Scrollleiste
 	local sideBySide = size.X / size.Y >= Config.StackBelowAspect
 		and (innerWidth - TEAM_GAP) / 2 >= PlayerStatsTable.minWidth(Config.ShowCombatColumns)
 	local tableWidth = if sideBySide then (innerWidth - TEAM_GAP) / 2 else innerWidth
@@ -121,7 +121,7 @@ local function layout()
 
 	local contentHeight = list.AbsoluteContentSize.Y / factor
 	local maxHeight = virtualHeight - EDGE_MARGIN * 2
-	local panelHeight = math.min(contentHeight + PANEL_PADDING * 2, maxHeight)
+	local panelHeight = math.min(math.ceil(contentHeight) + PANEL_PADDING * 2 + 1, maxHeight)
 	panelFrame.Size = UDim2.fromOffset(panelWidth, panelHeight)
 	panelFrame.Position = UDim2.fromOffset(virtualWidth / 2, virtualHeight / 2)
 	contentFrame.Size = UDim2.new(0, innerWidth, 0, 0)
@@ -271,11 +271,9 @@ local function build()
 	local scale = Instance.new("UIScale")
 	scale.Parent = rootFrame
 
-	-- Tafel als Knopf: ein Tipp auf die offene Tafel schliesst sie (Touch).
-	local panelButton = Instance.new("TextButton")
+	-- Tipp (nur Touch) auf die offene Tafel schliesst sie; Maus-Klicks werden nicht verbraucht (Kampf-Reserve).
+	local panelButton = Instance.new("Frame")
 	panelButton.Name = "Panel"
-	panelButton.AutoButtonColor = false
-	panelButton.Text = ""
 	panelButton.BackgroundColor3 = PANEL_COLOR
 	panelButton.BackgroundTransparency = PANEL_TRANSPARENCY
 	panelButton.BorderSizePixel = 0
@@ -292,6 +290,7 @@ local function build()
 	scrollFrame.Position = UDim2.fromOffset(PANEL_PADDING, PANEL_PADDING)
 	scrollFrame.Size = UDim2.new(1, -PANEL_PADDING * 2, 1, -PANEL_PADDING * 2)
 	scrollFrame.ScrollBarThickness = SCROLLBAR_THICKNESS
+	scrollFrame.VerticalScrollBarInset = Enum.ScrollBarInset.Always
 	scrollFrame.ScrollingDirection = Enum.ScrollingDirection.Y
 	scrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	scrollFrame.CanvasSize = UDim2.new()
@@ -327,7 +326,10 @@ local function build()
 
 	table.insert(
 		connections,
-		panelButton.Activated:Connect(function()
+		panelButton.InputBegan:Connect(function(input: InputObject)
+			if input.UserInputType ~= Enum.UserInputType.Touch then
+				return
+			end
 			setOpen(false)
 		end)
 	)
