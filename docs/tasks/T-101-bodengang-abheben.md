@@ -1,6 +1,6 @@
 # T-101: Bodengang und Abheben (Zustände + Doppeltipp)
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-101-bodengang-abheben
 - **Abhängig von:** T-002 (gemerged), T-003 (PR #4 – erst nach dessen Merge beginnen, gleiche Dateien `init.client.luau`/Kamera), T-104 (Schwung-Kern)
@@ -373,3 +373,118 @@ implementer. Vor der Freigabe muss ein Mensch die Prüfanleitung durchspielen (n
 
 ## Review
 <!-- reviewer -->
+
+## Review (2026-12-15)
+Urteil: ÄNDERUNGEN NÖTIG
+
+**Kein Playtest möglich:** Dem Reviewer stand kein Studio-MCP zur Verfügung. Geprüft wurde statisch
+(Diff `origin/feature/T-104-schwung-kern...origin/feature/T-101-bodengang-abheben`, Abheb-Rechnung Frame für Frame
+von Hand nachgerechnet, Abgleich mit GDD „Bewegungszustände“, F9/F13/F14, „Doppeltipp-Kollision“, „Abgleich Flug ↔
+Kristall-Modus“ und Fabians `MatchService`/`RespawnService`) sowie `rojo build default.project.json` (erfolgreich).
+Kein Luau-Typecheck verfügbar (kein luau-analyze/luau-lsp/selene installiert). Kein Kriterium ist im Spiel bestätigt.
+
+### Akzeptanzkriterien
+- **Spawn Ground, Overlay + Attribut** – nicht prüfbar (statisch erfüllt). Constraints `Enabled=false` beim Anlegen,
+  `onSession(true)` → `applyStartState` → `setState("Ground")` setzt das Attribut; Overlay-Zweig für Ground vorhanden.
+- **Spawn-Plattform (Fabian), Tod + Respawn, Countdown, Abheben von der Plattform** – nicht prüfbar, statisch
+  weitgehend erfüllt: Humanoid steht normal (PlatformStand aus), Server-`PivotTo` unproblematisch, Respawn setzt
+  `StartState`. Einschränkung: Wer beim Countdown **fliegt**, wird nur versetzt und bleibt `Flight` (K1).
+- **W am Boden 16 ±1, kamerarelativ, steil nach oben hebt nicht an** – nicht prüfbar (statisch erfüllt):
+  `horizontal(LookVector/RightVector)`, Länge ≤ 1, `WalkSpeed = 16`, `Humanoid:Move(dir, false)`.
+- **Einzeltipp-Sprung 7,2 ±1, bleibt Ground** – nicht prüfbar (statisch erfüllt bei Standard-Gravitation):
+  `UseJumpPower=false`, `JumpHeight=7.2`, `Humanoid.Jump = IsActionDown("Ascend")` (mit Textfeld-Sperre).
+- **Doppeltipp → Flight ≤ 0,1 s; +6 ±1,5 in ≤ 0,35 s; danach schweben** – Wechsel synchron im `InputBegan`: erfüllt.
+  Höhe: **voraussichtlich nicht erfüllt** bei normalem Tippen (W1). Nur bei extrem kurzem zweiten Tipp (≤ 1 Frame
+  gehalten) ergibt die Rechnung ≈ 6,1 Studs bei t ≈ 0,37 s (bei t = 0,35 s ≈ 6,0 – innerhalb der Toleranz, also
+  nicht „knapp“). Hält der Spieler den zweiten Tipp ~0,1 s (übliche Tippdauer), ergeben sich ≈ 11–12 Studs.
+- **Abheben aus vollem Lauf: erster Frame ≥ 14, stetig auf Flug-Tempo, Sprung-Zähler 0** – nicht prüfbar (statisch
+  erfüllt): Start `(Ist.X, 0, Ist.Z) + Y·24` als Impuls; Rampenraten 100/171 Studs/s² < 600. Höhe auch hier von W1 betroffen.
+- **Zwei Tipps mit 0,5 s: kein Flug** – nicht prüfbar (statisch erfüllt, Fenster 0,3 s, `<=`).
+- **Drei schnelle Tipps: genau ein Wechsel** – nicht prüfbar (statisch erfüllt: `lastAscendTap = nil` nach Erkennung).
+- **Flug-Messwerte T-002 (60 / 45)** – nicht prüfbar (statisch unverändert; Provider gibt außerhalb des Hops nil zurück).
+- **Doppeltipp im Flug → Ground, fällt, läuft nach Landung** – nicht prüfbar (statisch erfüllt: Constraints aus,
+  PlatformStand aus, Soll-Geschwindigkeit als `AssemblyLinearVelocity`).
+- **Enabled/PlatformStand je Zustand, je genau eine Instanz nach 10 Wechseln** – nicht prüfbar (statisch erfüllt;
+  Instanzen nur in `setup`, `SetActive` schaltet nur um).
+- **Leertaste im Chat: kein Sprung, kein Wechsel** – nicht prüfbar (statisch erfüllt: `gameProcessed` +
+  `GetFocusedTextBox()` in `NotifyActionPressed` und `isDown`; Restrisiko wie T-003 K7, ob die TextChatService-
+  Eingabe als fokussierte TextBox gilt).
+- **Respawn = StartState; StartState "Flight" spawnt schwebend** – nicht prüfbar (statisch erfüllt).
+- **Keine Errors/Warnings** – nicht prüfbar; `rojo build` ok, Typecheck nicht gelaufen (siehe W2, K7).
+
+### Regeln (CLAUDE.md) / Schnittstellen
+- `--!strict`, `task.*`, Services oben, keine deprecated APIs: erfüllt. Verbindungen: alle Modul-Ebene einmalig
+  (`started`-Guard), Session-Rückrufe über `FlightController`-Cleanup; keine Leaks gefunden.
+- Ownership: nur `src/client/Movement/` (Patrick) und `src/shared/Data/*` (gemeinsam, **im PR-Text erwähnen**).
+  `src/server/*`, `Remotes.luau`, `src/client/UI` unverändert. Kein Konflikt mit Fabians Code; Kamera (T-003)
+  läuft auf Camera+1, Bodengang auf Camera+2 – Reihenfolge korrekt.
+- T-104-Verträge: Provider-Signatur erweitert (`dt, inputTarget, inputMaxRate`), einziger Aufrufer ist der
+  Dispatcher – dokumentiert, keine Regression gefunden. `SetSpeedOverride/BlendFromCurrent/ApplyImpulse` geben im
+  Ground `false` zurück (Debug-Tasten drucken `false` – erwartet). Sprung-Zähler-Semantik bleibt erhalten.
+- Sicherheit: keine Remotes, kein Server-Code betroffen. Hinweis für T-012: `WalkSpeed`/`JumpHeight` werden nur
+  clientseitig gesetzt; die Server-Plausibilität muss die Werte aus `FlightConfig.Walk` lesen.
+- IP: keine Original-Namen oder -Inhalte gefunden.
+
+### Mängel (nach Schwere: kritisch / wichtig / klein)
+**Kritisch:** keine.
+
+**Wichtig**
+- W1 – src/client/Movement/MovementState.luau:81-100 (`hopSpec`) – Der **gehaltene zweite Tipp** zählt im Flug sofort
+  als „Steigen“ (`inputTarget.Y = 45`). Dann ist `overBase = velocity.Y - inputTarget.Y` negativ, `risen` wächst
+  nicht, das Ziel ist `45 + 24 = 69` und `currentVelocity.Y` rampt mit 171 Studs/s² hoch. Nachgerechnet (60 FPS,
+  Tipp 0,1 s gehalten): Anstieg während des Haltens ≈ 3,3 Studs (nie in `risen` gezählt), beim Loslassen
+  `v.Y ≈ 41` → Hop endet sofort, Auslauf `41²/(2·100) ≈ 8,4` Studs → **gesamt ≈ 11–12 Studs, Scheitel bei
+  ≈ 0,5 s**, Höhe bei 0,35 s ≈ 10. Kriterium „6 ±1,5 in ≤ 0,35 s“ und „Abheben aus vollem Lauf“ (Höhe) damit
+  bei normalem Tippen verfehlt. Das widerspricht auch dem Geist von GDD „Doppeltipp-Kollision“ Punkt 2
+  („der noch gehaltene zweite Tipp des Doppeltipps zählt nicht“).
+  **Vorschlag:** Während des Hops die vertikale Eingabe ignorieren (Ziel = `Vector3.new(inputTarget.X, 0,
+  inputTarget.Z) + Y·hopSpeed`, Auslauf gegen `inputTarget` mit Y = 0 rechnen) und die Ascend-Taste erst nach dem
+  ersten Loslassen seit dem Abheben wieder als Steigen werten (z. B. Flag in MovementState, das der Provider nach
+  dem Hop noch so lange hält, bis `IsActionDown("Ascend")` false war). Alternativ `risen` aus der tatsächlichen
+  Höhe (`root.Position.Y - y0`) statt aus integrierter Soll-Geschwindigkeit bestimmen. In der Prüfanleitung
+  Schritt 5/6 ausdrücklich „normal tippen (nicht extrem kurz)“ verlangen.
+- W2 – src/shared/Data/FlightConfig.luau:66-67 – Feld `MovementState: string` steht **doppelt** im Typ
+  `AttributesConfig` (Copy-Paste). Je nach Luau-Version Typfehler/Lint-Warnung in Script Analysis; in jedem Fall
+  falsch in einer gemeinsamen Datei. **Vorschlag:** eine Zeile löschen.
+- W3 – docs/tasks/T-101-bodengang-abheben.md:172-368 – Die Task-Datei ist beschädigt: Unter „## Notizen für Planner“
+  wurde der komplette Inhalt von `T-003-flugkamera.md` (inkl. dessen Review) eingefügt; die eigentlichen T-101-
+  Notizen stehen danach mitten im T-003-Review (ab „Abheb-Höhe: …“), gefolgt von zwei „## Review“-Überschriften.
+  **Vorschlag:** T-003-Block entfernen, die vier T-101-Notizen direkt unter „## Notizen für Planner“ stellen,
+  nur einen „## Review“-Abschnitt behalten.
+- W4 – src/client/Movement/MovementState.luau:136-146 + src/client/Movement/FlightInput.luau:104-105 – Die
+  Doppeltipp-Erkennung hängt davon ab, dass `GetControls():Disable()` wirksam **bleibt**: Solange der Standard-
+  Keyboard-Controller aktiv ist, ist Leertaste per ContextActionService gebunden, und `InputBegan` liefert dafür
+  laut Roblox-Doku `gameProcessed = true` → der Doppeltipp würde still ignoriert. Der ControlModule aktiviert bei
+  einem Wechsel des Eingabegeräts (`LastInputTypeChanged`, z. B. Gamepad berührt) einen Controller neu; das
+  Verhalten über Respawn ist ungeprüft. Ein einziger Aufruf beim Start ist dafür zu fragil.
+  **Vorschlag:** `Disable()` zusätzlich bei jedem Session-Start (`onSession(true)`) und bei
+  `UserInputService.LastInputTypeChanged` erneut aufrufen; oder im Doppeltipp-Listener `gameProcessed` nicht
+  auswerten und nur die vorhandene Textfeld-Prüfung nutzen. Prüfanleitung ergänzen: Doppeltipp nach Respawn und
+  nach Wechsel Gamepad ↔ Tastatur.
+- W5 – Prozess – Kein Kriterium im Playtest geprüft (weder implementer noch Reviewer). **Vorschlag:** nach W1–W4
+  Prüfanleitung von einem Menschen durchspielen lassen und Ergebnis pro Kriterium eintragen.
+
+**Klein**
+- K1 – Zusammenspiel mit src/server/Match/RespawnService.luau:166-185 (nur gelesen) – Beim Countdown werden lebende
+  Spieler nur per `PivotTo` versetzt; ein fliegender Spieler bleibt `Flight` (mit seinem Schwung) statt auf der
+  Plattform im `Ground` zu stehen. Laut GDD „Abgleich“ setzt `ServerTeleport` (T-012) den Client-Schwung zurück.
+  **Vorschlag:** Prüfanleitung Schritt 2 präzisieren („Countdown im Stand abwarten“) und in T-012 festhalten, dass
+  der Teleport auch `MovementState` auf `StartState` setzt.
+- K2 – src/client/Movement/FlightController.luau:199-202 – Wirft ein Zustands-Provider (ab T-102) einen Fehler,
+  entfernt der Controller den **ganzen Dispatcher** dauerhaft (auch Hop und alle anderen Zustände, bis Neustart).
+  **Vorschlag:** in `MovementState.dispatch` jeden Zustands-Provider selbst per `pcall` aufrufen und nur diesen
+  austragen.
+- K3 – src/client/Movement/FlightDebugTools.luau:156, 160, 181 – `0.35` und `1` (Auswertefenster) sind Magic
+  Numbers. **Vorschlag:** benannte Konstanten (`TAKEOFF_RISE_WINDOW`, `HOVER_WINDOW_START`) oben im Modul.
+- K4 – src/client/Movement/MovementState.luau:162-172 – Zwischen Tod und Respawn bleibt Zustand/Attribut auf dem
+  letzten Wert (z. B. `Flight`); HUD/Combat lesen dann einen veralteten Zustand. Für T-101 unkritisch.
+  **Vorschlag:** dokumentieren oder bei Session-Ende `StartState` setzen.
+- K5 – Scope – `MovementState.RegisterStateProvider` ist ungenutzte Vorab-API für T-102; die Abheb-Aufzeichnung in
+  `FlightDebugTools` stand nicht in den geplanten Dateien. Beides begründet und dokumentiert – toleriert.
+- K6 – Prüfanleitung – Schritt 4 (Sprunghöhe 7,2) hat kein Messwerkzeug (Overlay-Maximum ablesen ist praktisch
+  nicht machbar); Schritt 6 prüft „waagr. Soll“, das Kriterium meint das Tempo (Log zeigt auch Ist – beides
+  angeben). **Vorschlag:** Aufzeichnung auch für Einzelsprünge (Humanoid-State Jumping) oder Scheitel-Ausgabe.
+- K7 – src/shared/Data/FlightConfig.luau (`States.StartState`) – Literal in `table.freeze({...})` wird evtl. als
+  `string` statt `"Ground" | "Flight"` inferiert → möglicher Strict-Typfehler bei `local state: State =
+  FlightConfig.States.StartState` (MovementState.luau). Ungeprüft, da kein Typecheck verfügbar.
+  **Vorschlag:** einmal Script Analysis in Studio laufen lassen; ggf. `"Ground" :: "Ground" | "Flight"`.
