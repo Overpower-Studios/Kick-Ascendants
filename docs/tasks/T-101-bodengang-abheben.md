@@ -1,6 +1,6 @@
 # T-101: Bodengang und Abheben (Zustände + Doppeltipp)
 
-- **Status:** in-arbeit
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-101-bodengang-abheben
 - **Abhängig von:** T-002 (gemerged), T-003 (PR #4 – erst nach dessen Merge beginnen, gleiche Dateien `init.client.luau`/Kamera), T-104 (Schwung-Kern)
@@ -302,3 +302,53 @@ Kein Luau-Typecheck verfügbar (kein luau-analyze/luau-lsp/selene installiert). 
   `string` statt `"Ground" | "Flight"` inferiert → möglicher Strict-Typfehler bei `local state: State =
   FlightConfig.States.StartState` (MovementState.luau). Ungeprüft, da kein Typecheck verfügbar.
   **Vorschlag:** einmal Script Analysis in Studio laufen lassen; ggf. `"Ground" :: "Ground" | "Flight"`.
+
+### Runde 2 (2026-12-15)
+Urteil: FREIGEGEBEN (statisch). **Auflage vor dem Merge:** Ein Mensch spielt die Prüfanleitung Schritte 1–17 durch und
+trägt das Ergebnis pro Kriterium ein. Kein Studio-MCP verfügbar, also wieder kein Playtest. Geprüft wurde statisch der Diff
+`a21f25d..6b1e66c`. Die Abheb-Rechnung habe ich mit Eingabe-Y = 0 nachgerechnet: Beim Schweben liegt der Scheitel bei
+≈ 6,1 Studs nach ≈ 0,37 s (bei 0,35 s ≈ 6,0), aus vollem Lauf bei ≈ 6,1 nach ≈ 0,33 s. Beides liegt im Kriterium, egal
+wie lange der zweite Tipp gehalten wird.
+
+**Behebung Runde 1:**
+- W1 behoben: `SuppressAscendUntilRelease` setzt die vertikale Eingabe im Hop auf 0.
+- W2 behoben.
+- W3 behoben: Die Task-Datei ist sauber. Es gibt nur noch einen Review-Abschnitt, mein Text aus Runde 1 ist
+  zeichengleich übernommen (per `diff` geprüft), die Planner-Notizen stehen an der richtigen Stelle.
+- W4 behoben.
+- K1–K4, K6 und K7 sind behoben. K5 bleibt bewusst offen und wird toleriert.
+
+**Gezielte Prüfungen:**
+- **Kann `SuppressAscendUntilRelease` Steigen oder Springen dauerhaft blockieren? Nein.** Das Flag wird nicht über ein
+  Loslass-Ereignis gelöscht, das man verpassen könnte. Stattdessen fragt `isDown` den Tastenzustand bei jedem Aufruf ab.
+  Abgefragt wird jeden Frame: im Flug über `FlightController.step` → `GetMove`, im Ground über `groundStep` →
+  `IsActionDown`. Sobald die Taste in irgendeinem Frame oben ist, ist das Flag weg. Die Sonderfälle im Einzelnen:
+  - Chat oder Menü offen: Das Flag bleibt, Eingaben sind dort ohnehin gesperrt. Es fällt im ersten Frame nach dem
+    Schließen, wenn die Taste dann oben ist.
+  - Tod: Es wird nicht abgefragt, das Flag bleibt bis zum Respawn. Dort reicht der erste Frame mit losgelassener Taste.
+  - Fokusverlust des Fensters: `IsKeyDown` liefert danach false, das Flag fällt.
+
+  Der Doppeltipp selbst hängt an `InputBegan` und ist vom Flag nicht betroffen. Die einzige Rest-Lücke ist, dass
+  Loslassen und erneutes Drücken in denselben Frame fallen. Dann zählt der neue Druck erst nach dem nächsten Loslassen.
+  Das ist praktisch irrelevant.
+- **Doppelte Wirkung durch das Ignorieren von `gameProcessed`? Kein neues Problem.** Der Sprung lief schon vorher über
+  `IsKeyDown` ohne `gameProcessed`. Neu ist nur, dass auch der Doppeltipp `gameProcessed` nicht mehr auswertet.
+  Textfelder, Chat (`ChatInputBarConfiguration.IsFocused`) und das Roblox-Menü (`MenuIsOpen`) werden abgefangen.
+  Leaderboard und Spielerliste nutzen die Leertaste nicht. Fabian hat auf diesem Branch keine Client-UI. Restfall siehe R2.
+
+**Verbleibende Mängel:**
+- Kritisch: keine.
+- Wichtig: keine. Der fehlende Playtest steht als Auflage oben.
+- Klein:
+  - R1 – src/client/Movement/MovementState.luau:267-269 – `LastInputTypeChanged` feuert auch beim Wechsel zwischen
+    Maus und Tastatur, also im normalen Spiel ständig. Jedes Mal läuft dann `disableDefaultControls`. Das ist
+    harmlos, aber unnötig: `ControlModule:Disable()` ruft `Move(0)` auf, und `groundStep` überschreibt das im
+    selben Frame. Außerdem ist die Reihenfolge gegenüber dem eigenen Handler des ControlModule nicht festgelegt.
+    **Vorschlag:** nur bei Keyboard/Gamepad/Touch-Wechseln reagieren und `task.defer` statt `task.spawn` verwenden.
+  - R2 – src/client/Movement/FlightInput.luau:128-134 – Bindet künftige UI die Leertaste per ContextActionService
+    (z. B. Fabians Buttons, T-008-Menünavigation), wirkt der Doppeltipp trotzdem. **Vorschlag:** in den Notizen für
+    Planner festhalten. UI, die die Leertaste braucht, muss über `isTextInputActive` (oder eine neue Sperre in
+    `FlightInput`) die Flug-Eingabe sperren.
+  - R3 – docs/tasks/T-101-bodengang-abheben.md, „Ergebnis pro Kriterium“ und „Risiken“ – Zwei Stellen sind
+    veraltet: der Hinweis „≤ 0,35 s knapp“ und „Gui-Element schluckt Leertaste als gameProcessed“. Letzteres gilt
+    nach W4 nicht mehr. **Vorschlag:** beim Eintragen der Playtest-Ergebnisse aktualisieren.
