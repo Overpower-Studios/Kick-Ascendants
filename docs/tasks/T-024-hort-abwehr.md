@@ -1,6 +1,6 @@
 # T-024: Hort-Abwehr beschiesst Gegner in der Nähe
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-024-hort-abwehr
 - **Abhängig von:** T-018, T-021, T-031 (Lebensregeneration aus – nötig für Kriterium 1)
@@ -134,3 +134,49 @@ identisch). Eigener Playtest, 1 Spieler (Team Rot), Phase Running, beide Horte `
   Akzeptanzkriterium in T-027 testen.
 - **Hinweis Merge:** Nach Merge von PR #9 (T-019) den Start von `init.server.luau` nach `CrystalMode/init.luau`
   verschieben, wie in den Notizen vermerkt.
+
+## Review Runde 2 (2026-12-15)
+Urteil: FREIGEGEBEN – **Merge erst nach T-031** (Lebensregeneration aus). Ohne T-031 ist Kriterium 1 im Spiel nicht erfüllt.
+
+Geprüft: Commits d02bbe0 + 1c37019. Studio-Code per Rojo synchron (VaultDefense.luau 2735 Bytes, identisch). Eigener
+Playtest, 1 Spieler (Team Rot), Phase Running, `Stored = 0`.
+
+### Akzeptanzkriterien
+- **Tod nach 4 Treffern (mit T-031): ERFÜLLT.** Als Testvorrichtung habe ich nur zur Laufzeit das Standard-Script
+  `Health` im Charakter deaktiviert, in Studio-Edit wurde nichts eingefügt. 15 Studs vor Vault_Blau:
+  HP 100 → 75 → 50 → 25 → 0 bei t = 0,27 / 1,28 / 2,30 / 3,32 s, also genau 4 Treffer in ≈ 3 s. Nach dem Test ist
+  nichts übrig: `StarterCharacterScripts.Health` existiert nicht.
+- **26+ Studs: ERFÜLLT.** 25,0 Studs: 2 Treffer in 2,1 s, 26 Studs: kein Schaden, kein Strahl.
+- **Eigener Hort: ERFÜLLT.** 5 Studs vor Vault_Rot: HP 100, kein Strahl. Der Vergleich läuft jetzt über das Team-Objekt
+  (`team == vaultTeam`), das ist robuster als der Namensvergleich.
+- **Zwei Gegner gleichzeitig: NICHT PRÜFBAR per MCP.** Code unverändert korrekt: die Schleife läuft über alle Spieler
+  ohne Abbruch. Vor dem Merge von Hand mit Test → Clients & Servers (2 Spieler) prüfen.
+- **Spawnschutz beim echten Respawn: ERFÜLLT.** Spawn_Rot 12 Studs neben Vault_Blau, Spieler getötet: ForceField
+  `SpawnProtection` 2,00 s lang, in dieser Zeit 2 Strahlen und HP 100. 1,2 s danach HP 75.
+- **Leerer Hort: ERFÜLLT** (alle Tests `Stored = 0`). **Strahl: ERFÜLLT** (Zeichen-Code unverändert, in Runde 1 per
+  Screenshot und Client-Zählung bestätigt; in Runde 2 erneut ein Strahl pro Treffer gezählt). **Console: ERFÜLLT**
+  (nur die bekannten 3 ContentId-Meldungen vom Avatar-Laden).
+
+### Fixes aus Runde 1
+- **runId gegen doppelte Schleifen: BEHOBEN** (VaultDefense.luau:23, 65–86). Ein Detail zur Testmethode: Ein
+  `require` aus dem MCP-Kontext liefert eine **eigene Modul-Kopie** (mit eigener, nicht gestarteter VaultService-Kopie,
+  also ohne Horte). Ein Test mit `stop()`/`start()` auf dieser Kopie trifft die echte Instanz gar nicht und feuert selbst
+  nicht. Ich habe deshalb die Kopie samt VaultService-Kopie gestartet und neben der echten Instanz gemessen
+  (Spieler 15 Studs vor Vault_Blau, HP laufend aufgefüllt):
+  Kopie gestartet → 2 Strahlen/s. `stop()` → 1/s. `start()`, 0,3 s, `stop()`, 0,3 s, `start()` → 8 in 4 s (2/s, also
+  kein Doppelschaden). `start(); start()` → 8 in 4 s (2/s). Pro Instanz läuft also immer genau eine Schleife. Danach habe ich
+  die Kopien wieder gestoppt.
+- **Horte über `VaultService.getVaultForTeam`: BEHOBEN.** Doppelte Tag- und Attribut-Konstanten entfallen, Iteration über
+  `Teams:GetTeams()`.
+
+### Regeln / Sicherheit / Scope
+Weiterhin OK: `--!strict`, Services oben, `task.*`, keine Magic Numbers im Balancing, kein neues Remote, Ownership
+(Fabian), kein Scope-Zuwachs, keine IP-Bezüge.
+
+### Mängel
+- keine kritischen oder wichtigen.
+- **klein (Doku)** – Der Nachtest im Umsetzungs-Abschnitt (zweimal `stop()`+`start()` „kein Doppelschaden“) lief
+  wahrscheinlich auf der MCP-Modul-Kopie (siehe oben) und belegt den Fix allein nicht. Das ist durch den Test oben
+  ersetzt, es ist nichts zu tun.
+- **Hinweis (bleibt offen, nicht blockierend):** Abwehr in `Ended`/`Waiting` → in T-027 an die Phase koppeln. Nach Merge
+  von PR #9 den Start nach `CrystalMode/init.luau` verschieben.
