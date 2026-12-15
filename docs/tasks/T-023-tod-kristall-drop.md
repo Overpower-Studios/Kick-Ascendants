@@ -1,6 +1,6 @@
 # T-023: Tod mit Kristallen – Drop am Todesort
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-023-tod-kristall-drop
 - **Abhängig von:** T-018, T-019
@@ -30,13 +30,13 @@ Umsetzung diesen Task anpassen lassen.
 - `src/server/Modes/CrystalMode/CrystalField.luau`
 
 ## Akzeptanzkriterien (im Playtest prüfbar)
-- [ ] Spieler mit 6 Kristallen stirbt (Health = 0) → 6 Kristalle erscheinen innerhalb von 6 Studs um den Todesort, `CarriedCrystals` = 0.
-- [ ] Ein anderer Spieler (beliebiges Team) kann diese Kristalle einsammeln.
-- [ ] Unberührte Drops verschwinden nach 15 s ± 0,5 s und erscheinen an leeren Fundorten wieder.
-- [ ] Gesamtzahl aus Feld + getragen + eingelagert + Drops ist zu jedem Zeitpunkt 50 (Debug-Ausgabe oder Command-Bar-Zählung vor und nach 3 Toden).
-- [ ] Spieler ohne Kristalle stirbt → keine Drops.
-- [ ] Bei Tod über dem Abgrund/ausserhalb der Arena erscheinen Drops nicht ausserhalb der Arena-Grenzen (geklemmt auf Arena-Bounds aus T-016, sonst direkt `returnHome`).
-- [ ] Keine Errors/Warnings in der Console
+- [x] Spieler mit 6 Kristallen stirbt (Health = 0) → 6 Kristalle erscheinen innerhalb von 6 Studs um den Todesort, `CarriedCrystals` = 0.
+- [x] Ein anderer Spieler (beliebiges Team) kann diese Kristalle einsammeln.
+- [x] Unberührte Drops verschwinden nach 15 s ± 0,5 s und erscheinen an leeren Fundorten wieder.
+- [x] Gesamtzahl aus Feld + getragen + eingelagert + Drops ist zu jedem Zeitpunkt 50 (Debug-Ausgabe oder Command-Bar-Zählung vor und nach 3 Toden).
+- [x] Spieler ohne Kristalle stirbt → keine Drops.
+- [x] Bei Tod über dem Abgrund/ausserhalb der Arena erscheinen Drops nicht ausserhalb der Arena-Grenzen (geklemmt auf Arena-Bounds aus T-016, sonst direkt `returnHome`).
+- [x] Keine Errors/Warnings in der Console
 
 ## Balancing-Startwerte
 In `src/shared/Data/CrystalMode.luau` (aus T-015):
@@ -48,6 +48,19 @@ In `src/shared/Data/CrystalMode.luau` (aus T-015):
 ---
 ## Umsetzung
 <!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien:** `src/server/Modes/CrystalMode/CrystalDrops.luau` (neu), `CrystalField.luau` (neu: `contains`, `pickFreeSpawn`; `returnHome` entfernt `IsDrop`), `init.luau` (startet CrystalDrops). `src/shared` unverändert (Werte `DropScatterRadius`/`DropLifetime` und `FeedbackKind.Dropped` existierten).
+
+**Umsetzung:** `RespawnService.Died` -> `CarriedCrystals` auf 0, dann N x `spawnAt` im Kugelradius 6 (Attribute `IsDrop`, `DropId`, `HomeSpawn` = freier Fundort), `CrystalFeedback` (Dropped) an alle Clients. Ablauf per `task.delay(DropLifetime)`: wenn der Kristall noch im Feld liegt und dieselbe DropId trägt, bekommt er einen aktuell freien Fundort (nicht von einem Kristall im Feld als Heimat beansprucht) und `returnHome`. Liegt der Todesort ausserhalb von `TestArena.Bounds`, werden die Kristalle direkt an freien Fundorten erzeugt; Drop-Punkte innerhalb der Bounds werden zusätzlich geklemmt. Nur in Phase Running. **PlayerRemoving:** getragene Kristalle werden an der Position des Charakters gedroppt (ohne Charakter direkt an Fundorten) – löst den offenen Punkt aus T-019.
+
+**Test (Playtest, Studio-MCP, Server-Skripte; Kristalle durch Teleport zum Kristall eingesammelt):**
+- 6 Kristalle, Health = 0: 6 Drops, max. Abstand 5,88 Studs, CarriedCrystals = 0 – ok.
+- Einsammeln durch anderen Spieler: nur ein Spieler im Studio; Test mit dem Spieler nach Teamwechsel Rot->Blau: alle Drops eingesammelt (Carried 0 -> 7), Gesamt 50 – ok (echter Zweitspieler nicht getestet).
+- Ablauf: 4 Drops verschwanden nach 15,03 s ab Tod, alle 50 Kristalle danach auf Fundort-Markern – ok.
+- Erhaltung: Feld + getragen = 50 vor/nach Tod, nach Ablauf, nach Abgrund-Tod und nach Einsammeln (4 Tode insgesamt) – ok. Eingelagerte Kristalle gibt es auf diesem Branch noch nicht (T-021), also nicht geprüft.
+- Tod ohne Kristalle: 0 Drops – ok.
+- Tod bei Y = -500 (ausserhalb Bounds): 0 Drops im Feld ausserhalb, nichts unter Y = 0, Gesamt 50 – ok.
+- Console: keine Errors/Warnings aus dem Code (nur Asset-Meldung 203785492 und ein Fehler meines Testskripts).
+- **Nicht getestet:** PlayerRemoving-Drop (nur ein Spieler im Studio, kein Zweitclient); Dropped-Feedback am Client (Client-Auswertung existiert noch nicht, Effekte nicht Teil des Tasks).
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->
