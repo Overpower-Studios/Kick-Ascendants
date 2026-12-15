@@ -1,6 +1,6 @@
 # T-106: Schwung-Modell im Flug (Überschuss, Höhe ↔ Tempo, harte Grenzen)
 
-- **Status:** in-arbeit
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-106-schwung-modell
 - **Abhängig von:** T-102 (Zustände + Ausklinken; bringt T-101/T-104 mit). Muss vor T-103 gemerged sein.
@@ -247,3 +247,42 @@ Alle sind im Studio **nicht geprüft**. „Rechnung“ heisst: per Code und Simu
 6. `DecelTime` bleibt für Provider, Klemme ohne T-014-Multiplikator: ok.
 
 Scope: Die Debug-Tools (Numpad 5–7) und der Hop-Blend gehen über die geplante Dateiliste hinaus, sind aber zur Messung bzw. für die T-101-Kompatibilität begründet. Kein Mangel.
+
+### Runde 2 (2026-12-15)
+Urteil: **FREIGEGEBEN** mit Auflagen: manueller Studio-Playtest der Schritte 1–15 und 12b vor dem Merge, Patrick bestätigt die Orchestrator-Entscheidungen, Planner gleicht das GDD ab.
+
+Geprüft: `git diff 425e545..a9f6bd2`. Erneut **ohne Studio-MCP und ohne Playtest**, also statisch und per Rechnung.
+W2, W3, W4, W5 und K1 sind Orchestrator-Entscheidungen. Bewertet habe ich nur, ob sie korrekt und exploitfrei umgesetzt sind.
+
+**C1 (Schwung ohne Höhenverlust): behoben.**
+- Der Gewinn ist `min(Soll-Abwärtsanteil, Ist-Sinkrate / Tempo)`, in `StepExcess` und `ApplyHeightGain`. Ohne Bewegungseingabe gibt es keinen Gewinn (`effectiveDown = 0`, `ApplyHeightGain` nur mit `planarInput`).
+- Damit gilt `d(v²) = 80 · (echter Höhenverlust)`, also energietreu, auch wenn die Physik dem Soll hinterherhinkt.
+- Rückkopplung (die eigene LinearVelocity erzeugt die Ist-Sinkrate): Im freien Sturz ist Ist ≈ Soll. Das ist gewollt, denn es entspricht echtem Höhenverlust. Durch das `min` kann es nie über das Soll hinauswachsen, ein Aufschaukeln ist nicht möglich.
+- Am Boden oder Dach ist die Ist-Sinkrate ≈ 0, also gibt es keinen Gewinn. Auf Rampen oder an Wänden gibt es Gewinn nur, soweit man tatsächlich abgleitet, das ist energietreu.
+- Fallen ohne Eingabe (nach dem Ausklinken, durch Knockback): Ohne Eingabe gibt es keinen Gewinn, und das Soll begrenzt ihn auch mit Eingabe. Im Flug-Zustand fällt man wegen PlatformStand und LinearVelocity nicht frei.
+- Strg+W: Die Rampe begrenzt auf 60, Gewinn gibt es nur bei echtem Sinken. Schnelles Wechseln zwischen W und S bringt keinen Gewinn, weil der Bremszweig keine Höhenrechnung hat.
+- Steigen kostet nach der Soll-Neigung, auch an einer Decke. Das ist konservativ.
+- Leertaste allein mit Überschuss ist kein Exploit: Man steigt mit 45 (der kostenlose Grundantrieb wie ohne Überschuss), und der waagrechte Überschuss läuft dabei mit 20/s aus (schneller als `Idle`). `Strg` allein: kein Gewinn, der Betrag ist auf `max(vorher, 60)` gedeckelt.
+
+**W1 (Grenze 100): behoben.** Über `MaxDiveSpeed` gilt immer `FastExcessDecay`, und der Gewinn-Deckel lässt nichts mehr wachsen. Über 100 kommt man nur noch kurz per Impuls oder Override, danach in ≈ 25 Studs/s² zurück auf 100.
+
+**Stetigkeit und Sprung-Zähler (Grenzwert 600):**
+- S-Bremse: Die Richtung bleibt, der Betrag ändert sich mit 171/s. Die Übergänge bei 60 und an der Schwelle von 120° haben kein Flattern, weil man ohne Drehung über 120° bleibt.
+- W4-Vertikalzweig: ≤ (171 + 20)·dt pro Frame plus die Kappung am Deckel, zusammen ≲ 380/s. Der Wechsel in den Überschuss-Zweig oder in die Rampe und zurück erfolgt vektorstetig.
+- Rampenziel auf 60 begrenzt: Die Interpolation zwischen zwei Vektoren der Länge 60 hat einen Betrag ≤ 60. Damit gibt es keinen Sägezahn mehr, und das Verhalten ist framerate-unabhängig.
+
+**Regressionen:**
+- T-101: Der Hop-Blend wird nur noch ohne Eingabe gesetzt. Mit W gilt die normale Rate, damit ist K3 erledigt.
+- T-102: Der Provider ist aktiv, also bleibt das alte Verhalten. Nach dem Ausklinken greift das Überschuss-Regime ohne Gewinn, wenn keine Eingabe da ist.
+- T-104: Der Blend ruht im Überschuss wie dokumentiert. Den Override-Vertrag hält K5 als Auflage für T-004 fest.
+
+**Akzeptanzkriterien:** Alle weiterhin **nicht im Studio geprüft**. Die Rechnungen des implementers für die neuen Kriterien habe ich nachvollzogen und sie sind plausibel:
+- S aus 85: 0,15 s bis 60, 0,52 s bis Stillstand
+- Boden: Überschuss 0
+- Strg bei 60: Sinken mit 45
+
+**Verbleibende Mängel (alle klein, keine Freigabe-Hürde)**
+- **R2-K1** `FlightController.luau` (Bedingung `not blendArmed` vor dem W4-Zweig): Solange ein Blend scharf ist (z. B. `ExitToFlightTime` nach dem Ausklinken), fällt Strg allein mit Überschuss noch in `StepExcess`. Die Flugrichtung dreht dann nach unten, und echtes Sinken bringt Gewinn. Energetisch ist das korrekt, aber es widerspricht W4. **Lösung:** Den W4-Zweig auch bei scharfem Blend nutzen und für die Vertikale die Blend-Rate verwenden.
+- **R2-K2** `FlightController.luau` (Blend-Arming vor der Begrenzung von `rampTarget`): Blend-Abstand und -Rate werden zum unbegrenzten Ziel (75 bzw. 105) berechnet, gefahren wird aber das auf 60 begrenzte Ziel. Der Blend endet dadurch etwas früher, der Effekt ist vernachlässigbar. **Lösung:** Beim Arming das begrenzte Ziel verwenden.
+- **R2-K3** Prüfanleitung: Schritt „12b“ steht hinter 13. Rein kosmetisch.
+- **Auflage:** Playtest im Studio durch einen Menschen. Bis dahin ist kein Kriterium tatsächlich verifiziert.
