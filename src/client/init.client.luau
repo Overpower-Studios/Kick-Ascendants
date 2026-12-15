@@ -7,7 +7,10 @@ local FlightController = require(script.Movement.FlightController)
 local FlightDebugTools = require(script.Movement.FlightDebugTools)
 local MovementState = require(script.Movement.MovementState)
 
+local DepositPromptVisibility = require(script.UI.DepositPromptVisibility)
+
 FlightCamera.Start()
 MovementState.Start()
 FlightController.Start()
+DepositPromptVisibility.Start()
 FlightDebugTools.Start()
