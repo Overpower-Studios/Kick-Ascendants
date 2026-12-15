@@ -1,6 +1,6 @@
 # T-030: Minimap mit Kristallen, Horten und Top-Träger
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Fabian
 - **Branch:** feature/T-030-minimap
 - **Abhängig von:** T-016, T-019, T-021
@@ -84,5 +84,69 @@ im laufenden Client (Spielerliste durch Fake-Spieler ersetzt, nichts committet).
 - T-028 sollte seine Positionen mit der Minimap (oben rechts, ~17 % Breite) abstimmen.
 - Teamfarben der Roblox-Teams sind auf nächste BrickColor gerundet; Marker-Farben ggf. aus TestArena.Teams statt TeamColor lesen (STYLE.md/F8 offen).
 
-## Review
-<!-- reviewer -->
+## Review (2026-12-15)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft: `git diff main...HEAD` (851ba51), Playtest im Studio (Rojo 34872 synchron, Minimap.luau 12430 Bytes = Datei),
+eigene Messungen per `execute_luau` (Client/Server), Fake-Gegner über eine nicht committete Testkopie des Moduls im
+laufenden Client (Players durch Fake-Liste ersetzt), Device-Simulator iPhone 17 Pro (Landscape + Portrait).
+Alle Testvorrichtungen lebten nur in der Play-Session; danach geprüft: keine Reste, Simulator auf Default.
+
+### Akzeptanzkriterien
+- [x] **50 Kristall-Marker bei Matchstart** – erfüllt. 50 sichtbare Marker; jeder Marker entspricht exakt der
+  Weltposition eines getaggten Kristalls (0 Abweichungen), jeder hat einen X-gespiegelten Partner.
+- [x] **Eingesammelt verschwindet ≤ 0,5 s; Drops erscheinen** – erfüllt. Echtes Aufsammeln (Charakter auf Kristall):
+  Welt 50→49 bei 1,199 s, Marker 50→49 bei 1,265 s (66 ms). Drops (Part mit Tag `Crystal` + `IsDrop`) erscheinen weiss;
+  T-023 erzeugt Drops über `CrystalField.spawnAt` mit Tag – passt. Echter Tod-Drop nicht prüfbar (T-023 nicht auf main).
+- [x] **Teamkameraden sichtbar, Gegner ohne Kristalle nicht** – erfüllt (Fake-Spieler). Spieler ohne Team (auch mit 9
+  Kristallen) werden ignoriert; Positionen ausserhalb der Bounds werden auf (0|1) geklemmt.
+- [x] **X=4 / Y=7 → nur Y; Y legt ein → X in ≤ 0,5 s** – erfüllt. Y=7 markiert; Gleichstand 4/4 behält Y; Y=0 → X nach
+  0,10 s; toter Träger → Markierung weg nach 0,10 s; Wiederbelebung → wieder da. (Einlagern = Attribut auf 0 simuliert.)
+- [x] **Horte in Teamfarbe, Bestand ≤ 0,5 s, leerer Hort blasser** – erfüllt, mit Einschränkung (Mangel 3):
+  `Stored` 0→8 nach 0,15 s sichtbar, 8→0 wieder blass. Teamwechsel Rot→Blau: Karte dreht, eigener (blauer) Hort links;
+  ohne Team bleibt die letzte Ausrichtung – ok.
+- [x] **Symmetrie** – erfüllt (Horte u=0,20/0,80 bei gleichem v; alle Kristallmarker paarweise gespiegelt).
+- [~] **FPS ≤ 5 %** – nicht unabhängig prüfbar (Studio-FPS auf 60 gekappt). Code-Analyse: 10 Hz, ~55 Property-Sets pro
+  Tick, keine Instanzerzeugung im Takt – plausibel weit unter 5 %; die Messung des Implementers (0,18 ms/Update) ist schlüssig.
+- [x] **Phone-Emulator: keine Überdeckung** – formal erfüllt: iPhone 17 Pro Landscape (Viewport 750x381): Karte bei
+  (657,8) mit 85x55 px, kollidiert weder mit JumpButton (655,233), Thumbstick, Flug-Debug-Overlay noch Topbar
+  (`IgnoreGuiInset=false`, 58 px reserviert). Portrait (401x778): Karte 130x84 oben rechts, frei. **Aber:** Grösse auf dem
+  Phone, siehe Mangel 1. T-028 existiert noch nicht, Abgleich damit offen.
+- [x] **Keine Errors/Warnings** – erfüllt (nur bekannte ContentId-Meldung 203785492, nicht vom Minimap-Code).
+
+Weitere Prüfungen: Pooling ok – 6 Feld-Zyklen (alle Kristalle zerstört und neu erzeugt, einmal 60 Stück) → Pool wächst
+auf max. 60 Frames, Deskendenten konstant (77), sichtbar korrekt 50. Tod/Respawn: genau eine Minimap-GUI
+(`ResetOnSpawn=false`), eigener Marker im Tod aus, nach Respawn wieder an. Heartbeat-Connection wird in `Stop()` getrennt.
+Keine Remotes → keine Angriffsfläche; liest nur ohnehin replizierte Attribute. `--!strict` von Hand geprüft: alle
+verwendeten Typen existieren (`Frame`, `TextLabel`, `PlayerGui`, `Team`, `RBXScriptConnection`), Casts sind Downcasts
+von `Instance?`, Refinements (`type(x) == "string"`, `if bestPlayer.Team then`) gültig – keine Typfehler gefunden.
+Ownership: `src/client/UI/` (Fabian) ok; gemeinsame Dateien minimal (2 Zeilen in `init.client.luau`, 1 Datenwert +
+Kommentar in `CrystalMode.luau`) – im PR-Text erwähnen. Scope: nichts Überschüssiges (Mittellinie ist triviale
+Orientierungshilfe). IP: keine Original-Namen/-Inhalte, nur Platzhalterformen.
+
+### Mängel (nach Schwere: kritisch / wichtig / klein)
+**Wichtig**
+1. `src/client/UI/Minimap.luau:334,340-348` – Die Kartengrösse folgt **nicht** der dokumentierten Entscheidung
+   (17 % Breite, min 130 px, „~227x146 px bei 1334x750“). `Size = fromScale(0.17, 0.17)` + `UIAspectRatioConstraint`
+   mit Standard-`AspectType = FitWithinMaxSize` passt die Karte in eine Box mit 17 % der *Höhe* ein (`DominantAxis` wirkt
+   nur bei `ScaleWithParentSize`); `MinSize` 130 greift dabei nicht. Gemessen: Desktop 187x120, **iPhone 17 Pro Landscape
+   85x55 px**. Dort belegt ein Hort-Marker (20 px) 36 % der Kartenhöhe, Hort- und Eigenmarker überdecken die Kristalle in
+   Spawnnähe, die Zahlen sind kaum lesbar (Screenshot). Im Landscape-Phone – dem Hauptziel – ist die Minimap damit
+   praktisch unbrauchbar. Lösung: `aspect.AspectType = Enum.AspectType.ScaleWithParentSize` (Breite dominant) oder die
+   Grösse per Skript aus der `AbsoluteSize` des ScreenGuis berechnen (Breite = clamp(0,17·W, MIN_WIDTH, MAX_WIDTH), Höhe
+   aus Seitenverhältnis); danach im Phone-Emulator erneut gegen JumpButton/Topbar prüfen und die Angaben im Task korrigieren.
+2. `src/client/UI/Minimap.luau:44-48` – Marker-Grössen sind feste Pixel unabhängig von der Kartengrösse; auch bei ~130 px
+   Kartenbreite wirken 20/22-px-Marker sehr gross. Lösung: Marker-Grössen relativ zur Kartenbreite (Anteil mit
+   Mindestgrösse) oder kleinere Werte; Wahl in den Konstanten begründen.
+
+**Klein**
+3. `src/client/UI/Minimap.luau:49,240` – Zu Matchbeginn sind beide Horte leer → Hintergrund 70 % transparent auf dunklem
+   Panel; Rot und Blau sind im Screenshot kaum als Teamfarben zu unterscheiden („in Teamfarbe sichtbar“ nur knapp).
+   Lösung: Transparenz ~0,45 oder Teamfarbe zusätzlich über den `UIStroke` des Markers zeigen.
+4. `src/client/UI/Minimap.luau:108-116` – Geklemmte Marker sitzen mit dem Mittelpunkt auf dem Rand und werden durch
+   `ClipsDescendants` halbiert. Lösung: beim Klemmen um die halbe Markergrösse nach innen versetzen.
+5. `src/client/UI/Minimap.luau:178` – `diamond :: any` ist überflüssig (bereits `Frame`) und hebelt die Typprüfung aus.
+   Lösung: Cast entfernen.
+6. `src/client/UI/Minimap.luau:214,228` – `GetTagged(TAG_VAULT)` wird pro Tick zweimal aufgerufen. Lösung: einmal holen.
+7. `src/client/UI/Minimap.luau:188,273,297` – Teamfarbe aus `TeamColor` (BrickColor-gerundet) statt aus
+   `TestArena.Teams[..].Color`; bereits als Notiz offen – mit F8/STYLE.md klären, kein Blocker.
