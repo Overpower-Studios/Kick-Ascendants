@@ -28,6 +28,7 @@ local FlightConfig = require(Shared.Data.FlightConfig)
 type Track = { position: Vector3, character: Model, team: Team, time: number }
 
 local CrystalField = {}
+CrystalField.ATTR_HOME_SPAWN = ATTR_HOME_SPAWN -- geteilt mit CrystalDrops
 
 local crystals: { [BasePart]: boolean } = {}
 local count = 0
@@ -104,17 +105,21 @@ function CrystalField.contains(crystal: BasePart): boolean
 	return crystals[crystal] == true
 end
 
--- Name eines Fundorts, den aktuell kein Kristall im Feld als Heimat beansprucht (zufaellig).
+-- Name eines Fundorts, den aktuell kein Kristall im Feld (ausser `ignore`) als Heimat beansprucht.
+-- `prefer` wird bevorzugt, falls frei; sonst zufaellig.
 -- Sind alle beansprucht, wird irgendein Fundort geliefert (Kristalle stapeln sich dann).
-function CrystalField.pickFreeSpawn(): string?
+function CrystalField.pickFreeSpawn(prefer: string?, ignore: BasePart?): string?
 	local claimed: { [string]: boolean } = {}
 	for crystal in crystals do
-		local home = crystal:GetAttribute(ATTR_HOME_SPAWN)
+		local home = if crystal == ignore then nil else crystal:GetAttribute(ATTR_HOME_SPAWN)
 		if type(home) == "string" then
 			claimed[home] = true
 		end
 	end
 	local free: { string } = {}
+	if prefer ~= nil and not claimed[prefer] and findSpawn(prefer) then
+		return prefer
+	end
 	local all: { string } = {}
 	for _, marker in CollectionService:GetTagged(TAG_CRYSTAL_SPAWN) do
 		if marker:IsA("BasePart") then

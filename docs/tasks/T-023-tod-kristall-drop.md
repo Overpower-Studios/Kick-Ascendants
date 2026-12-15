@@ -1,6 +1,6 @@
 # T-023: Tod mit Kristallen – Drop am Todesort
 
-- **Status:** in-arbeit
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-023-tod-kristall-drop
 - **Abhängig von:** T-018, T-019
@@ -61,6 +61,14 @@ In `src/shared/Data/CrystalMode.luau` (aus T-015):
 - Tod bei Y = -500 (ausserhalb Bounds): 0 Drops im Feld ausserhalb, nichts unter Y = 0, Gesamt 50 – ok.
 - Console: keine Errors/Warnings aus dem Code (nur Asset-Meldung 203785492 und ein Fehler meines Testskripts).
 - **Nicht getestet:** PlayerRemoving-Drop (nur ein Spieler im Studio, kein Zweitclient); Dropped-Feedback am Client (Client-Auswertung existiert noch nicht, Effekte nicht Teil des Tasks).
+
+### Nacharbeit Review Runde 1
+- Mangel 1: `checkPickups` nutzt jetzt einen Segmenttest (Kristall zur Strecke letzte -> aktuelle HRP-Position). Plausible Länge = `Dash.Speed * Validation.SpeedToleranceFactor * dt + Validation.ExtraDistancePerInterval` (FlightConfig); längere Strecken zählen als Teleport (nur aktueller Punkt). Track wird bei Tod, neuem Charakter, Teamwechsel, Phasenende und `PlayerRemoving` gelöscht.
+- Mangel 2: Feedback-Arten als gefrorene Tabelle `CrystalMode.FeedbackKind` in `src/shared/Data/CrystalMode.luau`; Server nutzt `FeedbackKind.Pickup`.
+- Playtest Durchflug (Server-Skript bewegt das HRP pro Heartbeat geradlinig mittig durch je einen Kristall, frischer Zyklus mit 50 Kristallen, 60 Studs Strecke): 110 Studs/s: 8/8, 140 Studs/s: 8/8. Seitlicher Versatz und Client-Besitz des HRP (echte Replikation) nicht erneut getestet. Console ohne neue Errors/Warnings.
+- Mangel 4 (Abgang mit Kristallen) gehört zu T-023: Kristalle des Spielers sind bis dahin aus dem Umlauf. Im PR erwähnen: `src/server/init.server.luau`, `src/shared/Data/CrystalMode.luau`.
+
+**Nachbesserung nach Review Runde 1:** Todesort ausserhalb der Bounds, aber im Flugraum (Y >= `ArenaConfig.MinHeight`) wird auf die Bounds geklemmt; Drops streuen um den geklemmten Punkt. Direkt heim nur bei Abgrund (Y < MinHeight), nicht-endlicher Position oder fehlendem Charakter (Position jetzt `Vector3?`, kein `math.huge` mehr). Dropped-Feedback sendet die tatsächlich gedroppte Anzahl und den geklemmten Punkt. `HomeSpawn`-Attributname als `CrystalField.ATTR_HOME_SPAWN` geteilt. Beim Ablauf bleibt der reservierte Fundort, falls frei (`pickFreeSpawn(prefer, ignore)`). `stop()` entfernt. Nachtest: Tod bei (-150,100,200) mit 5 Kristallen: 5 Drops, max. Z = 160,00, max. Abstand zum geklemmten Punkt 4,97, Gesamt 50; nach 17 s 0 Drops, 50 im Feld; Abgrund-Tod bei Y = -500 mit 4 Kristallen: 0 Drops, Feld 50. Console ohne Errors/Warnings.
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->
