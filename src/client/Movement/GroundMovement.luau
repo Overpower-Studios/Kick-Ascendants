@@ -263,8 +263,8 @@ local function step(dt: number)
 		currentRoot.AssemblyLinearVelocity = Vector3.new(velocity.X, actual.Y, velocity.Z)
 		blockedTime = 0
 	elseif velocity.Magnitude > SPEED_EPSILON then
-		-- Blockade (Wand, Stufe, Gegner): liegt das Ist laengs der Bewegung dauerhaft deutlich unter dem Soll, folgt das Soll
-		-- dem Ist, damit man nicht klebt oder hinter dem Hindernis "aufgeladen" davonschiesst.
+		-- Blockade (Wand, Stufe, Gegner): liegt das Ist laengs der Bewegung dauerhaft deutlich unter dem Soll, wird das Soll
+		-- auf Ist + BlockedSpeedGap begrenzt, damit man nicht klebt oder hinter dem Hindernis "aufgeladen" davonschiesst.
 		local unit = velocity.Unit
 		local along = actualHorizontal(currentRoot):Dot(unit)
 		local gap = velocity.Magnitude - along
