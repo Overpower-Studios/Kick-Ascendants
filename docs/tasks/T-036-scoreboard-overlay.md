@@ -1,6 +1,6 @@
 # T-036: Punktetafel-Overlay (beide Teams, Spielerwerte)
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Fabian
 - **Branch:** feature/T-036-scoreboard-overlay
 - **Abhängig von:** T-035 (Stat-Attribute), T-034 (`HudConfig.luau` existiert)
@@ -138,3 +138,70 @@ In `src/shared/Data/InputConfig.luau`:
 
 ## Review
 <!-- reviewer -->
+## Review (2026-12-15)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft: `git diff origin/feature/T-035-match-statistik...HEAD` (7 Dateien), Playtest in Studio (1 Spieler, Rojo-Stand =
+Branch, Dateigrößen verglichen), Tasten per user_keyboard_input, Server-Werte per Server-execute_luau.
+
+### Akzeptanzkriterien
+- **Tab halten / Flug läuft weiter / keine Spielerliste – erfüllt.** Selbst gemessen (Abtastung alle 0,25 s): im Zustand
+  `Flight` mit W gehalten blieb Tempo konstant 60, Höhe 16, Zustand `Flight`, `MouseBehavior = LockCenter` vor, während
+  (3 s Tab) und nach Tab; auch am Boden (Space+W) identisches Bewegungsmuster. Tafel offen genau solange Tab gedrückt.
+  `GetCoreGuiEnabled(PlayerList) = false`. **Aber** siehe Mangel 1 (Mausklick bei gehaltenem Tab).
+- **Controller DPadDown – erfüllt** (KeyCode-Emulation: halten = offen, loslassen = zu). Kein echtes Pad.
+- **Touch – teilweise, nicht voll prüfbar.** Kein Touch-Eingabewerkzeug. Geprüft: `ScoresButton` liegt nur über den zwei
+  Score-Feldern (je ca. 126×27 px bei 1495×764, oben Mitte, `Active = true`), nicht in der Joystick-Zone links unten;
+  Kamera-Ziehen wird nur geschluckt, wenn es genau auf einem Score-Feld beginnt (vertretbar). Tipp-Umschalten nur per
+  Code und Selbstauskunft (Maus) bestätigt.
+- **Eigene Zeile, Aktualisierung < 0,5 s – erfüllt.** Getragen 9 → 10 bei offener Tafel nach 0,3 s aktualisiert; Tode
+  0 → 1 nach Tod sofort.
+- **Getragen 10 hervorgehoben, 9 nicht – erfüllt.** 9 → Textfarbe (1, 1, 1); 10 → (1, 0.84, 0.25), selbst ausgelesen.
+- **HP 60 % / Respawn 10…1 – erfüllt.** `TakeDamage(40)` → `Fill.Size.X.Scale = 0.6`; tot: „Respawn 10“ … „Respawn 1“
+  im Sekundentakt, danach wieder Leiste.
+- **Teamkopf = HUD-Score – erfüllt** (Screenshot 0/0 = HUD; Aktualisierung über `CrystalScore`-Signal + Tick).
+- **K.O./Kicks ausgeblendet – erfüllt** (Screenshot: nur Getragen/Eingelagert/Tode). `ShowCombatColumns = true` nicht
+  selbst geprüft (Code plausibel).
+- **2 Clients – nicht prüfbar** (Studio nur 1 Spieler; von Hand). Code: Teamzuordnung über `player.Team`, Sortierung
+  Eingelagert ↓, Getragen ↓, Name, Schlüssel – korrekt.
+- **Device-Simulator quer/hochkant – nicht selbst geprüft** (nur Selbstauskunft). Am Desktop siehe Mängel 2 und 4.
+- **Phase `Ended` – erfüllt.** Phase auf `Ended` gesetzt → offene Tafel schloss sich; erneutes Tab öffnet nicht. Danach
+  `Running` wiederhergestellt.
+- **Console – erfüllt** für T-036 (keine Meldungen der Tafel; „Infinite yield … PlayerModule“ stammt aus MovementState).
+
+Weitere Prüfpunkte:
+- **Performance/Leaks – erfüllt (Code + Test).** Heartbeat-Verbindung nur bei offener Tafel (`stopOpenLoop` bei jedem
+  Wechsel); Ereignisse setzen nur `dirty`, und nur bei offener Tafel. Nach Tod/Respawn, 9× Tab-Tippen und DPadDown weiterhin
+  49 Nachfahren und genau eine ScreenGui (`ResetOnSpawn = false`). Spieler-/Team-Verbindungen werden bei
+  `PlayerRemoving`/`ChildRemoved` getrennt, Zeilen verschwundener Spieler zerstört.
+- **CLAUDE.md:** `--!strict` in beiden neuen Modulen, nur `task.*`, Services oben, Startwerte in `HudConfig`/`InputConfig`,
+  sonstige Konstanten benannt. Ownership: Fabians `src/client/UI/` + gemeinsames `src/shared/Data/` (InputConfig,
+  HudConfig) → im PR-Text erwähnen. Keine Remotes/Server-Änderungen (reine Anzeige, keine Sicherheitsfläche).
+- **GDD U4/U7:** Tab/DPadDown halten, Touch umschalten, Select gemieden, Spielerliste aus – umgesetzt.
+- **Scope:** passend (`PlayerStatsTable` ist im Task verlangt). **IP:** keine Originalnamen/-inhalte.
+
+### Mängel (nach Schwere: kritisch / wichtig / klein)
+**wichtig**
+- `src/client/UI/Scoreboard.luau:274-283, 328-333` – Die Tafel ist ein `TextButton`, der auf **jede** Eingabeart reagiert.
+  Im Flug ist die Maus mittig gesperrt (`LockCenter`), die Tafel liegt mittig: Im Playtest schloss ein Linksklick bei
+  **gehaltenem Tab** die Tafel sofort (Tab weiter gedrückt, Tafel zu, öffnet erst nach erneutem Drücken). Zudem verbraucht
+  der Knopf den Klick (`gameProcessedEvent = true`); Maustasten sind laut `InputConfig` Kampf-Reserve – sobald Kicks auf
+  der Maus liegen, würde Kicken bei offener Tafel verschluckt und die Tafel geschlossen. **Lösung:** Schliessen-per-Tipp
+  nur für Touch: Panel als `Frame` (bzw. `Active = false`) und `InputBegan` mit
+  `input.UserInputType == Enum.UserInputType.Touch` auswerten, oder den Knopf nur aktiv schalten, wenn die Tafel per
+  `ScoresTapped` geöffnet wurde. Danach prüfen: Tab halten + Linksklick → Tafel bleibt offen.
+
+**klein**
+- `src/client/UI/Scoreboard.luau:122-127, 288-297` – Scrollleiste immer sichtbar, obwohl nichts zu scrollen ist: gemessen
+  `AbsoluteCanvasSize.Y = 76,48` > `AbsoluteWindowSize.Y = 75,50` (Rundung durch UIScale); Inhalt 690 px breit bei 686 px
+  Fensterbreite, die Spalte „Tode“ des zweiten Teams liegt 4 px unter der Leiste. **Lösung:**
+  `VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar` (oder Inhaltsbreite `innerWidth - SCROLLBAR_THICKNESS`) und
+  Tafelhöhe aufrunden (`math.ceil`) bzw. aus `contentFrame.AbsoluteSize` ableiten.
+- `src/client/UI/PlayerStatsTable.luau:133-143` – `teamColor` ist eine Kopie von `CrystalHud.luau:186-193` (beide fest an
+  `TestArena`). **Lösung:** eine Quelle (z. B. `CrystalHud.teamColor` exportieren oder kleines UI-Hilfsmodul).
+- `src/client/UI/PlayerStatsTable.luau:46-56` – Auch am Desktop (1495×764, Teams nebeneinander) ist die Namensspalte so
+  schmal, dass „Fantasie_mond“ (13 Zeichen) per `TextTruncate` zu „Fantasie_m…“ wird; `NameMaxChars = 16` greift
+  praktisch nie. Kein Überlauf (Kriterium erfüllt), aber schlecht lesbar. **Lösung** (auch mit T-037 möglich):
+  Zahlenspalten schmaler/Überschriften kürzer oder `PanelMaxWidth` erhöhen.
+
+Nach Behebung von Mangel 1 genügt eine Kurzprüfung (Tab + Linksklick, Console) zur Freigabe.
