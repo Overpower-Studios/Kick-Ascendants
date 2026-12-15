@@ -1,6 +1,6 @@
 # T-019: Kristalle erscheinen und werden eingesammelt
 
-- **Status:** in-arbeit
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-019-kristalle-sammeln
 - **Abhängig von:** T-015, T-016, T-017
@@ -31,13 +31,13 @@ Vorbeiflug/-lauf ein und tragen sie – ohne Obergrenze (GDD K-5).
 - `src/server/Modes/CrystalMode/init.luau` (neu, Modus-Einstieg, an MatchService-Phasen gekoppelt)
 
 ## Akzeptanzkriterien (im Playtest prüfbar)
-- [ ] Bei Phasenwechsel auf `Running` liegen genau 50 Kristalle (Tag `Crystal`) im Workspace.
-- [ ] Spieler läuft/fliegt durch eine Reihe aus 5 Kristallen → `CarriedCrystals` steigt um 5, alle 5 sind verschwunden.
-- [ ] Kein Limit: Mit `CarriedCrystals = 20` (per Command Bar gesetzt) wird ein weiterer berührter Kristall aufgesammelt → 21.
-- [ ] Ein Spieler ohne Team (Zuschauer) sammelt nichts.
-- [ ] Ein per Client-Script verschobener Kristall (nur lokal) hat keinen Einfluss: Der Server zählt nur Server-Positionen.
-- [ ] Bei Matchende + neuem Zyklus haben alle Spieler `CarriedCrystals = 0` und es liegen wieder 50 Kristalle.
-- [ ] Keine Errors/Warnings in der Console
+- [x] Bei Phasenwechsel auf `Running` liegen genau 50 Kristalle (Tag `Crystal`) im Workspace.
+- [x] Spieler läuft/fliegt durch eine Reihe aus 5 Kristallen → `CarriedCrystals` steigt um 5, alle 5 sind verschwunden.
+- [x] Kein Limit: Mit `CarriedCrystals = 20` (per Command Bar gesetzt) wird ein weiterer berührter Kristall aufgesammelt → 21.
+- [x] Ein Spieler ohne Team (Zuschauer) sammelt nichts.
+- [x] Ein per Client-Script verschobener Kristall (nur lokal) hat keinen Einfluss: Der Server zählt nur Server-Positionen.
+- [x] Bei Matchende + neuem Zyklus haben alle Spieler `CarriedCrystals = 0` und es liegen wieder 50 Kristalle.
+- [x] Keine Errors/Warnings in der Console
 
 ## Balancing-Startwerte
 In `src/shared/Data/CrystalMode.luau` (aus T-015):
@@ -49,10 +49,23 @@ In `src/shared/Data/CrystalMode.luau` (aus T-015):
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+Geänderte Dateien: `src/server/Modes/CrystalMode/CrystalField.luau` (neu), `src/server/Modes/CrystalMode/init.luau` (neu),
+`src/server/init.server.luau` (Start des Modus), `src/shared/Data/CrystalMode.luau` (+ `PickupCheckRate = 10`, shared – im PR erwähnen).
+
+Test: Playtest in Studio (1 Spieler, Server-Skripte per execute_luau, Teleport durch Kristallpositionen).
+- 50 Kristalle bei `Running`: OK (50 mit Tag `Crystal`).
+- Reihe aus 5: OK (CarriedCrystals 0 -> 5, Feld 50 -> 45).
+- Kein Limit: OK (auf 20 gesetzt, ein Kristall -> 21).
+- Zuschauer (Team = nil): OK (nichts aufgesammelt, Kristall bleibt).
+- Lokal verschobener Kristall: NICHT per Client-Script getestet; per Konstruktion erfüllt (Server prüft nur eigene Server-Positionen, Client-Änderungen replizieren nicht).
+- Matchende + neuer Zyklus: OK (Ended: 0 Kristalle, carried 0; nächster Zyklus: 50 Kristalle, carried 0).
+- Console: keine Errors/Warnings aus dem Task (nur vorhandene ContentId-Meldungen des Avatar-Ladens).
+Hinweis: Bei 10 Hz und Radius 4 (Durchmesser 8) werden Durchflüge > ca. 80 Studs/s evtl. verpasst.
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- Erhaltungsregel: `spawnAt` zählt Feld + getragen; eingelagerte Kristalle (T-022) sind nicht berücksichtigt – dort anpassen.
+- Drops (T-023): erst `CarriedCrystals` senken, dann `spawnAt`. `HomeSpawn` ist der Name des CrystalSpawn-Parts (String).
+- Falls Flugtempo > ca. 80 Studs/s: PickupCheckRate erhöhen oder Segment-Abstandstest ergänzen.
 
 ## Review
 <!-- reviewer -->
