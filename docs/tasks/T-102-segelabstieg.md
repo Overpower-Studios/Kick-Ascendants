@@ -1,6 +1,6 @@
 # T-102: Segelabstieg (Segeln, Aufsetzen, Ausklinken mit Schwung) und Auffangen
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-102-segelabstieg
 - **Abhängig von:** T-101 (bringt T-104 Schwung-Kern mit)
@@ -175,3 +175,52 @@ Bekannte Annahmen: Fussoffset bei R15 (HipHeight + halbe Root-Hoehe); Bodenstrah
 
 ## Review
 <!-- reviewer -->
+
+## Review (2026-12-15)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft: Diff `origin/feature/T-101-bodengang-abheben...origin/feature/T-102-segelabstieg` (979a42a), jede Datei.
+**Kein Studio-MCP in dieser Sitzung, also kein Playtest.** Alle Kriterien sind nur statisch geprüft (Code gelesen,
+Übergänge nachgerechnet). `rojo build` läuft ohne Fehler. Luau-Analyzer und Selene sind nicht installiert.
+Fabians Bereiche (`src/server/Match|Modes|Guardians`, `src/client/UI`) und `Remotes.luau` sind nicht geändert.
+Kein `wait`/`spawn`/`delay`, `--!strict` überall, Services oben. Keine Original-Namen.
+
+### Akzeptanzkriterien
+Rechengrundlage: Blend-Rate = |Ziel − Ist| / Dauer, linear im Geschwindigkeitsraum, danach Provider-Rate 20/1,0 = 20 Studs/s².
+- Flug (Schweben) → Segeln: **voraussichtlich erfüllt (statisch).** Zustandswechsel synchron im Tipp-Ereignis. Abstand (0 → 20 waagrecht/−12) = 23,3, Rate 23,3 Studs/s², Ziel genau nach 1,0 s erreicht. Liegt weit unter 600, also Zähler 0.
+- Flug 60 → Segeln: **voraussichtlich erfüllt.** Abstand 41,8, erster Frame ≈ 59,3 (≥ 57). Y sinkt gleichmäßig von 0 auf −12, kein Ruck nach oben.
+- Schub 110 → Segeln: **voraussichtlich erfüllt.** `ClearSpeedOverride` + Blend im selben Frame, Rate ≈ 110–130 Studs/s², erster Frame ≥ 108.
+- Ausklinken per Einzeltipp: **voraussichtlich erfüllt.** Der Druck wird über `OnAscendPressed` vor der Doppeltipp-Logik ausgewertet, der Wechsel passiert im selben Frame.
+- Sperrzeit / Dreifach-Tipp: **voraussichtlich erfüllt.** Tipp 3 wird verbraucht und ignoriert. Tipp 4 kommt 0,65 s nach Eintritt und klinkt aus.
+- Gehaltene Taste: **voraussichtlich erfüllt.** Halten erzeugt kein neues `InputBegan`, der Provider ignoriert Ascend.
+- Auffangen + Tipp: **voraussichtlich erfüllt.** `NotifyEntered` wird auch beim Auffangen aufgerufen.
+- Segeln → Flug ohne Eingabe: **voraussichtlich NICHT erfüllt.** Siehe W1. „< 1 Stud/s nach 0,8 ±0,1 s“ wird statisch nach ≈ 0,3–0,4 s erreicht, nicht nach 0,8 s.
+- Segeln → Flug mit W: **voraussichtlich erfüllt.** Rate ≈ 52–87 Studs/s², 60 nach ≤ 0,8 s, Tempo nie < 15.
+- Auffangen vom Turm: **voraussichtlich erfüllt.** Greift im ersten Heartbeat mit Freefall und Abstand ≥ 8, das Fall-Tempo ist dann ≈ 0. Startwert ist als Impuls markiert.
+- Aufsetzen: **voraussichtlich erfüllt bei R15** (Fuß-Offset 1 + 2 = 3 stimmt; Kontakt bei ≤ 1 Stud; −12 Studs/s ≈ 0,2 Stud/Frame). Risiko W2 bleibt.
+- Flug knapp über dem Boden (4 Studs) → Ground: **voraussichtlich erfüllt.**
+- Segeln ohne Eingabe / Maus 180°: **voraussichtlich erfüllt.** Vorwärts = waagrechte Kamerarichtung (F19). Beim Drehen folgt die Geschwindigkeit linear (die Sehne, nicht ein Bogen). Bei 180° fällt sie für ≈ 1 s auf 0 und baut sich danach in Gegenrichtung wieder auf, mit 20 Studs/s². Das ist stetig und so spezifiziert, im Playtest auf Spielgefühl achten.
+- A/D: **voraussichtlich erfüllt.** `forward + right·side`, auf Länge 1 begrenzt, also |h| ≤ 20. Seitlicher Versatz quer zur Blickrichtung, wie im GDD.
+- Leertaste/Strg halten: **voraussichtlich erfüllt.** Der Provider ignoriert Y.
+- Normaler Sprung ohne Auffangen: **voraussichtlich erfüllt** (7,2 < 8, Rand 0,8 Stud bei R15).
+- Testarena: **nicht prüfbar.** Die Arena-Marker haben CanCollide/CanQuery = false, statisch also kein Hindernis.
+- AutoCatchFall = false: **voraussichtlich erfüllt** (Schalter in `watchStep`).
+- Über einem Bereich ohne Boden: **voraussichtlich erfüllt** (nil gilt als „sehr hoch“, kein Kontakt).
+- Keine Errors/Warnings: **nicht prüfbar.**
+
+### Mängel
+**wichtig**
+- W1 – `src/client/Movement/MovementState.luau:274-286` – Der Ausklink-Tipp gilt sofort als „Steigen“. Er ist im ersten Heartbeat gedrückt, das ist nach GDD „Doppeltipp-Kollision“ Punkt 3 gewollt. Dadurch wird der Blend auf das Ziel (0, +45, 0) scharf: Abstand ≈ 60, Rate ≈ 75 Studs/s². Nach dem Loslassen wird die Rate nur erhöht, nie gesenkt (T-104-Vertrag). Ergebnis bei einem normalen Tipp (0,1 s): Tempo < 1 schon nach ≈ 0,33 s, nicht nach 0,8 ±0,1 s. Bei einem Tipp ab ≈ 0,17 s wird Y positiv und die Höhe steigt leicht, womit auch „Höhe steigt nicht“ verletzt wäre. Stetig bleibt es (75 ≪ 600). Lösung (Entscheidung nötig, im Playtest messen): (a) Kriterium mit dem Planner anpassen, z. B. „Tempo < 1 spätestens nach 0,9 s, Höhe steigt nicht bei Tipp < 0,15 s“. Oder (b) für den Ausklink-Tipp das Steigen erst ab einer Mindest-Haltedauer werten bzw. den Blend auf das Ziel ohne Ascend-Anteil scharfstellen.
+- W2 – `src/client/Movement/Descent.luau:51-58` – Kontakt über `Humanoid.FloorMaterial ~= Air` (Abstand < MinHeight) während `PlatformStand`. Unbelegt ist, ob der Humanoid `FloorMaterial` im Zustand PlatformStanding aktualisiert. Bleibt der Wert vom Abheben stehen (z. B. Plastic), setzt der Spieler schon bei < 8 Studs auf: Ground mit Y = 0, danach ein normaler Fall von bis zu 8 Studs. Das verletzt Kriterium „Aufsetzen“ (Höhe min ≥ −1). Lösung: Im Playtest prüfen (Overlay: FloorMaterial im Flug in 20 Studs Höhe ausgeben). Ist der Wert nicht verlässlich, den FloorMaterial-Zweig entfernen oder nur werten, wenn `humanoid:GetState() ~= PlatformStanding`. Für Kanten besser 4 Strahlen an den Ecken der Root-Grundfläche.
+- W3 – gesamter Task – Kein Kriterium wurde im Playtest verifiziert. Für die Freigabe muss die Prüfanleitung (sie ist ausführbar, Log-Ausgaben passen zu den Kriterien) einmal manuell durchlaufen werden. Die Ergebnisse gehören in „Ergebnis pro Kriterium“, mindestens für die Übergangs-Kriterien und W1/W2.
+
+**klein**
+- K1 – `src/client/Movement/Descent.luau:41` – Der Fuß-Offset `Size.Y/2 + HipHeight` stimmt nur für R15. Bei R6 (HipHeight 0, Beine 2 Studs) ist der Abstand um 2 zu groß, Kontakt erst, wenn der Torso aufliegt. Lösung: Rig-Typ prüfen (`humanoid.RigType == R6` → +2 bzw. Beinlänge) oder R15 in den Place-Einstellungen erzwingen und dokumentieren.
+- K2 – `src/client/Movement/Descent.luau:33-36` – Andere Spielercharaktere zählen als Boden (bekannt, steht in der Task-Datei). Im 4v4 kann ein Spieler im Segeln auf einem fliegenden Gegner „aufsetzen“ (Ground in der Luft, dann wieder Auffangen und neue Sperrzeit). Lösung (Folge-Task): alle Spielercharaktere in `FilterDescendantsInstances` aufnehmen.
+- K3 – `src/client/Movement/Descent.luau:33` – `RaycastParams.new()` wird in jedem Heartbeat neu erzeugt. Lösung: einmal anlegen und nur `FilterDescendantsInstances` beim Charakterwechsel setzen.
+- K4 – `src/client/Movement/MovementState.luau:391-402` – Das Overlay zeigt Horizontal/Vertikal aus der Soll-Geschwindigkeit. Im Bodengang steht dort immer 0. Lösung: im Ground `root.AssemblyLinearVelocity` anzeigen.
+- K5 – `src/client/Movement/FlightDebugTools.luau:271` – `%d` mit Config-Werten (HorizontalSpeed, SinkSpeed) wirft bei nicht ganzzahligem Tuning-Wert einen Fehler. Lösung: `%g`.
+- K6 – `src/client/Movement/MovementState.luau:163-173, 403-413` – Umfang: Die Geräteklassen-Änderung (Review R1 aus T-101) gehört nicht zu T-102. Sie ist harmlos und dokumentiert, im PR-Text bitte als T-101-Nachtrag erwähnen. `string.sub(..., 1, 5/7)`: lieber `string.find(name, "^Mouse")`, dann gibt es keine Längen-Zahlen.
+- K7 – `src/shared/Data/FlightConfig.luau` – Die Bedingungen `ExitLockTime > DoubleTapWindow` und `MinHeight > Walk.JumpHeight` stehen nur im Kommentar. Lösung: beim Laden per `assert` prüfen, damit Tuning sie nicht still bricht.
+
+Geprüft und in Ordnung: Verträge aus T-104/T-101 (BlendFromCurrent im selben Frame nach `setState`, Provider-Signatur `(dt, inputTarget, inputMaxRate) -> TargetSpec?`, `SetActive` mit optionaler `exitVelocity` rückwärtskompatibel). Der Descent-Provider schreibt nie auf die LinearVelocity, kein `SetSpeedOverride` beim Ausklinken. Der Ausklink-Tipp wird immer verbraucht, die Doppeltipp-Erkennung startet danach neu (GDD Punkt 3). `SuppressAscendUntilRelease` beim Einklappen und Aufsetzen, nicht beim Ausklinken (GDD Punkt 3). Tod/Respawn: `Died` → cleanup → `onSession(false)` setzt `Descent.Reset()` und den Startzustand, `watchStep` bricht bei Health ≤ 0 ab. Alle neuen Verbindungen werden einmal pro Client angelegt (Start-Guard), kein Leak.
