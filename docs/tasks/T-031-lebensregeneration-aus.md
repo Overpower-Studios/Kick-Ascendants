@@ -1,6 +1,6 @@
 # T-031: Lebensregeneration spielweit abschalten
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-031-lebensregeneration-aus
 - **Abhängig von:** keine (baut auf `main`)
@@ -48,16 +48,16 @@ spielweit aus, als eigener kleiner Task.
 - `default.project.json`
 
 ## Akzeptanzkriterien (im Playtest prüfbar)
-- [ ] Im Playtest existiert unter `StarterPlayer.StarterCharacterScripts` genau ein `Script` namens `Health`,
+- [x] Im Playtest existiert unter `StarterPlayer.StarterCharacterScripts` genau ein `Script` namens `Health`,
       und im Charakter des Spielers (`workspace.<Spieler>.Health`) ist es dieses leere Script (Quelltext nur Kommentar).
-- [ ] Spieler mit 100 HP nimmt per Testbefehl 30 Schaden (`Humanoid:TakeDamage(30)`) → HP bleibt **10 s lang
+- [x] Spieler mit 100 HP nimmt per Testbefehl 30 Schaden (`Humanoid:TakeDamage(30)`) → HP bleibt **10 s lang
       konstant bei 70** (Abweichung 0).
-- [ ] Nach Tod und Respawn hat der Spieler wieder volle 100 HP; nach erneut 30 Schaden bleibt die HP wieder
+- [x] Nach Tod und Respawn hat der Spieler wieder volle 100 HP; nach erneut 30 Schaden bleibt die HP wieder
       10 s konstant bei 70 (Ersetzung greift auch nach Respawn).
-- [ ] Gegenprobe Hort-Abwehr (T-024, falls auf dem Teststand vorhanden): Gegner bleibt in Reichweite eines
+- [~] Gegenprobe Hort-Abwehr (T-024, falls auf dem Teststand vorhanden): Gegner bleibt in Reichweite eines
       gegnerischen Horts → HP 100 → 75 → 50 → 25 → 0, **Tod nach genau 4 Treffern**.
-- [ ] Rojo-Sync läuft ohne Fehler; nach Neustart des Rojo-Servers ist `Health` weiterhin an der richtigen Stelle.
-- [ ] Keine Errors/Warnings in der Console (bekannte Avatar-Warnung „ContentId … Asset type does not match“
+- [x] Rojo-Sync läuft ohne Fehler; nach Neustart des Rojo-Servers ist `Health` weiterhin an der richtigen Stelle.
+- [x] Keine Errors/Warnings in der Console (bekannte Avatar-Warnung „ContentId … Asset type does not match“
       ausgenommen).
 
 ## Balancing-Startwerte
@@ -68,6 +68,17 @@ eigenes Skript – nicht über das Roblox-Standardskript.
 ---
 ## Umsetzung
 <!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien:** `src/character/Health.server.luau` (neu, nur Kommentar), `default.project.json`
+(Knoten `StarterPlayer.StarterCharacterScripts` mit Kind `Health`). Rojo leitet die Klasse
+`StarterCharacterScripts` aus dem Namen ab, `$className` nicht nötig. Ownership `src/character/`: Vorschlag gemeinsam (im PR erwähnen).
+
+**Test:** Rojo-Server neu gestartet (lief nicht mehr), Plugin neu verbunden; Playtest mit Server-Skript über execute_luau.
+- K1 erfüllt: genau 1 `Script` `Health` in StarterCharacterScripts; im Charakter genau 1 `Health` (Script, Quelltext nur Kommentar).
+- K2 erfüllt: 100 HP, TakeDamage(30) → 10 s lang min 70 / max 70.
+- K3 erfüllt: Respawn → 100 HP, `Health`-Script vorhanden; erneut 30 Schaden → 10 s min 70 / max 70. Hinweis: direkt nach Spawn blockiert das Spawn-ForceField TakeDamage; ForceField für den Test entfernt.
+- K4 teilweise (Ersatzprobe, VaultDefense nicht auf diesem Branch): TakeDamage(25) im Abstand 1 s → 100, 75, 50, 25, 0, tot nach genau 4 Schritten. Echte Hort-Abwehr nach Merge T-024/PR #12 erneut prüfen.
+- K5 erfüllt: nach Rojo-Neustart + Neuverbindung weiterhin genau ein `Health` (Script) unter StarterCharacterScripts, keine Duplikate.
+- K6 erfüllt: Console nur bekannte ContentId-Avatar-Warnung.
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->
