@@ -1,6 +1,6 @@
 # T-004: Schub und Schubenergie (Flug, Bodengang, Segelabstieg)
 
-- **Status:** umgesetzt
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-004-schub
 - **Abhängig von:** T-105 (Boden-Schwung und waagrechter Boden-Impuls; bringt T-101–T-104 und T-106 mit)
@@ -310,3 +310,84 @@ neuen Remotes. Die Energie ist nur am Client (bekannt, F6/T-012, in den Notizen 
 ### Für die nächste Runde
 Mangel 1 braucht vorher eine Design-Entscheidung, weil er gegen den Umfangs-Text „aktuelles Tempo als Schwung übernehmen“ steht.
 Mängel 2 und 3 sind unabhängig davon zu beheben. Danach weiterhin: manueller Playtest aller Kriterien nach der Prüfanleitung.
+
+## Review Runde 2 (2026-12-15)
+Urteil: **ÄNDERUNGEN NÖTIG**
+
+Grundlage: `git diff 0e1e68b 42dfbd3` (Boost, FlightController, GroundMovement, FlightConfig, Task-Datei), statische Rechnung,
+`rojo build` fehlerfrei (`t004r2.rbxlx`), Probe-Merge mit origin/main ohne Konflikt. Weiterhin ohne Studio-Playtest. Geprüft gegen
+die Orchestrator-Entscheidung: Ein Zustandswechsel während des Schubs oder seines Auslaufs übernimmt nur den gespeicherten Schwung.
+Der Schub läuft stetig auf `60 + gespeicherter Überschuss` aus, mit der Schub-Rate des Zielzustands.
+
+### Mängel aus Runde 1
+| # | Ergebnis | Begründung |
+|---|---|---|
+| 1 Waschen über Ausklinken | **behoben für Flug ↔ Segelabstieg**, offen für Wege über den Boden (neuer Mangel R2-1) | Segel-Schub + Ausklinken: `RetargetBoostExit(171)` mit `hold.excess` = Überschuss vor dem Stoss (Segeln: 0) → Rampe auf das Eingabeziel 60 in 0,3 s, kein Überschuss-Regime. Flug-Schub + Einklappen: Auslauf mit 60 auf das Segel-Ziel. Im Segelabstieg zählt also das Segel-Ziel statt `60 + stored`. Das ist entscheidungskonform, weil der Segelabstieg Überschuss ohnehin über RecoverRate/Blend abbaut. |
+| 2 Auslauf-Rate über Zustandswechsel | behoben | `RetargetBoostExit` setzt Override wie Auslauf auf die Rate des neuen Zustands. Vor und nach dem Stoss-Ende gleiches Verhalten (Prüfschritte 20/21 rechnerisch stimmig). |
+| 3 Prüfschritt 9 | behoben | ≥ 1,2 s Wartezeit |
+| 4 `held`/`stored` | behoben | `Boost.luau:108` nutzt `stored` |
+| 5 Boden-Schub ohne Wirkung | behoben | `GroundMovement.CanImpulse()` (`GroundMovement.luau:406-417`) prüft dieselbe Bedingung wie `step` (aktiv, Health, SeatPart, erlaubter Zustand, PlatformStanding-Übergang). Rein lesend. |
+| 6, 7 Prüfschritte 3/12 | behoben | |
+| 8 AK 1,5 s | erledigt | Bestätigung des Orchestrators vermerkt |
+| 9 Attribut je Frame | behoben | `AttributeStep` 0,5: bei 15/s ≈ 30 Updates/s, das HUD bleibt flüssig (25 Energie je Segment). Leer (Kosten, ungedrosselt) und Voll (Klemme auf Max, ausserhalb der Drossel-Bedingung) werden exakt veröffentlicht, Respawn und Auffüllen ebenfalls. |
+
+### Neue Logik, Nebenwirkungen
+- **Ohne Schub keine Änderung:** `ClearSpeedOverride` behandelt nur Overrides mit `hold` anders (nur Schub setzt `endExcess`).
+  `BlendFromCurrent` lässt `exitRate` nur bei gesetztem `exitHold` stehen, `RetargetBoostExit` ist ohne Hold ein No-op. Die
+  Übergänge aus T-102/T-103 (Einklappen, Auffangen, Ausklinken) und T-105 (Landen, Abheben) laufen ohne Schub durch denselben Code
+  wie vorher. Debug-Override Numpad 1 (`endRate` ohne Hold) wird weiter vollständig gelöscht. **Keine Regression gefunden.**
+- **Endet der Auslauf immer?** Ja. Im Flug ist das Rampenziel mit Hold fest und wird exakt erreicht (`moveToward` liefert `to`).
+  Ohne Hold oder im Segelabstieg folgt das Ziel Eingabe/Kamera. Bei sehr schnellem Dauerdrehen der Kamera (> ≈ 3 rad/s) läuft es
+  hinterher, endet aber, sobald die Drehung aufhört. Das ist dasselbe Verhalten wie die bestehende `endRate`-Logik.
+- **Blend blockiert?** Nein. Der Blend wird während des Auslaufs scharf und verfällt nach seiner Dauer. Er „wartet“ also nicht, wie
+  der Kommentar in `FlightController.luau:654` sagt, sondern wird vom Auslauf verbraucht. Das ist ohne Folgen, weil der Auslauf
+  selbst stetig zum Ziel führt (siehe K-R2-3).
+- **Restwirkung Boden-Schub → Abheben:** **Das ist ein Exploit**, siehe R2-1.
+
+### Mängel
+
+**Wichtig**
+
+R2-1. **Schub-Tempo wird über Übergänge mit dem Boden weiter als Schwung übernommen.** Das widerspricht der Orchestrator-Entscheidung
+und F27. Betroffen sind `Boost.luau:237-249` (`onStateChanged` tut bei Ground → Flight/Descent nichts) sowie `MovementState.luau:205-214`
+(Abheben übernimmt das waagrechte Ist-Tempo) und `MovementState.luau:234` (Auffangen übernimmt das Ist-Tempo). Die Notiz in der
+Task-Datei (Zeile 131: „Abheben rampt mit 171“) stimmt nur mit gehaltenem W:
+   - **(a) Boden-Schub, W loslassen, Doppeltipp, dann W:** Der Hop rampt ohne Eingabe mit `inputMaxRate` = 60/0,6 = **100** Studs/s²,
+     über 0,25 s also nur 110 → ≈ 85. Danach greift das Überschuss-Regime (ohne Eingabe 10, mit W 5 Studs/s²). Das ergibt ≈ 4,5 s
+     mit 85 → 60 für 25 Energie, ohne Höhe zu verlieren.
+   - **(b) Boden-Schub, Doppeltipp, sofort Shift (Flug-Schub im Hop):** `GetHeldMomentum` liest das Ist-Tempo des Hops (Überschuss
+     bis ≈ 50) als „gespeicherten Schwung“. Der Flug-Schub läuft dann auf `60 + 50` zurück, danach 1 s bis 85 und 5 s bis 60. Für
+     50 Energie entsteht so dasselbe Waschen wie in Runde 1.
+   - **(c) Boden-Schub über eine Kante (Auffangen, Blend 1,0 s):** Nach 0,35 s ausklinken ergibt Flug mit ≈ 78 (≈ 3,5 s Überschuss).
+     Mit Segel-Schub direkt beim Eintritt liest `triggerDescent` (`Boost.luau:157`) den Überschuss 50 des Auffang-Tempos als `held`.
+     Ausklinken führt dann zurück auf 110 im Flug.
+   - Gleiches gilt abgeschwächt für Flug-/Segel-Schub → Landen (`SetActive(false)` übergibt 110 an den Boden) → Abheben. Betroffen
+     ist das Zeitfenster aus Stoss plus `OverspeedDecel`-Auslauf (≈ 1,5 s).
+   **Lösung:** Beim Wechsel Ground → Flight/Descent während des Boden-Schubs oder seines Abbaus (Boost merkt sich das Boden-Tempo vor
+   dem Stoss und das Ende des Abbaus) einen Schub-Auslauf im FlightController starten. Zum Beispiel
+   `FlightController.StartBoostExit(rate, excess = max(Tempo vor dem Stoss − BaseSpeed, 0))` nach `SetActive`, das `exitRate`/`exitHold`
+   setzt. Dann liefert `GetHeldMomentum` den gespeicherten Wert, und Hop wie Auffangen laufen stetig ohne Überschuss-Regime aus.
+   Beim Landen während eines Flug- oder Segel-Schubs analog den Boden-Abbau ab `60 + stored` begrenzen, oder mit einem Prüfschritt
+   bewusst akzeptieren. Neue Prüfschritte: „Boden-Schub, W los, Doppeltipp, W: 1 s nach dem Abheben ≤ 62“ und „Boden-Schub,
+   Doppeltipp, sofort Shift: Rückkehr auf 60 ±2“.
+
+**Kosmetisch**
+
+K-R2-1. `FlightController.luau:567/585/333`: Die Hold-Richtung ist die Richtung beim Schub-Start. Ein Ablauf aus Flug-Schub
+   (gespeicherter Schwung > 0), Einklappen und Ausklinken noch im Auslauf (≤ 1,5 s) rampt mit 171 zurück auf die **alte** Flugrichtung,
+   auch wenn die Kamera inzwischen woanders hinzeigt. Die Kurvenkosten auf `stored` entfallen dabei. Das ist klein (Zeitfenster,
+   Überschuss ≤ 40). Lösung: In `RetargetBoostExit` beim Ziel Flug die Richtung auf das aktuelle Tempo setzen und
+   `exp(−TurnExcessLossPerRad · Winkel)` anwenden.
+K-R2-2. `exitHold` wird bei `SetActive(false)` (Landen) nicht gelöscht, sondern erst im nächsten aktiven `step`. Aktuell ist das
+   harmlos, weil `SetActive(true, initial)` die `exitRate` zurücksetzt. Für die Robustheit (z. B. für T-007) trotzdem in `SetActive`
+   und `ClearSpeedOverride` (Nicht-Schub-Zweig) mitlöschen.
+K-R2-3. `FlightController.luau:654`: Der Kommentar „der Blend wartet“ ist ungenau. Der Blend wird scharf und verfällt nach seiner Dauer.
+   Kommentar anpassen.
+K-R2-4. Prüfschritt 19: Die Erwartung „hier 60 ±2“ gilt nur mit gehaltenem W. Ohne Eingabe läuft der Auslauf auf 0 (Schweben).
+   „W halten“ ergänzen.
+K-R2-5. Task-Datei Zeile 131: „Auffangen mit `Dive.RecoverRate`“ ist falsch. Auffangen nutzt den Blend `Descent.BlendTime` (1,0 s),
+   und ein anschliessendes Ausklinken übernimmt den Rest als Überschuss. Text mit R2-1 zusammen korrigieren.
+
+### Neue Prüfschritte 19–23
+19–21 sind rechnerisch stimmig (siehe K-R2-4). 22 (Sitz/Leiter) passt zu `CanImpulse`. 23 ist stimmig (Abweichung ≤ 0,5).
+Es fehlen Prüfschritte für R2-1.
