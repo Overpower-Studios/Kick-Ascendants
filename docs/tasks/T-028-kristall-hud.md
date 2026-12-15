@@ -108,3 +108,11 @@ Geprüft: `git diff main...HEAD` (CrystalHud.luau neu, init.client.luau +1 Zeile
 5. `src/client/UI/CrystalHud.luau:719` – `Teams.ChildRemoved` trennt die Verbindung in `teamConnections` des entfernten Teams nicht (Teams sind statisch, daher nur theoretischer Leak). Vorschlag: im Handler `teamConnections[child]:Disconnect()` und Eintrag löschen.
 6. `src/client/UI/CrystalHud.luau:16, 152-159` – Teamfarbe fest aus `TestArena` gelesen; bei weiteren Arenen falsch. Vorschlag: Farbe als Team-Attribut vom Server oder aktive Arena-Daten verwenden.
 7. `src/client/UI/CrystalHud.luau:487-489` – ohne Overlay klebt der Stapel bei schmalem Bildschirm an x = 0 (kein EDGE_MARGIN links), z. B. hochkant x 0–254.
+
+## Nachbesserung nach Review
+- `CrystalHud.luau`: `MIN_TOP_WIDTH = 100`. Ist der freie Streifen zwischen Debug-Overlay und Minimap schmaler, nutzt der Stapel die ganze Breite (mit Rand `EDGE_MARGIN`) und sitzt unterhalb von Overlay und Minimap. Ohne Overlay liegt der linke Rand bei `EDGE_MARGIN` statt 0.
+- Verbleibende Layout-Zahlen als benannte Konstanten (Transparenzen, Banner-/Carry-/Hinweis-/Ergebnis-Anteile, ZIndex); `teamConnections` wird bei `Teams.ChildRemoved` getrennt.
+- Nachtest iPhone 17 Pro (Debug-Overlay per `Enabled = false` ausgeblendet; Positionen als x/y-Bereiche, gemessen mit AbsolutePosition/AbsoluteSize, plus screen_capture), Zustand mit Statuszeile, Banner und Carry 120:
+  - Hochkant 401x778, mit Overlay: Stapel x 70-330, y 202-340 (Overlay endet y 194, Minimap y 91), Carry x 130-270 y 660-704, JumpButton x 306-376 y 630-700. Ohne Overlay: Stapel x 7-254, y 8-124 (Minimap ab x 263). Alles im Viewport, keine Überlappung eigener Elemente. Das Overlay selbst (460 px breit, x bis 472) ragt im Hochformat ueber den Viewport und liegt unter der Minimap, das gehört zu Patricks Overlay.
+  - Quer 750x381, mit Overlay: Stapel x 479-603, y 7-104 (Overlay bis x 472, Minimap ab 612). Ohne Overlay: x 283-465 mittig, y 7-88. Carry x 325-423 y 280-311, JumpButton x 655-725 y 233-303. Keine Überlappung.
+- Console ohne neue Meldungen, Simulator auf default.

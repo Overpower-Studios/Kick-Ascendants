@@ -62,6 +62,7 @@ local MINIMAP_GUI_NAME = "Minimap"
 local MINIMAP_FRAME_NAME = "Map"
 
 local TOP_WIDTH = 260
+local MIN_TOP_WIDTH = 100 -- Bildschirm-px; schmaler Streifen -> Stapel wandert unter Overlay/Minimap
 local TIMER_HEIGHT = 34
 local TIMER_TEXT_SIZE = 30
 local SCORE_HEIGHT = 28
@@ -89,6 +90,24 @@ local RESULT_DIM_TRANSPARENCY = 0.45
 local CORNER_RADIUS = 8
 local PANEL_TRANSPARENCY = 0.3
 local STROKE_THICKNESS = 2
+local SCORE_BOX_TRANSPARENCY = 0.1
+local ALERT_TRANSPARENCY = 0.1
+local ALERT_TITLE_HEIGHT = 0.55 -- Anteil der Bannerhoehe
+local ALERT_SUB_HEIGHT = 0.4
+local CARRY_GEM_X = 0.2 -- Anteil der Breite
+local CARRY_GEM_ROTATION = 45
+local CARRY_LABEL_X = 0.36
+local CARRY_LABEL_WIDTH = 0.58
+local HEAVY_HINT_WIDTH_FACTOR = 2.4 -- Vielfaches der Carry-Breite
+local HEAVY_HINT_STROKE = 0.5
+local RESPAWN_WIDTH_FACTOR = 3
+local RESPAWN_STROKE = 0.4
+local RESULT_ZINDEX = 10
+local RESULT_TEXT_ZINDEX = 11
+local RESULT_TITLE_WIDTH = 0.8
+local RESULT_TITLE_HEIGHT = 0.25
+local RESULT_SUB_HEIGHT = 0.12
+local RESULT_CENTER_Y = 0.5
 
 -- Farben
 local PANEL_COLOR = Color3.fromRGB(15, 18, 25)
@@ -295,7 +314,7 @@ local function refreshScores()
 		box.frame.Visible = team ~= nil
 		if team then
 			box.frame.BackgroundColor3 = teamColor(team)
-			box.frame.BackgroundTransparency = 0.1
+			box.frame.BackgroundTransparency = SCORE_BOX_TRANSPARENCY
 			box.label.Text = tostring(math.floor(readNumber(team, ATTR_SCORE) or 0))
 			box.stroke.Enabled = team == mine
 		end
@@ -449,13 +468,15 @@ local function onPhaseChanged()
 end
 
 -- Platz fuer die Top-Anzeige: zwischen Debug-Overlay (links) und Minimap (rechts), in Bildschirm-px.
-local function freeStrip(playerGui: PlayerGui, width: number): (number, number)
-	local left, right = 0, width
+-- Rueckgabe: linke und rechte Grenze sowie die Unterkante beider Nachbarn (fuer den Rueckfall unterhalb).
+local function freeStrip(playerGui: PlayerGui, width: number): (number, number, number)
+	local left, right, bottom = EDGE_MARGIN, width - EDGE_MARGIN, EDGE_MARGIN
 	local overlay = playerGui:FindFirstChild(OVERLAY_GUI_NAME)
 	if overlay and overlay:IsA("ScreenGui") and overlay.Enabled then
 		local label = overlay:FindFirstChildWhichIsA("TextLabel")
 		if label and label.Visible then
 			left = math.max(left, label.AbsolutePosition.X + label.AbsoluteSize.X + STRIP_GAP)
+			bottom = math.max(bottom, label.AbsolutePosition.Y + label.AbsoluteSize.Y + STRIP_GAP)
 		end
 	end
 	local minimap = playerGui:FindFirstChild(MINIMAP_GUI_NAME)
@@ -463,9 +484,10 @@ local function freeStrip(playerGui: PlayerGui, width: number): (number, number)
 		local map = minimap:FindFirstChild(MINIMAP_FRAME_NAME)
 		if map and map:IsA("GuiObject") and map.Visible then
 			right = math.min(right, map.AbsolutePosition.X - STRIP_GAP)
+			bottom = math.max(bottom, map.AbsolutePosition.Y + map.AbsoluteSize.Y + STRIP_GAP)
 		end
 	end
-	return left, right
+	return left, right, bottom
 end
 
 local function layout()
@@ -481,12 +503,17 @@ local function layout()
 	scale.Scale = factor
 	rootFrame.Size = UDim2.fromOffset(size.X / factor, size.Y / factor)
 
-	local left, right = freeStrip(screen.Parent :: PlayerGui, size.X)
-	local available = math.max(right - left, 1)
-	local width = math.min(TOP_WIDTH * factor, available)
+	local left, right, bottom = freeStrip(screen.Parent :: PlayerGui, size.X)
+	local top = EDGE_MARGIN
+	if right - left < MIN_TOP_WIDTH then
+		-- Streifen zu schmal (z. B. Phone hochkant): ganze Breite nutzen, aber unter Overlay und Minimap.
+		left, right = EDGE_MARGIN, size.X - EDGE_MARGIN
+		top = bottom
+	end
+	local width = math.max(math.min(TOP_WIDTH * factor, right - left), 1)
 	local centerX = math.clamp(size.X / 2, left + width / 2, math.max(right - width / 2, left + width / 2))
 	stack.Size = UDim2.fromOffset(width / factor, 0)
-	stack.Position = UDim2.fromOffset(centerX / factor, EDGE_MARGIN)
+	stack.Position = UDim2.fromOffset(centerX / factor, top / factor)
 end
 
 local function buildTop(rootFrame: Frame)
@@ -559,17 +586,17 @@ local function buildTop(rootFrame: Frame)
 	local alert = newFrame("VaultAlert", stack)
 	alert.LayoutOrder = 4
 	alert.BackgroundColor3 = ALERT_COLOR
-	alert.BackgroundTransparency = 0.1
+	alert.BackgroundTransparency = ALERT_TRANSPARENCY
 	alert.Size = UDim2.new(1, 0, 0, BANNER_HEIGHT)
 	alert.Visible = false
 	round(alert)
 	local title = newLabel("Title", alert, BANNER_TITLE_SIZE)
-	title.Size = UDim2.fromScale(1, 0.55)
+	title.Size = UDim2.fromScale(1, ALERT_TITLE_HEIGHT)
 	fitText(title, BANNER_TITLE_SIZE)
 	title.Text = TEXT.VaultAlertTitle
 	local health = newLabel("Health", alert, BANNER_SUB_SIZE)
-	health.Position = UDim2.fromScale(0, 0.55)
-	health.Size = UDim2.fromScale(1, 0.4)
+	health.Position = UDim2.fromScale(0, ALERT_TITLE_HEIGHT)
+	health.Size = UDim2.fromScale(1, ALERT_SUB_HEIGHT)
 	fitText(health, BANNER_SUB_SIZE)
 	banner = alert
 end
@@ -591,16 +618,16 @@ local function buildCarry(rootFrame: Frame)
 	local gem = Instance.new("Frame")
 	gem.Name = "Gem"
 	gem.AnchorPoint = Vector2.new(0.5, 0.5)
-	gem.Position = UDim2.new(0, CARRY_SIZE.X * 0.2, 0.5, 0)
+	gem.Position = UDim2.new(0, CARRY_SIZE.X * CARRY_GEM_X, 0.5, 0)
 	gem.Size = UDim2.fromOffset(CARRY_GEM_SIZE, CARRY_GEM_SIZE)
-	gem.Rotation = 45
+	gem.Rotation = CARRY_GEM_ROTATION
 	gem.BackgroundColor3 = CRYSTAL_COLOR
 	gem.BorderSizePixel = 0
 	gem.Parent = frame
 
 	local label = newLabel("Count", frame, CARRY_TEXT_SIZE)
-	label.Position = UDim2.fromScale(0.36, 0)
-	label.Size = UDim2.fromScale(0.58, 1)
+	label.Position = UDim2.fromScale(CARRY_LABEL_X, 0)
+	label.Size = UDim2.fromScale(CARRY_LABEL_WIDTH, 1)
 	label.TextXAlignment = Enum.TextXAlignment.Center
 	fitText(label, CARRY_TEXT_SIZE)
 	label.Text = "0"
@@ -609,9 +636,9 @@ local function buildCarry(rootFrame: Frame)
 	local hint = newLabel("HeavyHint", rootFrame, HEAVY_HINT_SIZE)
 	hint.AnchorPoint = Vector2.new(0.5, 1)
 	hint.Position = UDim2.new(0.5, 0, 1, -(CARRY_BOTTOM_MARGIN + CARRY_SIZE.Y + STACK_PADDING))
-	hint.Size = UDim2.fromOffset(CARRY_SIZE.X * 2.4, HEAVY_HINT_HEIGHT)
+	hint.Size = UDim2.fromOffset(CARRY_SIZE.X * HEAVY_HINT_WIDTH_FACTOR, HEAVY_HINT_HEIGHT)
 	hint.TextColor3 = HEAVY_COLOR
-	hint.TextStrokeTransparency = 0.5
+	hint.TextStrokeTransparency = HEAVY_HINT_STROKE
 	fitText(hint, HEAVY_HINT_SIZE)
 	hint.Text = TEXT.HeavyHint
 	hint.Visible = false
@@ -622,8 +649,8 @@ local function buildCenter(rootFrame: Frame)
 	local respawn = newLabel("Respawn", rootFrame, RESPAWN_TEXT_SIZE)
 	respawn.AnchorPoint = Vector2.new(0.5, 0.5)
 	respawn.Position = UDim2.fromScale(0.5, RESPAWN_POSITION_Y)
-	respawn.Size = UDim2.fromOffset(CARRY_SIZE.X * 3, RESPAWN_TEXT_SIZE + STACK_PADDING * 2)
-	respawn.TextStrokeTransparency = 0.4
+	respawn.Size = UDim2.fromOffset(CARRY_SIZE.X * RESPAWN_WIDTH_FACTOR, RESPAWN_TEXT_SIZE + STACK_PADDING * 2)
+	respawn.TextStrokeTransparency = RESPAWN_STROKE
 	fitText(respawn, RESPAWN_TEXT_SIZE)
 	respawn.Visible = false
 	respawnLabel = respawn
@@ -634,24 +661,24 @@ local function buildCenter(rootFrame: Frame)
 	result.BackgroundTransparency = RESULT_DIM_TRANSPARENCY
 	result.BorderSizePixel = 0
 	result.Size = UDim2.fromScale(1, 1)
-	result.ZIndex = 10
+	result.ZIndex = RESULT_ZINDEX
 	result.Visible = false
 	result.Parent = rootFrame
 	resultFrame = result
 
 	local title = newLabel("Title", result, RESULT_TITLE_SIZE)
 	title.AnchorPoint = Vector2.new(0.5, 1)
-	title.Position = UDim2.fromScale(0.5, 0.5)
-	title.Size = UDim2.fromScale(0.8, 0.25)
-	title.ZIndex = 11
+	title.Position = UDim2.fromScale(0.5, RESULT_CENTER_Y)
+	title.Size = UDim2.fromScale(RESULT_TITLE_WIDTH, RESULT_TITLE_HEIGHT)
+	title.ZIndex = RESULT_TEXT_ZINDEX
 	fitText(title, RESULT_TITLE_SIZE)
 	resultTitle = title
 
 	local sub = newLabel("Score", result, RESULT_SUB_SIZE)
 	sub.AnchorPoint = Vector2.new(0.5, 0)
-	sub.Position = UDim2.fromScale(0.5, 0.5)
-	sub.Size = UDim2.fromScale(0.8, 0.12)
-	sub.ZIndex = 11
+	sub.Position = UDim2.fromScale(0.5, RESULT_CENTER_Y)
+	sub.Size = UDim2.fromScale(RESULT_TITLE_WIDTH, RESULT_SUB_HEIGHT)
+	sub.ZIndex = RESULT_TEXT_ZINDEX
 	fitText(sub, RESULT_SUB_SIZE)
 	resultSub = sub
 end
@@ -716,7 +743,19 @@ function CrystalHud.Start()
 			refreshScores()
 		end)
 	)
-	table.insert(connections, Teams.ChildRemoved:Connect(refreshScores))
+	table.insert(
+		connections,
+		Teams.ChildRemoved:Connect(function(child: Instance)
+			if child:IsA("Team") then
+				local connection = teamConnections[child]
+				if connection then
+					connection:Disconnect()
+					teamConnections[child] = nil
+				end
+			end
+			refreshScores()
+		end)
+	)
 	table.insert(connections, Remotes.VaultAlert.OnClientEvent:Connect(showBanner))
 	table.insert(
 		connections,
