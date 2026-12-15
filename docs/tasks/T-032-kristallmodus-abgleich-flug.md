@@ -1,6 +1,6 @@
 # T-032: Kristall-Modus an den Flug anpassen (Pickup-Grenze, Spawn-Plattform, Einlager-Taste)
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-032-kristallmodus-abgleich-flug
 - **Abhängig von:** T-016, T-019, T-022 (alle gemerged); `Momentum.AbsoluteMaxSpeed` in `FlightConfig` (T-106, vorhanden).
@@ -128,5 +128,64 @@ Hinweis zum Testaufbau: `MatchService.start()` aus `execute_luau` (eigener requi
 
 ## Notizen für Planner
 - Optional: Doppelte Teams bei mehrfachem `MatchService.start()` (z. B. nach `stop`/`start`) – im Spiel vermutlich nicht erreichbar, aber `start()` ist nicht idempotent bezüglich `Teams`.
-## Review
-<!-- reviewer -->
+## Review (2026-12-15)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff main...HEAD` (Commit d4bfc73, 4 Code-Dateien + Task-Datei), Sync Rojo → Studio bestätigt
+(Quelltexte in Studio enthalten die neuen Zeilen), eigener Playtest (1 Spieler, Match lief regulär über den
+Match-Zyklus, kein `MatchService.start()` per execute_luau, daher keine doppelten Teams).
+
+### Akzeptanzkriterien
+**(a) Pickup** – Durchflug-Skript auf dem Client (HRP pro Heartbeat geradlinig, 0,6 s Stillstand vor/nach, Pfade so
+gewählt, dass kein anderer Kristall näher als 5,5 Studs am Segment liegt), frischer Zyklus mit 50 Kristallen:
+- 150 Studs/s mittig: **erfüllt** (6/6).
+- 150 Studs/s, 2,5 Studs Versatz: **erfüllt** (6/6).
+- Gegenprobe 150 Studs/s, 5 Studs Versatz: **erfüllt** (0/3 eingesammelt, 3/3 liegen).
+- 140 und 110 Studs/s mittig: **erfüllt** (je 6/6). Die 4/6-Abweichung aus dem implementer-Lauf trat nicht auf.
+- Teleport 60 Studs in einem Frame + 0,6 s Stillstand: **erfüllt** (3/3 liegen).
+- `Dash.Speed` nicht mehr in `CrystalField.luau`: **erfüllt** (grep). Grenze bei `AbsoluteMaxSpeed = 200`: **nicht live
+  prüfbar** (FlightConfig ist `table.freeze`d, execute_luau hat eigenen require-Cache). Per Code-Lesung eindeutig:
+  `maxSpeed = AbsoluteMaxSpeed * SpeedToleranceFactor`, `plausible = maxSpeed * dt + ExtraDistancePerInterval`
+  → 200 × 1,25 × 0,1 + 10 = 35 Studs. Begründung ausreichend, akzeptiert.
+
+**(d) Spawn-Plattform**
+- `Spawn_Rot`/`Spawn_Blau` 20 × 1 × 20, kein Assert: **erfüllt** (Server-Instanzen gelesen, keine Errors).
+- 4-Spieler-Test: **nicht prüfbar** (Studio-MCP kann keinen lokalen Server mit 4 Clients starten). Begründung
+  ausreichend; vor dem Merge bitte einmal manuell mit Test → Clients and Servers (4) gegenprüfen.
+- Kein Prompt auf der Plattform: **erfüllt**, diesmal auch im Spiel geprüft: Spieler mit 1 Kristall auf der
+  hortnächsten Plattformecke (-159,5 / 103,5 / 9,5), Kamera auf den Hort gerichtet → Abstand 17,2 Studs,
+  `PromptShown` feuert nicht. Hort-Box (10×8×10 bei Offset −18/0/24) überlappt die Plattform nicht.
+
+**(e) Einlagern**
+- Prompt zeigt G / „Einlagern“ / „Hort – zum Einlagern abbremsen“: **erfüllt** (`PromptShown` gefeuert,
+  PlayerGui.ProximityPrompts: ButtonText=G, ActionText, ObjectText wie gefordert).
+- G 2,2 s halten → eingelagert (Carried 24 → 0, Stored 0 → 24); E 2,2 s halten → nichts: **erfüllt**.
+- Gamepad: **erfüllt** (über user_keyboard_input simuliert): `ButtonX` 2,2 s → nichts; `DPadUp` 2,2 s → Carried 1 → 0,
+  Stored 24 → 25. `GamepadKeyCode = DPadUp` auf beiden Hort-Prompts. Prompt-Icon für Controller nicht visuell geprüft.
+- Touch: **nicht prüfbar** ohne Geräteemulation; `ClickablePrompt = true` (Standard) und der Touch-Pfad wurde nicht
+  geändert. Risiko gering, akzeptiert.
+- Übrige T-022-Kriterien: **nicht erneut vollständig geprüft**; `onTriggered`/Hold-Logik unverändert (Diff), nur
+  Prompt-Properties geändert. Prompt bleibt ohne Kristalle deaktiviert (gesehen: Carried 0 → `Enabled=false`).
+- G löst keine Flugaktion aus: **erfüllt**, live geprüft: Segeln in 400 Studs Höhe, W gehalten, dann W+G 2,5 s,
+  dann W: Tempo konstant 23,3, Zustand durchgehend Segeln/Descent. grep: G/DPadUp sonst nirgends belegt.
+- Console: **erfüllt** – nur vorbestehende Warnungen (ContentId 203785492, PlayerModule-Infinite-Yield), keine neuen
+  Errors/Warnings.
+
+### Regeln / Sicherheit / Robustheit
+- Ownership: Änderungen in `src/server/Modes/` (Fabian) und `src/shared/Data/` (gemeinsam) – im PR-Text die beiden
+  shared-Dateien nennen (TestArena, InputConfig), wie im Task verlangt.
+- `--!strict` vorhanden, keine deprecated APIs, keine neuen Magic Numbers (Texte als Konstanten, Tasten in
+  InputConfig, Grenze aus FlightConfig). Keine neuen Remotes, keine neuen Connections.
+- Sicherheit: Die höhere Pickup-Grenze (28,75 statt 27,5 Studs/Intervall) vergrößert die Segment-Toleranz minimal;
+  Teleport-Erkennung greift weiter (live bestätigt). Server-Prüfungen beim Einlagern unverändert.
+- Scope: genau der Task-Umfang, nichts Zusätzliches. IP: keine Original-Namen/-Inhalte.
+
+### Mängel (nach Schwere: kritisch / wichtig / klein)
+- kritisch: keine.
+- wichtig: keine.
+- klein: `src/server/Modes/CrystalMode/CrystalField.luau:207` – Kommentarzeile 138 Zeichen lang; auf zwei Zeilen
+  umbrechen („... nicht eingerechnet.“ / „Track entfaellt ...“). Kein Blocker.
+- klein (Hinweis, kein Code-Mangel): Im Playtest zeigte der Prompt sich nicht, solange die Kamera zwischen Spieler und
+  Hort stand (Hort hinter der Kamera, Engine zeigt dann keinen Prompt). Beim Heranfliegen mit Blick zum Hort
+  unkritisch; beim ersten Bodengang-Playtest beobachten, ob die Flugkamera in Hortnähe so steht (F34-Neubewertung).
+- Offen vor Merge (manuell durch Menschen): 4-Spieler-Test auf der Plattform, Touch-Halten per Geräteemulation.
