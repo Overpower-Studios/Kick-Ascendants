@@ -1,6 +1,6 @@
 # T-029: Trage-Anzeige über Spielern
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-029-trage-anzeige-ueber-spielern
 - **Abhängig von:** T-019
@@ -100,3 +100,32 @@ Scope: wie geplant. Zusätzlich 2 Zeilen in `src/client/init.client.luau` für d
 - Task verlangt „Grösse in Offset+Scale“, umgesetzt ist nur Offset. Fachlich vertretbar (konstante Pixelgrösse = auf jede Distanz lesbar, siehe Messung), sollte aber im PR-Text kurz begründet werden.
 - `src/shared/Data/CrystalMode.luau` (gemeinsamer Bereich) und `src/client/init.client.luau` müssen laut CLAUDE.md im PR-Text erwähnt werden.
 - Nicht prüfbar mit den vorhandenen Werkzeugen und deshalb vor dem Merge manuell mit 2 Clients anzusehen: echtes Billboard-Rendering und Ausblenden ab 300 Studs.
+
+## Review Runde 2 (2026-12-15)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff d51e20d..c9edd68` sowie die ganze Datei `src/client/UI/CarryOverhead.luau`.
+
+### Nacharbeit aus Runde 1
+- `RTBConnection` → `RBXScriptConnection` an beiden Stellen (Z. 36, 134): **behoben.** Kein `RTBConnection` mehr in Datei oder Studio-Quelle.
+- Layout-Konstanten `HEAD_OFFSET`, `STROKE_THICKNESS`, `CORNER_RADIUS`, `FRAME_TRANSPARENCY` oben im Modul: **behoben.** Im Playtest wirken sie mit unveränderten Werten (3 / 3 / 8 / 0,2).
+- Offset-Begründung in der Umsetzung: **vorhanden und schlüssig.**
+- `carried: any`: harmlos. `GetAttribute` liefert ohnehin `any`, die Annotation macht das nur explizit.
+
+### --!strict-Durchsicht (von Hand, kein Analyzer verfügbar)
+Für `selene` gibt es im Projekt-Manifest (`rokit.toml`) keinen Eintrag, deshalb ist es hier nicht ausführbar. Ich habe die Datei Zeile für Zeile auf Typprobleme geprüft und keine weiteren gefunden:
+- `WaitForChild("Head", 10)` gibt `Instance?` zurück. Die Prüfung mit `not head` und `IsA("BasePart")` engt den Typ korrekt ein, bevor `Adornee` und `Parent` gesetzt werden.
+- `task.spawn(attach, player, player.Character)` passt zur generischen Signatur von `task.spawn`.
+- `Entry`-Typ, die Tabellen `entries` und `playerConns` sowie der `if … then … else`-Ausdruck sind konsistent typisiert.
+- Das `require(ReplicatedStorage.Shared.Data.CrystalMode)` folgt demselben Muster wie die anderen Module im Projekt.
+
+### Kurzer Playtest
+- Rojo-Sync bestätigt: Studio-Quelle = Datei, 5108 Bytes. Das Original-Modul erzeugt für den eigenen Spieler kein Billboard, wie vorgesehen.
+- Testkopie der neuen Logik (nur Selbst-Ausblendung entfernt, per Client-`execute_luau`, keine Dateiänderung), Werte 3 / 9 / 10 / 24 / 0:
+  - Anzeige sichtbar mit „3“ und Grösse 64 px; 9 mit 64 px; 10 und 24 mit 96 px (hervorgehoben); bei 0 ausgeblendet.
+  - Rahmen in Teamfarbe Rot.
+  - Latenz vom Setzen auf dem Server bis zum ersten sichtbaren Client-Frame: 34–51 ms (Studio-Loopback).
+- Console: keine Errors oder Warnings aus T-029, nur die bekannte fremde ContentId-Meldung.
+
+### Mängel
+- Keine offenen. Hinweis für den PR: Die Änderungen an `src/shared/Data/CrystalMode.luau` und `src/client/init.client.luau` müssen im PR-Text erwähnt werden. Echtes Billboard-Rendering und das Ausblenden ab 300 Studs vor dem Merge kurz manuell mit 2 Clients ansehen; mit den MCP-Werkzeugen ist das nicht sichtbar zu machen.
