@@ -1,6 +1,6 @@
 # T-037: Ergebnis-Bildschirm mit bestem Spieler und Statistik
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-037-ergebnis-mvp-statistik
 - **Abhängig von:** T-035 (MatchStats), T-036 (wiederverwendbare Spielerzeilen); baut auf T-027/T-028 auf (gemerged)
@@ -125,4 +125,67 @@ Werte bleiben erhalten: verlässt ein Spieler während Running/SuddenDeath/Ended
 - CrystalHud ist ca. 650 Zeilen; `teamColor` liegt weiter dort, ResultScreen/PlayerStatsTable hängen davon ab (später in ein Shared-UI-Modul auslagern).
 
 ## Review
-<!-- reviewer -->
+## Review (2026-12-15)
+Urteil: FREIGEGEBEN
+
+Grundlage: `git diff origin/feature/T-036-scoreboard-overlay...HEAD` (149b864), Code-Lesung aller 9 Dateien, eigener Playtest
+(Rojo-Sync, 1 Spieler, lokal `MatchDuration=25/45`, `SuddenDeathMax=8`, danach per `git checkout` zurückgesetzt).
+
+### Akzeptanzkriterien
+- **1 Spieler, Sieg:** erfüllt. 5 eingesammelt, 5 eingelagert (Server-Teleport, Prompt per `InputHoldBegin`) → „Sieg“,
+  „Rot 5 : 0 Blau“, „Bester Spieler: Fantasie_mond“, eigene Zeile 5/5/0/0 mit Stern-Kennzeichnung, goldenem Rahmen und
+  weissem Innenrahmen (Screenshot geprüft).
+- **Unentschieden ohne Punkte:** erfüllt. 6 eingesammelt, nichts eingelagert, Sudden Death abgelaufen → „Unentschieden“,
+  „Rot 0 : 0 Blau“, kein Bester-Spieler-Text, eigene Zeile 0/6/0/0 (0 Punkte, da Eingesammelt Gewicht 0).
+- **Niederlage:** erfüllt. 5 in Rot eingelagert, Teamwechsel zu Blau → „Niederlage“, „Blau 0 : 5 Rot“, kein bester Spieler,
+  eigene Zeile 5/5/0/0 in Tabelle Blau.
+- **Abpfiff-Stand:** erfüllt. `Health = 0` in `Ended` → `StatDeaths` bleibt 0, Tabelle unverändert (Werte kommen nur aus
+  dem Payload, `PlayerStatsTable` Variante „Result“ liest keine Attribute).
+- **2 Clients:** nicht prüfbar (Studio nur 1 Spieler). Per Code: `best` wird einmal serverseitig berechnet und per
+  `FireAllClients` an alle gesendet; jeder Client markiert `UserId == best` → beide sehen dieselbe Hervorhebung.
+  **Vor dem Merge von Hand im Local Server mit 2 Clients prüfen.**
+- **pickBest / Gewichte:** erfüllt (Code-Lesung). `MatchStats.luau` `isBetter`: Punkte → mehr Eingelagert → weniger Tode →
+  kleinere UserId; `pointsOf` iteriert nur `MatchData.Stats.BestWeights`; `bestPoints <= 0` → nil; Kandidatenfilter nur
+  bei `winnerTeamName ~= nil` (Unentschieden = alle). Entspricht GDD U5.
+- **Overlay weg bei Countdown, Respawn-Text aus:** erfüllt. Mit gesetztem `RespawnAt` in `Ended` ist der Respawn-Text
+  unsichtbar; nach Wechsel zu Countdown `ResultScreen.Enabled = false`, ein danach gesetztes `RespawnAt` zeigt
+  „Respawn in 5“ wieder an.
+- **Device-Simulator quer/hochkant:** nicht selbst geprüft (Simulator nicht erneut aufgesetzt); Layout-Logik gelesen
+  (gleiche Quer/Hochkant-Regel wie T-036 über `StackBelowAspect` + `minWidth(…, "Result")`, Scrollen nur bei Überlauf,
+  Höhe begrenzt auf Bildhöhe minus Kopf) und Implementer-Test plausibel. Im Querformat 1495×764 alles im Bild.
+- **Console:** erfüllt. Keine Fehler/Warnungen aus dem neuen Code (nur bekannte ContentId- und PlayerModule-Meldungen).
+
+### Weitere Prüfpunkte
+- **Sicherheit:** kein neues Client→Server-Remote. `best` und Werte berechnet nur der Server; der Client prüft die
+  Payload-Typen (`readPlayers`, NaN-Filter). In Ordnung.
+- **Entscheidung „departed“:** sinnvoll – der Beitrag steckt im Teamscore, die Tabelle wäre sonst inkonsistent. Team wird
+  beim Verlassen eingefroren (richtig). Rückkehr derselben UserId: alter Eintrag wird verworfen, kein Doppeleintrag; der
+  Beitrag vor dem Verlassen ist dann allerdings verloren (siehe klein). Kein Leak: `departed` ist pro Match begrenzt und
+  wird bei Countdown (`resetAll`) geleert. Laufzeittest des Verlassens nicht möglich (1 Spieler), nur Code-Lesung.
+  Abweichung vom Umfang („Gegangene fehlen“) ist dokumentiert und entspricht dem Hinweis aus dem T-035-Review.
+- **CrystalHud-Refactor:** sauber. Ergebnis-Teil vollständig entfernt, keine toten Konstanten übrig; `SetResultProbe`
+  vermeidet den Zirkel-require (ResultScreen → CrystalHud), Respawn-Text hängt an `ResultScreen.IsVisible` statt an
+  GUI-Namen. Timer, Scores (Rot 5 / Blau 0) und Respawn-Text im Playtest korrekt; Punktetafel-Tipp auf Scores und
+  Hort-Warnung sind im Diff unverändert.
+- **Klickflächen:** ResultScreen enthält keine Buttons und keine `Active`-Objekte (zur Laufzeit geprüft: leer);
+  `ScrollingFrame` wird nur bei Überlauf aktiv.
+- **Verbindungen:** alle in `connections`, `Stop()` trennt sie und zerstört Tabellen/GUI. `--!strict` überall, Services oben,
+  keine deprecated APIs. Ownership: nur Fabian-Bereiche + `src/shared/` (Remotes-Kommentar, HudConfig.Result) – im PR-Text
+  erwähnen. Keine IP-Probleme (eigene Texte, Stern als Textzeichen).
+
+### Mängel (nach Schwere: kritisch / wichtig / klein)
+- kritisch: keine
+- wichtig: keine
+- klein: `src/server/Match/MatchStats.luau:34-39` (`resetPlayer`) – Kehrt ein Spieler mitten im Match zurück, wird sein
+  `departed`-Eintrag gelöscht und er startet bei 0; seine vorher eingelagerten Kristalle fehlen dann in Tabelle und
+  Bestenwahl. Vorschlag (später): bei Rückkehr in einer Kampfphase die Zähler aus dem `departed`-Eintrag übernehmen statt
+  zu verwerfen.
+- klein: `src/server/Match/MatchStats.luau:169` – Phasenname als String-Literal `"Ended"`; Vorschlag: Phasen-Konstante
+  aus MatchService/Match-Daten nutzen (betrifft auch das bestehende `"Countdown"` in Z. 178).
+- klein: `src/server/Match/MatchStats.luau:144` – bei Unentschieden sind auch Spieler ohne Team (`TeamName == nil`)
+  Kandidaten; der Client zeigt sie in keiner Tabelle, nur in „Bester Spieler: …“. Vorschlag: `entry.TeamName ~= nil`
+  als Kandidatenbedingung.
+- klein: `src/client/UI/ResultScreen.luau:388` – `Stop()` setzt `visible = false`, ruft aber nicht
+  `CrystalHud.RefreshRespawn()`; ein laufender Respawn-Text bliebe bis zum nächsten Attribut-Wechsel versteckt.
+  Vorschlag: `setVisible(false)` vor dem Aufräumen verwenden.
+- klein: `src/client/UI/CrystalHud.luau:591` – leere Zeile vor `end` (Rest des entfernten Blocks).
