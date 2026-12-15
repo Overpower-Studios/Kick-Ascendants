@@ -1,6 +1,6 @@
 # T-021: Hort (Team-Lager) und Teamscore
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-021-horte-teamscore
 - **Abhängig von:** T-015, T-016, T-017
@@ -47,10 +47,24 @@ In `src/shared/Data/CrystalMode.luau` (aus T-015):
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien**
+- `src/server/Modes/CrystalMode/VaultService.luau` (neu): Horte (Tag `Vault`) mit Attributen `Team`, `Stored`, `PendingDamage`, `Health` (nur abgeleitet über `CrystalMode.getVaultHealth`); Teamscore als Attribut `CrystalScore` am Team-Objekt; API `addCrystals`, `removeCrystals`, `getTeamScore`, `getVaultForTeam`, Signal `ScoreChanged`; Reset bei Phase `Countdown` (neuer Zyklus); `start()`/`stop()`.
+- `src/server/init.server.luau`: 2 Zeilen (require + `VaultService.start()`).
+- Abweichung vom Plan: `Modes/CrystalMode/init.luau` wurde NICHT angelegt (existiert erst mit T-019/PR #9; Add/Add-Konflikt vermeiden). VaultService wird direkt aus `init.server.luau` gestartet. Nach Merge von T-019 kann `VaultService.start()` optional in `CrystalMode.start()` wandern. Erwartbarer, trivialer Merge-Konflikt in `init.server.luau` (angrenzende Zeilen).
+- `src/shared/Data/CrystalMode.luau`: unverändert (VaultsPerTeam/VaultHealthPerCrystal/getVaultHealth bereits vorhanden).
+
+**Test:** Rojo-Server gestartet, Studio-Plugin verbunden, Playtest (Server-/Client-DataModel via execute_luau). Hinweis: execute_luau lädt eine eigene Modulkopie (`require` + `start()`), die auf denselben Horten/Teams arbeitet; der Initialzustand stammt aber von der echten Instanz aus `init.server.luau`.
+- [x] Matchstart: Vault_Rot/Vault_Blau haben `Team`, `Stored=0`, `Health=0`, Scores 0.
+- [x] `addCrystals(hortRot,7)` → Stored 7, Health 420, Rot `CrystalScore=7`, Blau 0.
+- [x] `removeCrystals(hortRot,10)` → Rückgabe 7, Stored 0, Health 0, Score 0.
+- [x] `getVaultForTeam`: Rot→Vault_Rot, Blau→Vault_Blau; Spawn-Marker tragen dieselben Team-Attribute (ArenaBuilder baut Hort und Spawn pro Team-Hälfte). Räumliche Nähe nicht gemessen.
+- [~] Client-Sicht: Stored/Health/CrystalScore im Client-DataModel korrekt (3/180, 2/120, Scores 3/2). Die 0,5-s-Frist wurde nicht gemessen (zwei getrennte MCP-Aufrufe, Sekunden Abstand); Attribut-Replikation ist normalerweise deutlich schneller. Optisch im Client-Explorer nicht geprüft.
+- [x] Neuer Zyklus: Nach Einlagern (Rot 3, Blau 2) und Ablauf von Running/Ended stand der nächste Zyklus in Running mit Stored 0/Health 0/Score 0 beider Teams.
+- [x] Console: keine Errors/Warnings durch den Task; 3x vorhandene Meldung "ContentId rbxassetid://203785492 ... Asset type does not match" (Roblox-Standard-Asset, nicht aus unserem Code).
+- Nicht getestet: PendingDamage-Pfad (kein Schaden-API in T-021; T-025), Hort mit `ScoreChanged`-Listener.
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- `CrystalMode/init.luau` (T-019) soll nach dessen Merge `VaultService.start()` übernehmen; `PendingDamage` wird erst von T-025 beschrieben (Setter fehlt bewusst).
 
 ## Review
 <!-- reviewer -->
