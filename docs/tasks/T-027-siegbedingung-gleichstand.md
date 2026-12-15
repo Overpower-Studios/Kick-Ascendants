@@ -1,6 +1,6 @@
 # T-027: Siegbedingung, Gleichstand und Match-Ergebnis
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-027-siegbedingung-gleichstand
 - **Abhängig von:** T-017, T-021, T-022
@@ -45,10 +45,27 @@ In `src/shared/Data/Match.luau` / `CrystalMode.luau` (aus T-015):
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien**
+- `src/server/Modes/CrystalMode/CrystalOutcome.luau` (neu): Siegermittlung, Sudden Death, `MatchEnded`.
+- `src/server/Match/MatchService.luau`: Phase `SuddenDeath`, `setTimeUpHandler`, `finish`, `isFightPhase`.
+- `src/server/Modes/CrystalMode/init.luau`: CrystalOutcome starten; Feld/Aufsammeln bleiben in SuddenDeath aktiv.
+- `src/server/Modes/CrystalMode/DepositService.luau`: Einlagern nur bei `isFightPhase()` (Running/SuddenDeath).
+- Keine Änderung an `Remotes.luau`/`Data` nötig (`MatchEnded`, `SuddenDeathMax`, `CountsCarriedAtEnd` existierten schon).
+- `MatchEnded`-Payload: `{ winner = Teamname | nil, scores = { [Teamname] = Zahl }, reason = "Time" | "SuddenDeath" | "Draw" }`.
+
+**Test:** Playtest mit `MatchDuration = 30` (nur lokal, nicht committet) und temporärem Test-Hook (Server-Script, nicht committet), der Kristalle über VaultService.addCrystals einlagert. Client-Listener auf MatchEnded.
+- 30 s, Blau 3 / Rot 1 → `MatchEnded` Sieger Blau, 3:1, reason Time. OK
+- Getragene zählen nicht (Spieler Rot trägt 5, Blau 1 eingelagert) → Sieger Blau 1:0. OK
+- 2:2 → SuddenDeath (MatchTimeLeft startet bei 60), Rot +1 → sofort Ende, Sieger Rot, reason SuddenDeath. OK
+- 0:0 → SuddenDeath, nach 59.96 s Ended, winner nil, reason Draw. OK (Gleichstand ≠ 0 nicht separat geprüft, identischer Codepfad)
+- Nach Ended: Kristallfeld leer (0 Kristalle), Aufsammeln gestoppt. Einlagern ist per Code gesperrt (`isFightPhase`), aber **nicht** mit echtem Prompt-Halten getestet.
+- Console: keine Errors/Warnings aus dem Projekt (nur vorhandene ContentId-Meldung 203785492, nicht aus T-027).
+- `CountsCarriedAtEnd = true` nicht getestet. Kein Analyzer verfügbar.
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- **VaultDefense (T-024, PR #12) nach Merge nachziehen:** Hort-Abwehr soll nur feuern, wenn `MatchService.isFightPhase()` true ist (Running/SuddenDeath), nicht in Waiting/Countdown/Ended. Alternativ `MatchService.getPhase()`/`PhaseChanged`. Dort Abwehr-Schleife entsprechend gaten (T-027 hat VaultDefense nicht angefasst).
+- Neue Phase `SuddenDeath`: andere Systeme, die auf `== "Running"` prüfen (T-023 Drops, T-025 Schaden, T-028 Anzeige, Respawn), müssen `SuddenDeath` mitbehandeln (`isFightPhase()`). T-028 muss `MatchEnded` und `MatchPhase == "SuddenDeath"` anzeigen.
+- `MatchService.finish()` ist ein generischer Haken zum vorzeitigen Beenden.
 
 ## Review
 <!-- reviewer -->
