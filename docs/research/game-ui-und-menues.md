@@ -115,7 +115,7 @@ Informationsregeln; die Gacha-/Monetarisierungsschicht ist für den Prototyp nic
 | Schub-Energie | Nicht belegt ob Leiste existiert (A) | BoostEnergyBar, Segmente | eigene Entscheidung (siehe flugsteuerung.md) |
 | Lebensleiste | ja, mit Element [2] | Roblox-Standard 100 HP, keine Regeneration; eigene Leiste im HUD: nicht in der Liste | Lücke prüfen |
 | Skill-Buttons + Ultimate-Ring | ja [2] | noch keine UI | Lücke, kommt mit Skills |
-| Lock-on-Ziel-Icons | ja [2] | nicht geplant | entschieden: ja, per Antippen (GDD „UI & Menüs“) |
+| Lock-on-Ziel-Icons | ja [2] | nicht geplant | entschieden: ja, Lock-on mit automatischer Zielwahl; Icons zeigen Gegner außerhalb, auf Touch antippbar (GDD „UI & Menüs“, U2) |
 | Ergebnis-Overlay | Belohnungen, MVP [1] | Ergebnis-Overlay in CrystalHud (ohne Belohnungen) | MVP-Anzeige wäre billig |
 | Respawn-Countdown | 10 s [1] | CrystalHud hat Countdown | passt |
 | Kill-Feed / Scoreboard | nicht belegt | nicht geplant | Vorschlag unten |
@@ -146,7 +146,7 @@ Informationsregeln; die Gacha-/Monetarisierungsschicht ist für den Prototyp nic
 2. Aufbau des Ergebnisbildschirms (Reihenfolge, Animation, Dauer)?
 3. Rang-Schwellen und genaue Zahl der Ränge; −10 pro Niederlage nur aus einer Quelle.
 4. Einstellungsmenü (Steuerung, Empfindlichkeit, Ton)?
-5. ~~Wie wird gezielt?~~ **Entschieden (Fabian, 2026-12-15):** Antippen eines Ziel-Icons, siehe GDD „UI & Menüs“.
+5. ~~Wie wird gezielt?~~ **Entschieden (Fabian, 2026-12-15):** Lock-on mit automatischer Zielwahl und Zielwechsel per Flick; Antippen der Ziel-Icons als Zweitweg auf Touch. Siehe GDD „UI & Menüs“, U2.
 6. Wie sieht die Matchsuche aus (Wartezeit, Auffüllen mit Bots)?
 7. Zeigt die HUD einen Schub-Energiebalken? Keine Quelle.
 8. ~~Wollen wir Lock-on?~~ **Entschieden (Fabian, 2026-12-15):** Ja.
