@@ -467,3 +467,6 @@ Rechnerisch stimmig (siehe oben). Für 26 ist eine Kante ≥ `Descent.MinHeight`
    Asserts, `InputConfig.Debug` Numpad 8/9/0) sowie die eine Zeile in `src/client/init.client.luau`. T-004 ist auf T-105 gestapelt:
    T-105 zuerst mergen.
 4. K-R3-1 bis K-R3-3 nach dem Playtest entscheiden (beheben oder als akzeptiert vermerken).
+
+## Nachtrag nach Merge-Freigabe (Orchestrator, 2026-12-15)
+Im Review von T-006 (Runde 2, R2-1) gefunden: Ein Schub-Auslauf mit gemerktem Schwung 0 zielte auf das ungeklemmte Eingabeziel. Mit W + Leertaste waren das 75 bis ≈ 105 Studs/s, der Rest blieb danach bis zu ≈ 45 als Überschuss. Fix in `FlightController.luau`: Auch im Auslauf wird das Eingabeziel auf `Move.BaseSpeed` geklemmt (Commit „T-004: Schub-Auslauf klemmt Eingabeziel auf BaseSpeed“, identisch auch auf dem T-006-Branch). Zusätzlicher Prüfschritt: Schub ohne Schwung, W + Leertaste halten → nach dem Auslauf Tempo ≤ 62, kein Überschuss.
