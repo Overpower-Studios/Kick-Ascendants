@@ -6,8 +6,9 @@
 -- Schwung-Prinzip: currentVelocity wird NIE zurueckgesetzt oder an der Rampe vorbei geschrieben. Jede Aenderung
 -- laeuft ueber moveToward() (Rampe mit Maximalrate) oder ist ein als Impuls gekennzeichneter Sprung
 -- (SetSpeedOverride-Start, ApplyImpulse). Das Debug-Overlay zaehlt nicht gekennzeichnete Spruenge.
--- Fuer T-106 (Schwung mit Ueberschuss) bleibt currentVelocity ein Vektor; Betrag und Richtung lassen sich
--- spaeter getrennt fuehren, weil alle Schreibzugriffe in step() an einer Stelle zusammenlaufen.
+-- T-106 (Schwung-Modell, Modul Momentum): Ueber dem Grundtempo laufen Betrag (Ueberschuss) und Richtung getrennt
+-- (Kurve, Hoehe <-> Tempo, Verfall); darunter gilt unveraendert die Rampe. Alle Schreibzugriffe laufen in step() zusammen,
+-- am Ende klemmt Momentum.ClampAbsolute den Gesamtvektor.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -19,6 +20,7 @@ local InputConfig = require(Shared.Data.InputConfig)
 
 local FlightInput = require(script.Parent.FlightInput)
 local FlightDebugOverlay = require(script.Parent.FlightDebugOverlay)
+local Momentum = require(script.Parent.Momentum)
 
 local ATTACHMENT_NAME = "FlightAttachment"
 local VELOCITY_NAME = "FlightLinearVelocity"
@@ -27,6 +29,7 @@ local ALIGN_NAME = "FlightAlignOrientation"
 local DIRECTION_EPSILON = 1e-3
 local HIDDEN_SPEED_EPSILON = 1e-3
 local OVERRIDE_DIRECTION_SPEED_EPSILON = 1e-3 -- Studs/s; darunter gilt das Tempo als "steht" (Richtung aus Kamera)
+local COAST_STATE_SPEED = 0.5 -- Studs/s; ueber diesem Tempo heisst der Zustand ohne Eingabe "Ausgleiten", darunter "Schweben"
 
 local FlightController = {}
 
@@ -146,6 +149,19 @@ local function computeTarget(camera: Camera, move: Vector3): (Vector3, Vector3)
 	return velocity, facing
 end
 
+-- Overlay-Zeilen zum Schwung (T-106): Ueberschuss, Verfallsrate, Hoehe <-> Tempo, Kurvenkosten.
+local function momentumText(velocity: Vector3): string
+	local stats = Momentum.GetStats()
+	return string.format(
+		"Ueberschuss: %.1f  Verfall: %.1f/s2\nHoehe->Tempo: %+.1f/s2  Kurve: -%.1f/s (%.0f Grad/s)",
+		Momentum.GetExcess(velocity),
+		stats.decay,
+		stats.heightRate,
+		stats.turnLossRate,
+		math.deg(stats.turnRate)
+	)
+end
+
 local function step(dt: number)
 	local current = session
 	local camera = workspace.CurrentCamera
@@ -184,13 +200,21 @@ local function step(dt: number)
 		isImpulse = pending.impulse
 	end
 
-	local target, facing = computeTarget(camera, FlightInput.GetMove())
-	local state: State = if target == Vector3.zero then "Schweben" else "Flug"
-	-- Rampe: Beschleunigen in AccelTime auf Grundtempo, Abbremsen ohne Eingabe in DecelTime.
-	local maxRate = if target == Vector3.zero
-		then FlightConfig.Move.BaseSpeed / FlightConfig.Move.DecelTime
-		else FlightConfig.Move.BaseSpeed / FlightConfig.Move.AccelTime
+	local move = FlightInput.GetMove()
+	local target, facing = computeTarget(camera, move)
+	local hasInput = target ~= Vector3.zero
+	local planarInput = move.X ~= 0 or move.Z ~= 0
+	local state: State = if hasInput
+		then "Flug"
+		elseif current.currentVelocity.Magnitude > COAST_STATE_SPEED then "Ausgleiten"
+		else "Schweben"
+	-- Rampe: Beschleunigen in AccelTime auf Grundtempo, Abbremsen ohne Eingabe in DecelTime. Diese (T-002-)Raten gehen
+	-- an Zustands-Module (Provider); das Ausgleiten ohne Eingabe (Move.CoastDecel, T-106) gilt nur ohne Provider.
+	local accelRate = FlightConfig.Move.BaseSpeed / FlightConfig.Move.AccelTime
+	local maxRate = if hasInput then accelRate else FlightConfig.Move.BaseSpeed / FlightConfig.Move.DecelTime
 	local inputTarget, inputMaxRate = target, maxRate
+	local providerActive = false
+	Momentum.ResetStats()
 
 	-- Zustands-Modul (Bodengang, Segelabstieg, ...) darf Ziel, Rate und Blickrichtung vorgeben.
 	-- Ein Fehler im Provider wird einmal gemeldet und der Provider entfernt (sonst Error in jedem Frame).
@@ -201,6 +225,7 @@ local function step(dt: number)
 			warn("FlightController: Ziel-Provider hat einen Fehler geworfen und wurde entfernt: " .. tostring(spec))
 			targetProvider = nil
 		elseif spec and isFiniteVector(spec.target) and isFinite(spec.maxRate) and spec.maxRate > 0 then
+			providerActive = true
 			target = spec.target
 			maxRate = spec.maxRate
 			if spec.facing then
@@ -258,20 +283,46 @@ local function step(dt: number)
 			end
 		end
 
-		-- Vorrang der Rate: Auslauf-Rate (exitRate) > laufender Blend > Provider-/Standard-Rate.
-		local rate = maxRate
+		-- Schwung-Modus (T-106): kein Zustands-Modul gibt das Ziel vor und keine Auslauf-Rate laeuft.
 		local exitRate = current.exitRate
-		if exitRate then
-			rate = exitRate
-		elseif blend and blend.rate then
-			rate = blend.rate
-		end
+		local momentumMode = not providerActive and exitRate == nil
+		if momentumMode and Momentum.HasExcess(current.currentVelocity) then
+			-- Ueber dem Grundtempo: Betrag und Richtung getrennt (Kurve, Hoehe <-> Tempo, Verfall); Rampe und Blend ruhen.
+			local targetDirection = if hasInput then target.Unit else Vector3.zero
+			current.currentVelocity = Momentum.StepExcess(current.currentVelocity, targetDirection, hasInput, dt)
+		else
+			-- Vorrang der Rate: Auslauf-Rate (exitRate) > laufender Blend > Provider-/Standard-Rate. Im Schwung-Modus ist
+			-- die Standard-Rate ohne Eingabe CoastDecel (Ausgleiten, F29).
+			local rate = maxRate
+			if momentumMode and not hasInput then
+				rate = FlightConfig.Move.CoastDecel
+			end
+			if exitRate then
+				rate = exitRate
+			elseif blend and blend.rate then
+				rate = blend.rate
+			end
 
-		current.currentVelocity = moveToward(current.currentVelocity, target, rate * dt)
-		if exitRate and current.currentVelocity == target then
-			current.exitRate = nil
+			if momentumMode and not planarInput and hasInput and not (blend and blend.rate) then
+				-- Nur Leertaste/Strg: nur die Vertikale folgt der Eingabe, waagrecht gleitet man weiter aus.
+				local velocity = current.currentVelocity
+				local flat = moveToward(Vector3.new(velocity.X, 0, velocity.Z), Vector3.zero, FlightConfig.Move.CoastDecel * dt)
+				local y = velocity.Y + math.clamp(target.Y - velocity.Y, -rate * dt, rate * dt)
+				current.currentVelocity = Vector3.new(flat.X, y, flat.Z)
+			else
+				current.currentVelocity = moveToward(current.currentVelocity, target, rate * dt)
+			end
+			if exitRate and current.currentVelocity == target then
+				current.exitRate = nil
+			end
+			if momentumMode then
+				current.currentVelocity = Momentum.ApplyHeightGain(current.currentVelocity, dt)
+			end
 		end
 	end
+
+	-- Absolute Klemme fuer den Gesamtvektor (inkl. Override, Impulse, Zustands-Ziele); einzige Quelle fuer T-012.
+	current.currentVelocity = Momentum.ClampAbsolute(current.currentVelocity)
 
 	-- Sprung-Zaehler (Debug): Soll-Aenderungsrate dieses Frames, nicht gekennzeichnete Ueberschreitungen zaehlen.
 	local accel = (current.currentVelocity - previous).Magnitude / dt
@@ -293,7 +344,7 @@ local function step(dt: number)
 
 	if current.overlay then
 		local actual = current.root.AssemblyLinearVelocity
-		current.overlay:Update(actual.Magnitude, current.root.Position.Y, state, current.label, accel, current.peakAccel, current.jumps)
+		current.overlay:Update(actual.Magnitude, current.root.Position.Y, state, current.label, accel, current.peakAccel, current.jumps, momentumText(current.currentVelocity))
 	end
 end
 
@@ -472,6 +523,9 @@ end
 --   wird die Rate nur ERHOEHT (max(alt, Abstand / duration)); das Ende bleibt `duration` nach dem Scharfstellen, der
 --   Blend wird nie verlaengert (kein Tiefpass beim Lenken). Danach gilt wieder die Standardrate. Wurde der Blend frueher
 --   scharf als das Ziel sich aendert, kann er vor dem Erreichen des Ziels enden; der Rest laeuft mit Standardrate (stetig).
+-- * T-106: Ueber dem Grundtempo (Ueberschuss) ruht der Blend; dort regeln Momentum.StepExcess (Kurve, Verfall) die
+--   Geschwindigkeit, ein Ausklinken mit Schwung verliert also nichts ausser dem normalen Verfall. Unter dem Grundtempo
+--   gilt die Blend-Rate wie bisher.
 -- * Waehrend eines Overrides startet der Blend nicht; er verfaellt `duration` nach dem Aufruf, auch wenn der Override
 --   laenger dauert. Ein Aufruf loescht eine laufende Auslauf-Rate (endRate) und ersetzt einen laufenden Blend.
 -- * Vorrang der Rate: Auslauf-Rate (endRate) > Blend > Provider-/Standard-Rate.
@@ -621,6 +675,35 @@ function FlightController.GetVelocity(): Vector3
 		return Vector3.zero
 	end
 	return session.currentVelocity
+end
+
+-- Ueberschuss: aktuelles Soll-Tempo ueber Move.BaseSpeed (Studs/s, >= 0); 0 ohne Charakter / im Bodengang.
+-- Fuer HUD, Effekte und Kampf (T-103/T-004/Kampf-Feature).
+function FlightController.GetExcessSpeed(): number
+	if session == nil or not session.active then
+		return 0
+	end
+	return Momentum.GetExcess(session.currentVelocity)
+end
+
+-- ScaleExcess(factor): skaliert den Ueberschuss (z. B. Haken 0,9, Kick Momentum.KickExcessFactor, Treffer
+-- Momentum.HitExcessFactor, Vollbremsung 0); die Richtung bleibt. Die Aenderung gilt im naechsten Frame und ist als
+-- Impuls markiert (kein Sprung-Zaehler-Treffer). Ohne Ueberschuss wirkungslos. Gibt false ohne aktive Flug-Session
+-- oder bei ungueltigem factor (NaN, unendlich, < 0) zurueck.
+function FlightController.ScaleExcess(factor: number): boolean
+	local current = session
+	if current == nil or not current.active or not (isFinite(factor) and factor >= 0) then
+		return false
+	end
+	local pending = current.pendingInstant
+	local base = if pending then pending.velocity else current.currentVelocity
+	current.pendingInstant = { velocity = Momentum.ScaleExcess(base, factor), impulse = true }
+	return true
+end
+
+-- Debug: Werte des letzten Schwung-Schritts (Ueberschuss, Verfallsrate, Hoehe <-> Tempo, Kurvenkosten), siehe Momentum.Stats.
+function FlightController.GetMomentumStats(): Momentum.Stats
+	return Momentum.GetStats()
 end
 
 -- Debug: Sprung-Zaehler und Spitzen-Beschleunigung (Studs/s^2) der nicht als Impuls markierten Frames.

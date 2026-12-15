@@ -13,7 +13,22 @@ export type MoveConfig = {
 	VerticalSpeed: number,
 	AccelTime: number,
 	DecelTime: number,
+	CoastDecel: number,
 	FollowCameraPitch: boolean,
+}
+
+export type MomentumConfig = {
+	HeightToSpeed: number,
+	CruiseCap: number,
+	MaxDiveSpeed: number,
+	SlowExcessDecay: number,
+	FastExcessDecay: number,
+	IdleExcessDecay: number,
+	TurnExcessLossPerRad: number,
+	MaxLateralAccel: number,
+	AbsoluteMaxSpeed: number,
+	HitExcessFactor: number,
+	KickExcessFactor: number,
 }
 
 export type PhysicsConfig = {
@@ -75,6 +90,8 @@ export type DebugConfig = {
 	TestOverrideDuration: number,
 	TestJumpSpeed: number,
 	TestBlendDuration: number,
+	TestMomentumSpeed: number,
+	MomentumLogSeconds: number,
 	MeasureSeconds: number,
 	MeasureArmSeconds: number,
 	TakeoffMeasureSeconds: number,
@@ -121,6 +138,7 @@ export type SetupConfig = {
 
 export type FlightConfig = {
 	Move: MoveConfig,
+	Momentum: MomentumConfig,
 	Physics: PhysicsConfig,
 	Boost: BoostConfig,
 	Brake: BrakeConfig,
@@ -143,8 +161,23 @@ local config: FlightConfig = {
 		BaseSpeed = 60, -- Studs/s; Grundtempo Gleitflug -- Tuning (R)
 		VerticalSpeed = 45, -- Studs/s; Steig-/Sinktempo bei reiner Hoch/Runter-Eingabe -- Tuning (P)
 		AccelTime = 0.35, -- s; Zeit 0 -> Grundtempo -- Tuning (P)
-		DecelTime = 0.6, -- s; Zeit Grundtempo -> 0 ohne Eingabe (Schweben) -- Tuning (P)
+		DecelTime = 0.6, -- s; T-002-Rate Grundtempo -> 0; ab T-106 nur noch fuer Zustands-Module (Abheb-Sprung), NICHT mehr fuers Loslassen -- Tuning (P)
+		CoastDecel = 20, -- Studs/s^2; Ausgleiten ohne Eingabe unter Grundtempo bis Schweben (60 -> 0 in 3 s, GDD F29) -- Tuning (P)
 		FollowCameraPitch = true, -- Vorwaerts folgt der Kamera-Neigung (false = horizontal); Schalter fuer F5 -- Tuning (R)
+	}),
+
+	Momentum = table.freeze({
+		HeightToSpeed = 40, -- Studs/s^2; Tempo-Gewinn pro Abwaertsanteil bzw. Ueberschuss-Verlust beim Steigen -- Tuning (P)
+		CruiseCap = 85, -- Studs/s; Schwung-Deckel fuer gehaltenes Tempo -- Tuning (P)
+		MaxDiveSpeed = 100, -- Studs/s; Sturz-Hoechsttempo, nur im Gefaelle erreichbar -- Tuning (P)
+		SlowExcessDecay = 5, -- Studs/s^2; Verfall des Ueberschusses bis CruiseCap mit Eingabe -- Tuning (P)
+		FastExcessDecay = 25, -- Studs/s^2; Verfall ueber CruiseCap ohne Gefaelle -- Tuning (P)
+		IdleExcessDecay = 10, -- Studs/s^2; Verfall bis CruiseCap ohne Eingabe (Ausgleiten, F29) -- Tuning (P)
+		TurnExcessLossPerRad = 0.3, -- 1/rad; Ueberschuss * exp(-Wert * Kurvenwinkel) -- Tuning (P)
+		MaxLateralAccel = 171, -- Studs/s^2; max. seitliche Beschleunigung bei Ueberschuss (= BaseSpeed/AccelTime) -- Tuning (P)
+		AbsoluteMaxSpeed = 150, -- Studs/s; Klemme fuer den Gesamtvektor, einziger Wert fuer T-012 -- Tuning (P)
+		HitExcessFactor = 0, -- Faktor auf den Ueberschuss bei Treffer (Kampf-Feature, hier ungenutzt) -- Tuning (P)
+		KickExcessFactor = 0.5, -- Faktor auf den Ueberschuss beim eigenen Kick (Kampf-Feature, hier ungenutzt) -- Tuning (P)
 	}),
 
 	Physics = table.freeze({
@@ -206,6 +239,8 @@ local config: FlightConfig = {
 		TestOverrideDuration = 0.5, -- s; Debug-Taste Override-Test -- Tuning (P)
 		TestJumpSpeed = 100, -- Studs/s; Debug-Taste unmarkierter Sprung (nach oben) -- Tuning (P)
 		TestBlendDuration = 1.0, -- s; Debug-Taste Blend-Test -- Tuning (P)
+		TestMomentumSpeed = 85, -- Studs/s; Debug-Tasten Schwung-Impuls (Numpad 6/7) -- Tuning (P)
+		MomentumLogSeconds = 10, -- s; max. Dauer des Schwung-Logs (Numpad 5), danach automatisch aus -- Tuning (P)
 		MeasureSeconds = 3, -- s; Dauer der Mess-Aufzeichnung (Output) -- Tuning (P)
 		MeasureArmSeconds = 10, -- s; max. Wartezeit auf den Eingabewechsel nach "Messung scharf" -- Tuning (P)
 		TakeoffMeasureSeconds = 6, -- s; Dauer der Abheb-Aufzeichnung (Output), deckt "5 s schweben" ab -- Tuning (P)
@@ -259,6 +294,16 @@ assert(
 assert(
 	config.Descent.MinHeight > config.Walk.JumpHeight,
 	"FlightConfig: Descent.MinHeight muss groesser als Walk.JumpHeight sein (sonst loest ein normaler Sprung das Auffangen aus)"
+)
+assert(
+	config.Momentum.CruiseCap > config.Move.BaseSpeed
+		and config.Momentum.MaxDiveSpeed >= config.Momentum.CruiseCap
+		and config.Momentum.AbsoluteMaxSpeed >= config.Momentum.MaxDiveSpeed,
+	"FlightConfig: erwartet Move.BaseSpeed < Momentum.CruiseCap <= MaxDiveSpeed <= AbsoluteMaxSpeed"
+)
+assert(
+	config.Momentum.MaxLateralAccel > 0 and config.Move.CoastDecel > 0 and config.Momentum.TurnExcessLossPerRad >= 0,
+	"FlightConfig: Momentum.MaxLateralAccel und Move.CoastDecel muessen > 0, TurnExcessLossPerRad >= 0 sein"
 )
 
 return table.freeze(config)

@@ -34,6 +34,9 @@ export type DebugBindings = {
 	TestUnflaggedJump: Enum.KeyCode,
 	TestBlend: Enum.KeyCode,
 	Measure: Enum.KeyCode,
+	MomentumLog: Enum.KeyCode,
+	TestMomentumHorizontal: Enum.KeyCode,
+	TestMomentumLook: Enum.KeyCode,
 }
 
 export type InputConfig = {
@@ -78,6 +81,9 @@ local config: InputConfig = {
 		TestUnflaggedJump = Enum.KeyCode.KeypadTwo, -- unmarkierter Geschwindigkeitssprung -> Sprung-Zaehler
 		TestBlend = Enum.KeyCode.KeypadThree, -- BlendFromCurrent; startet Messung beim naechsten Eingabewechsel
 		Measure = Enum.KeyCode.KeypadFour, -- Messung scharf: startet beim naechsten Eingabewechsel
+		MomentumLog = Enum.KeyCode.KeypadFive, -- Schwung-Log (Ueberschuss, Verfall, Kurvenkosten, Hoehe) an/aus (T-106)
+		TestMomentumHorizontal = Enum.KeyCode.KeypadSix, -- Impuls: Debug.TestMomentumSpeed waagrecht in Blickrichtung (T-106)
+		TestMomentumLook = Enum.KeyCode.KeypadSeven, -- Impuls: Debug.TestMomentumSpeed in Kamera-Blickrichtung inkl. Neigung (T-106)
 	}),
 
 	StickDeadzone = 0.15, -- Anteil 0..1 des Stick-Ausschlags -- Tuning (P)

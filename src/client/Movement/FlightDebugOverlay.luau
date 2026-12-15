@@ -1,5 +1,5 @@
 --!strict
--- Debug-Overlay: Tempo (Studs/s), Hoehe, Zustand, Beschleunigung, Sprung-Zaehler (T-104). Nur aktiv bei FlightConfig.Debug.ShowOverlay.
+-- Debug-Overlay: Tempo (Studs/s), Hoehe, Zustand, Beschleunigung, Sprung-Zaehler (T-104), Schwung-Zeilen (T-106). Nur aktiv bei FlightConfig.Debug.ShowOverlay.
 
 local Players = game:GetService("Players")
 
@@ -8,7 +8,7 @@ local FlightConfig = require(game:GetService("ReplicatedStorage").Shared.Data.Fl
 local OVERLAY_NAME = "FlightDebugOverlay"
 local TEXT_SIZE = 18
 local PADDING_OFFSET = UDim2.fromOffset(12, 12)
-local LABEL_SIZE = UDim2.fromOffset(420, 170)
+local LABEL_SIZE = UDim2.fromOffset(460, 240)
 
 local FlightDebugOverlay = {}
 FlightDebugOverlay.__index = FlightDebugOverlay
@@ -67,7 +67,8 @@ function FlightDebugOverlay.Update(
 	movementState: string,
 	accel: number,
 	peakAccel: number,
-	jumps: number
+	jumps: number,
+	momentumText: string?
 )
 	local text = string.format(
 		"Tempo: %.1f studs/s\nHoehe: %.1f\nZustand: %s\nBewegung: %s\nBeschleunigung: %.0f studs/s2 (Spitze %.0f)\nSprünge: %d",
@@ -79,6 +80,9 @@ function FlightDebugOverlay.Update(
 		peakAccel,
 		jumps
 	)
+	if momentumText then
+		text ..= "\n" .. momentumText
+	end
 	local provider = extraProvider
 	if provider then
 		text ..= "\n" .. provider()
