@@ -1,6 +1,6 @@
 # T-004: Schub und Schubenergie (Flug, Bodengang, Segelabstieg)
 
-- **Status:** in-arbeit
+- **Status:** umgesetzt
 - **Owner:** Patrick
 - **Branch:** feature/T-004-schub
 - **Abhängig von:** T-105 (Boden-Schwung und waagrechter Boden-Impuls; bringt T-101–T-104 und T-106 mit)
