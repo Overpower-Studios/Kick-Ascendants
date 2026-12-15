@@ -30,6 +30,9 @@ local CrystalMode = {
 	VaultDefenseDamage = 25,
 	VaultDefenseInterval = 1.0,
 
+	-- Trage-Anzeige ueber Spielern (T-029)
+	OverheadMaxDistance = 300,
+
 	-- Drop bei Tod (K-1, K-3)
 	DropScatterRadius = 6,
 	DropLifetime = 15,

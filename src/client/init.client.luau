@@ -6,3 +6,5 @@ local FlightController = require(script.Movement.FlightController)
 
 FlightCamera.Start()
 FlightController.Start()
+
+require(script.UI.CarryOverhead).Start()
