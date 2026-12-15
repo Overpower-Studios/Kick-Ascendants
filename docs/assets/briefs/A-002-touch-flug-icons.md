@@ -6,8 +6,9 @@
   Festlegung (GDD Offene Entscheidung F8).
 
 ## Spielfunktion
-Auf Handys und Tablets löst der Spieler jedes Flugmanöver über einen runden Button rechts unten aus;
-links steuert er mit einem Joystick, der dort erscheint, wo der Daumen aufsetzt. Benötigte Icons:
+Auf Handys und Tablets löst der Spieler jedes Manöver über einen runden Button rechts unten aus;
+links steuert er mit einem Joystick, der dort erscheint, wo der Daumen aufsetzt. Der Spieler kann am Boden laufen
+und in die Luft wechseln; manche Buttons sind am Boden abgedunkelt. Benötigte Icons:
 
 | Icon | Manöver (unser Name) | Was der Spieler verstehen muss |
 |---|---|---|
@@ -15,7 +16,7 @@ links steuert er mit einem Joystick, der dort erscheint, wo der Daumen aufsetzt.
 | Haken | Haken | „Schnell zur Seite ausweichen“ |
 | Bremse | Vollbremsung | „Sofort anhalten“ |
 | Kehre | Kehre | „Um 180° umdrehen“ |
-| Hoch | Steigen | „Nach oben fliegen“ |
+| Hoch | Springen / Steigen | „Am Boden springen, in der Luft nach oben fliegen; zweimal schnell tippen = abheben bzw. Flug beenden“ – muss beide Bedeutungen tragen |
 | Runter | Sinken | „Nach unten fliegen“ |
 | Joystick-Ring + Knopf | Bewegen | Basisring und beweglicher Knopf des Joysticks |
 

@@ -5,6 +5,7 @@
 local MatchService = require(script.Parent.Parent.Match.MatchService)
 local CrystalField = require(script.CrystalField)
 local DepositService = require(script.DepositService)
+local CrystalDrops = require(script.CrystalDrops)
 
 local CrystalMode = {}
 
@@ -28,6 +29,7 @@ function CrystalMode.start()
 	started = true
 	CrystalField.init()
 	DepositService.start()
+	CrystalDrops.start()
 	MatchService.PhaseChanged:Connect(onPhase)
 	onPhase(MatchService.getPhase())
 end

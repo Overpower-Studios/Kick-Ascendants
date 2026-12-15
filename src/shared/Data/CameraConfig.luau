@@ -19,8 +19,8 @@ export type CameraConfig = {
 
 local config: CameraConfig = {
 	Distance = 14, -- Studs; Abstand Kamera-Charakter -- Tuning (P)
-	ShoulderOffsetRight = 2, -- Studs; Charakter erscheint um diesen Wert rechts der Bildmitte (Kamera sitzt links) -- Tuning (P)
-	ShoulderOffsetUp = 2, -- Studs; Charakter erscheint um diesen Wert unterhalb der Bildmitte (Kamera sitzt oben) -- Tuning (P)
+	ShoulderOffsetRight = 2, -- Studs; Kamera sitzt um diesen Wert rechts hinter dem Charakter (positiv = Kamera rechts), er erscheint links der Bildmitte -- Tuning (P)
+	ShoulderOffsetUp = 2, -- Studs; Kamera sitzt um diesen Wert ueber dem Charakter, er erscheint unterhalb der Bildmitte -- Tuning (P)
 	MaxPitchDegrees = 80, -- Grad; Neigungsgrenze nach oben und unten -- Tuning (P)
 	MouseSensitivity = 0.3, -- Grad/Pixel -- Tuning (P)
 	CollisionPadding = 0.5, -- Studs; Radius der Kollisions-Kugel / Abstand der Kamera vor Hindernissen -- Tuning (P), ergaenzt in T-003

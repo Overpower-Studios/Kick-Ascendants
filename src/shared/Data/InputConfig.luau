@@ -5,6 +5,7 @@
 -- Maus-Kamera und Maus-Zeigersperre sind keine KeyCodes und werden im Kamera-Modul behandelt.
 
 export type KeyboardBindings = {
+	FreeMouse: Enum.KeyCode,
 	Ascend: Enum.KeyCode,
 	Descend: Enum.KeyCode,
 	Boost: Enum.KeyCode,
@@ -28,10 +29,20 @@ export type GamepadBindings = {
 	CameraStick: Enum.KeyCode,
 }
 
+export type DebugBindings = {
+	ResetJumpCounter: Enum.KeyCode,
+	TestOverride: Enum.KeyCode,
+	TestUnflaggedJump: Enum.KeyCode,
+	TestBlend: Enum.KeyCode,
+	Measure: Enum.KeyCode,
+}
+
 export type InputConfig = {
 	Keyboard: KeyboardBindings,
 	Gamepad: GamepadBindings,
+	Debug: DebugBindings,
 	StickDeadzone: number,
+	DoubleTapWindow: number,
 	TouchJoystickRadius: number,
 }
 
@@ -47,6 +58,7 @@ local config: InputConfig = {
 		Dash = Enum.KeyCode.Q, -- Haken
 		Brake = Enum.KeyCode.X, -- Vollbremsung
 		Turn = Enum.KeyCode.R, -- Kehre
+		FreeMouse = Enum.KeyCode.LeftAlt, -- Maus frei/gesperrt umschalten (Toggle, Kamera-Modul; T-003)
 	}),
 
 	Gamepad = table.freeze({
@@ -60,7 +72,18 @@ local config: InputConfig = {
 		Turn = Enum.KeyCode.ButtonL1, -- L1 / LB
 	}),
 
+	-- Nur Debug (Studio): Numpad statt Buchstaben, damit spaetere Skill-/Kampftasten nicht kollidieren; F-Tasten
+	-- sind wegen Studio-Belegungen (F5/F6/F12 u. a.) vermieden. Bei Bedarf hier umlegen.
+	Debug = table.freeze({
+		ResetJumpCounter = Enum.KeyCode.P, -- setzt den Sprung-Zaehler im Debug-Overlay zurueck
+		TestOverride = Enum.KeyCode.KeypadOne, -- Override-Test (SetSpeedOverride), startet Messung sofort
+		TestUnflaggedJump = Enum.KeyCode.KeypadTwo, -- unmarkierter Geschwindigkeitssprung -> Sprung-Zaehler
+		TestBlend = Enum.KeyCode.KeypadThree, -- BlendFromCurrent; startet Messung beim naechsten Eingabewechsel
+		Measure = Enum.KeyCode.KeypadFour, -- Messung scharf: startet beim naechsten Eingabewechsel
+	}),
+
 	StickDeadzone = 0.15, -- Anteil 0..1 des Stick-Ausschlags -- Tuning (P)
+	DoubleTapWindow = 0.3, -- s; max. Abstand zweier Ascend-Tipps fuer den Doppeltipp (Flug an/aus) -- Tuning (P)
 	TouchJoystickRadius = 60, -- Pixel -- Tuning (P)
 }
 
