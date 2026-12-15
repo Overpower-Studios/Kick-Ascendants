@@ -22,6 +22,7 @@ local player = Players.LocalPlayer
 local REACH_TOLERANCE = 2 -- Studs/s unter dem Grundtempo gilt als "Grundtempo erreicht"
 local STOP_SPEED = 1 -- Studs/s; darunter gilt das Tempo als "steht"
 local LOG_INTERVAL = 0.1 -- s; Abstand der Zeitreihen-Zeilen im Output
+local MIN_LOOK_LENGTH = 1e-3 -- darunter (Blick senkrecht) gibt es keine waagrechte Richtung
 local REACH_TOLERANCE_DESCENT = 1 -- Studs/s; Toleranz fuer "Segel-Werte erreicht"
 
 local FlightDebugTools = {}
@@ -368,6 +369,145 @@ local function onJumpHeartbeat()
 	end
 end
 
+-- ---------------------------------------------------------------------------
+-- Schwung-Log (T-106, Numpad 5 an/aus, endet spaetestens nach Debug.MomentumLogSeconds): Zeile alle LOG_INTERVAL s mit
+-- Soll-/Ist-Tempo, Ueberschuss, Verfallsrate, Hoehe <-> Tempo, Kurvenverlust, Drehrate, Hoehenaenderung und Strecke;
+-- am Ende eine Auswertung (Zeit/Strecke/Hoehenaenderung bis Ueberschuss 0, Tempo < 1, Hoechsttempo, Kurvenverlust
+-- gesamt, Sprung-Zaehler-Zuwachs). t = 0 ist der Tastendruck.
+-- ---------------------------------------------------------------------------
+
+type MomentumRecording = {
+	t0: number,
+	y0: number,
+	lastPosition: Vector3,
+	distance: number,
+	nextLog: number,
+	startSpeed: number,
+	maxSpeed: number,
+	maxSpeedT: number,
+	maxSpeedDy: number,
+	turnLossTotal: number,
+	jumps0: number,
+	tNoExcess: number?,
+	dyNoExcess: number?,
+	distNoExcess: number?,
+	tStop: number?,
+	distStop: number?,
+	lines: { string },
+}
+
+local momentumRecording: MomentumRecording? = nil
+
+local function finishMomentumLog(rec: MomentumRecording, reason: string)
+	local jumps = FlightController.GetDebugStats()
+	local function fmt(value: number?, unit: string): string
+		return if value then ("%.2f %s"):format(value, unit) else "nie"
+	end
+	table.insert(
+		rec.lines,
+		("  Auswertung (%s): Start-Tempo %.1f; Hoechsttempo %.1f bei t=%.2f s (Hoehe %+.1f); Ueberschuss 0 nach %s, Hoehe %s, Strecke %s; Tempo < %d nach %s, Strecke %s; Kurvenverlust gesamt %.1f; Sprung-Zaehler +%d"):format(
+			reason,
+			rec.startSpeed,
+			rec.maxSpeed,
+			rec.maxSpeedT,
+			rec.maxSpeedDy,
+			fmt(rec.tNoExcess, "s"),
+			fmt(rec.dyNoExcess, "Studs"),
+			fmt(rec.distNoExcess, "Studs"),
+			STOP_SPEED,
+			fmt(rec.tStop, "s"),
+			fmt(rec.distStop, "Studs"),
+			rec.turnLossTotal,
+			jumps - rec.jumps0
+		)
+	)
+	print(table.concat(rec.lines, "\n"))
+end
+
+local function startMomentumLog()
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root == nil or not root:IsA("BasePart") then
+		return
+	end
+	local speed = FlightController.GetSpeed()
+	momentumRecording = {
+		t0 = os.clock(),
+		y0 = root.Position.Y,
+		lastPosition = root.Position,
+		distance = 0,
+		nextLog = 0,
+		startSpeed = speed,
+		maxSpeed = speed,
+		maxSpeedT = 0,
+		maxSpeedDy = 0,
+		turnLossTotal = 0,
+		jumps0 = FlightController.GetDebugStats(),
+		tNoExcess = nil,
+		dyNoExcess = nil,
+		distNoExcess = nil,
+		tStop = nil,
+		distStop = nil,
+		lines = { ("[Schwung-Log] laeuft (max. %.0f s, Numpad 5 beendet); Zeilen alle %.1f s:"):format(
+			FlightConfig.Debug.MomentumLogSeconds,
+			LOG_INTERVAL
+		) },
+	}
+end
+
+local function onMomentumHeartbeat(dt: number)
+	local rec = momentumRecording
+	if rec == nil then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root == nil or not root:IsA("BasePart") then
+		momentumRecording = nil
+		return
+	end
+	local t = os.clock() - rec.t0
+	local dy = root.Position.Y - rec.y0
+	rec.distance += (root.Position - rec.lastPosition).Magnitude
+	rec.lastPosition = root.Position
+	local speed = FlightController.GetSpeed()
+	local excess = FlightController.GetExcessSpeed()
+	local stats = FlightController.GetMomentumStats()
+	rec.turnLossTotal += stats.turnLossRate * dt
+	if speed > rec.maxSpeed then
+		rec.maxSpeed, rec.maxSpeedT, rec.maxSpeedDy = speed, t, dy
+	end
+	if rec.tNoExcess == nil and excess <= 0 and rec.startSpeed > FlightConfig.Move.BaseSpeed then
+		rec.tNoExcess, rec.dyNoExcess, rec.distNoExcess = t, dy, rec.distance
+	end
+	if rec.tStop == nil and speed < STOP_SPEED then
+		rec.tStop, rec.distStop = t, rec.distance
+	end
+	if t >= rec.nextLog then
+		rec.nextLog += LOG_INTERVAL
+		table.insert(
+			rec.lines,
+			("  t=%.2f  Tempo=%.1f (Ist %.1f)  Ueberschuss=%.1f  Verfall=%.1f/s2  Hoehe->Tempo=%+.1f/s2  Kurve=-%.1f/s (%.0f Grad/s)  dHoehe=%+.1f  Strecke=%.1f  %s"):format(
+				t,
+				speed,
+				root.AssemblyLinearVelocity.Magnitude,
+				excess,
+				stats.decay,
+				stats.heightRate,
+				stats.turnLossRate,
+				math.deg(stats.turnRate),
+				dy,
+				rec.distance,
+				MovementState.Get()
+			)
+		)
+	end
+	if t >= FlightConfig.Debug.MomentumLogSeconds then
+		momentumRecording = nil
+		finishMomentumLog(rec, "Zeit abgelaufen")
+	end
+end
+
 local function onHeartbeat()
 	local m = measurement
 	if m == nil then
@@ -419,6 +559,28 @@ local function onInput(input: InputObject, gameProcessed: boolean)
 		print("BlendFromCurrent:", FlightController.BlendFromCurrent(dbg.TestBlendDuration))
 	elseif code == keys.Measure then
 		startMeasurement("Eingabe", false)
+	elseif code == keys.MomentumLog then
+		local rec = momentumRecording
+		if rec then
+			momentumRecording = nil
+			finishMomentumLog(rec, "per Taste beendet")
+		else
+			startMomentumLog()
+		end
+	elseif code == keys.TestMomentumHorizontal or code == keys.TestMomentumLook then
+		local camera = workspace.CurrentCamera
+		if camera == nil then
+			return
+		end
+		local look = camera.CFrame.LookVector
+		if code == keys.TestMomentumHorizontal then
+			look = Vector3.new(look.X, 0, look.Z)
+			if look.Magnitude < MIN_LOOK_LENGTH then
+				return
+			end
+			look = look.Unit
+		end
+		print("ApplyImpulse:", FlightController.ApplyImpulse(look * dbg.TestMomentumSpeed), dbg.TestMomentumSpeed)
 	end
 end
 
@@ -429,6 +591,7 @@ function FlightDebugTools.Start()
 	end
 	UserInputService.InputBegan:Connect(onInput)
 	RunService.Heartbeat:Connect(onHeartbeat)
+	RunService.Heartbeat:Connect(onMomentumHeartbeat)
 	RunService.Heartbeat:Connect(onTakeoffHeartbeat)
 	RunService.Heartbeat:Connect(onJumpHeartbeat)
 	MovementState.OnChanged(onMovementChanged)
