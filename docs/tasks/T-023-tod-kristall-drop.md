@@ -1,6 +1,6 @@
 # T-023: Tod mit Kristallen – Drop am Todesort
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-023-tod-kristall-drop
 - **Abhängig von:** T-018, T-019
@@ -114,3 +114,35 @@ Zusätzlich geprüft:
 - `CrystalDrops.luau:65`: `pickFreeSpawn` beim Ablauf zählt die eigene `HomeSpawn` des Drops als belegt. Der Drop wechselt dadurch unnötig den Fundort, wenn sein reservierter frei wäre. Er könnte einfach seinen beim Erzeugen reservierten `HomeSpawn` behalten (der ist bereits exklusiv). Funktional harmlos.
 - `CrystalDrops.luau:139`: `CrystalDrops.stop()` wird nirgends aufgerufen. Entweder aus `CrystalMode` nutzen oder entfernen.
 - Hinweis ausserhalb des Tasks (kein Mangel von T-023): Ein per Server auf Y = -470 versetzter Charakter blieb dort ohne Rückdruck schweben. Die Arena-Grenzen aus `ArenaConfig` scheinen serverseitig nicht durchgesetzt zu werden. An Patrick (Movement) bzw. T-012 weitergeben.
+
+## Review Runde 2 (2026-12-15)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git show 94a069a`, Rojo-Stand in Studio per Quelltextvergleich bestätigt, Playtest per Studio-MCP (Server).
+
+### Nachtest der Mängel aus Runde 1
+- **Klemmen am Rand (wichtig):** behoben. Tode mit je 5 Kristallen:
+
+  | Todesort | Drops | max. Abstand zum geklemmten Punkt | ausserhalb Bounds | Summe |
+  |---|---|---|---|---|
+  | (-150, 100, 200), seitlich ausserhalb | 5 | 5,04 | 0 | 50 |
+  | (-150, 30, 0), im Flugraum unter Bounds-Y 50 | 5 | 5,86 | 0 | 50 |
+  | (-100, 20, 90), unter einer Insel | 5 | 5,45 | 0 | 50 |
+  | (-240, 290, -150), über Bounds-Y | 5 | 4,52 | 0 | 50 |
+
+  CarriedCrystals war jeweils 0.
+- **Kristalle in Geometrie:** Kein Drop lag innerhalb eines der 16 Arena-Parts (Box-Test gegen `Workspace.Arena`). Der geklemmte Mittelpunkt liegt immer auf einer Bounds-Fläche. Kein Arena-Objekt berührt diese Flächen (Inseln Y 58–112, Z innerhalb ±110), also bleiben Rand-Drops frei erreichbar. Drops können auch innerhalb der Bounds in eine Insel streuen, wie schon in Runde 1. Inseln sind 4 Studs dick, `PickupRadius` ist 4, deshalb bleiben sie einsammelbar.
+- **Abgrund-Tod (echt, HRP unter der Fallen-Parts-Höhe zerstört):** 4 Kristalle → 0 Drops, keine Kristalle unter Y 50, Summe 50.
+- **Ablauf behält den reservierten Fundort:** 5/5 Drops kehrten nach 16 s an ihren beim Erzeugen reservierten `HomeSpawn` zurück. Kein Fundort doppelt belegt, alle Kristalle auf ihrem Marker, Summe 50.
+- **`Vector3?` statt `math.huge`, Feedback-Anzahl, Konstante, `stop()`:** per Code geprüft, in Ordnung.
+- **Erhaltung 50:** Über 9 weitere Tode war die Summe aus Feld und Getragenen stets 50.
+- **Console:** keine Errors/Warnings (nur die bekannte Asset-Meldung 203785492).
+- **Nicht erneut getestet (unverändert seit Runde 1):** Abgang mit Charakter. Studio beendet die Solo-Sitzung beim Kick. Der Pfad nutzt jetzt `root.Position` bzw. nil, die Logik ist identisch zum Tod.
+
+### Mängel (klein, nicht blockierend)
+- `src/server/Modes/CrystalMode/CrystalDrops.luau:32`: `local limit = 1e6` ist eine lokale Magic Number. Als benannte Modulkonstante oben führen (z. B. `MAX_FINITE_COORD`).
+- `CrystalDrops.luau:35-36`: doppelte Leerzeile nach `isFinite`.
+- `src/server/Modes/CrystalMode/CrystalField.luau:120`: `local free` wird vor dem frühen `return prefer` angelegt. Kosmetik, unter die Prüfung verschieben.
+- `CrystalDrops.luau` `start()`: Die Connections werden nach dem Entfernen von `stop()` nicht mehr gehalten. Das ist unkritisch, weil sie modullebenslang laufen und ein Guard davor sitzt. Es entspricht dem Muster in `CrystalField.init`.
+- Beobachtung ohne Reproduktion: In einem Testlauf fehlten 2 von 5 vorgemerkten Drops vor ihrem Ablauf (vermutlich eingesammelt). Die Summe blieb 50. Ein gezielter Wiederholungslauf zeigte 5/5 korrekt abgelaufen. Kein Fehlerbild erkennbar, nur zur Kenntnis.
+- Hinweis aus Runde 1 bleibt bestehen (nicht T-023): Die Arena-Grenzen aus `ArenaConfig` scheinen serverseitig nicht durchgesetzt zu werden. Ein Charakter schwebte bei Y = -470.
