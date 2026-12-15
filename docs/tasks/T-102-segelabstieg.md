@@ -1,6 +1,6 @@
 # T-102: Segelabstieg (Segeln, Aufsetzen, Ausklinken mit Schwung) und Auffangen
 
-- **Status:** in-arbeit
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-102-segelabstieg
 - **Abhängig von:** T-101 (bringt T-104 Schwung-Kern mit)
@@ -240,3 +240,29 @@ Rechengrundlage: Blend-Rate = |Ziel − Ist| / Dauer, linear im Geschwindigkeits
 - K7 – `src/shared/Data/FlightConfig.luau` – Die Bedingungen `ExitLockTime > DoubleTapWindow` und `MinHeight > Walk.JumpHeight` stehen nur im Kommentar. Lösung: beim Laden per `assert` prüfen, damit Tuning sie nicht still bricht.
 
 Geprüft und in Ordnung: Verträge aus T-104/T-101 (BlendFromCurrent im selben Frame nach `setState`, Provider-Signatur `(dt, inputTarget, inputMaxRate) -> TargetSpec?`, `SetActive` mit optionaler `exitVelocity` rückwärtskompatibel). Der Descent-Provider schreibt nie auf die LinearVelocity, kein `SetSpeedOverride` beim Ausklinken. Der Ausklink-Tipp wird immer verbraucht, die Doppeltipp-Erkennung startet danach neu (GDD Punkt 3). `SuppressAscendUntilRelease` beim Einklappen und Aufsetzen, nicht beim Ausklinken (GDD Punkt 3). Tod/Respawn: `Died` → cleanup → `onSession(false)` setzt `Descent.Reset()` und den Startzustand, `watchStep` bricht bei Health ≤ 0 ab. Alle neuen Verbindungen werden einmal pro Client angelegt (Start-Guard), kein Leak.
+
+### Runde 2 (2026-12-15)
+Urteil: FREIGEGEBEN (Auflagen: manueller Playtest nach Prüfanleitung vor dem Merge; GDD-Abgleich A1)
+
+Geprüft: Diff `ac243ff..9542ea1`. Wieder **ohne Studio-MCP**, also kein Playtest, nur statisch. `rojo build` läuft fehlerfrei.
+
+**Runde-1-Mängel**
+- W1 behoben: `MovementState.luau:282`. Ausklinken ruft `SuppressAscendUntilRelease`, der Blend startet von (20 waagrecht, −12) auf 0. Rate 23,3/0,8 = 29 Studs/s², Tempo < 1 nach 0,8·(1−1/23,3) = 0,77 s, Y bleibt ≤ 0. Nachgerechnet, das Kriterium ist erfüllt. Mit W gehalten: Ziel (60, 0), Tempo nie < 15, 60 nach 0,8 s.
+- W2 behoben: `Descent.luau:75`. `FloorMaterial` zählt nur ohne `PlatformStand`. Im Segeln (PlatformStand ist immer an) entscheidet allein die Fußhöhe ≤ `ContactDistance`, ein vorzeitiges Aufsetzen ist damit ausgeschlossen.
+- W3 offen, wird als Auflage weitergeführt: kein Kriterium ist im Playtest verifiziert.
+- K1–K7 behoben. Geprüft wurden: R6-Beinlänge als benannte Konstante, Filter, wiederverwendete RaycastParams, Ist-Tempo im Overlay, `%g`, `string.find`, `assert`.
+
+**Gezielt geprüft**
+1. Zirkuläre requires: keine. `InputConfig.luau` requiret nichts. `FlightConfig` requiret nur `InputConfig` und `RunService`, sonst requiret kein Data-Modul ein anderes. Server, Match und Modes requiren weder `FlightConfig` noch `InputConfig` (grep `src/server`). Selbst wenn sie es täten, liefen die asserts problemlos: `RunService:IsStudio()` und die `Enum.KeyCode`-Werte gibt es auch auf dem Server. Beide asserts sind mit den aktuellen Werten erfüllt (0,35 > 0,3 und 8 > 7,2).
+2. Filter: Die Liste wird in jedem Heartbeat aus `Players:GetPlayers()` neu gebaut, `table.clear` auf einer wiederverwendeten Tabelle. Bei ≤ 8 Spielern ist der Aufwand vernachlässigbar. Accessoires und Tools im Charakter sind Nachfahren und werden mit ausgeschlossen. Charaktere ohne Player (NPC, später Wächter) werden **nicht** ausgeschlossen und zählen als Boden. Wächter gibt es noch nicht (`src/server/Guardians` fehlt), siehe K8.
+3. Doppeltipp-Neustart: weiterhin korrekt. Der Ausklink-Druck wird in `OnAscendPressed` verbraucht, also `lastAscendTap = nil`, und der nächste Druck ist ein erster Tipp. Die Unterdrückung endet beim Loslassen, weil `computeTarget` im Flug jeden Frame `GetMove` und damit `isDown(Ascend)` aufruft. Dreifach-Tipp und Sperrzeit sind unverändert.
+
+**Verbleibende Mängel**
+wichtig
+- A1 – `src/client/Movement/MovementState.luau:282` gegen `docs/design/GDD.md` „Doppeltipp-Kollision“ Punkt 3 – Das GDD sagt: „Nach dem Ausklinken gilt die Taste im Flug wieder als Steigen, solange sie gehalten wird.“ Jetzt steigt man nach dem Ausklinken erst nach einem neuen Druck. Das ist eine Designänderung, die Task-Datei weist sie als neuen Prüffall aus. Lösung: Patrick bestätigt sie und der Planner passt GDD Punkt 3 an. Alternative: Steigen ab einer Mindest-Haltedauer (> 0,15 s) wieder zulassen, das hält das Ausklink-Kriterium ebenfalls ein.
+
+klein
+- K8 – `src/client/Movement/Descent.luau:45-53` – Charaktere ohne Player (künftige Wächter/NPCs) zählen als Boden. Lösung: Sobald es Wächter gibt, sie über ein CollectionService-Tag in den Filter aufnehmen (Hinweis an den Planner für den Wächter-Task).
+- K9 – `src/client/Movement/Descent.luau:75` – Der FloorMaterial-Zweig ist im Segeln jetzt wirkungslos, Kanten erkennt nur der Mittelstrahl. Ein Charakter, der auf einer Kante hängt, rutscht wegen der 20 Studs/s Vorwärtsgleiten ab (unkritisch). Optional: mehrere Strahlen an der Root-Grundfläche.
+
+Ergebnis pro Kriterium: wie in Runde 1 (voraussichtlich erfüllt, nur statisch), jetzt einschließlich „Segeln → Flug ohne Eingabe“. Testarena und „keine Errors/Warnings“ sind weiter nicht prüfbar, bis der manuelle Playtest läuft.
