@@ -1,6 +1,6 @@
 # T-027: Siegbedingung, Gleichstand und Match-Ergebnis
 
-- **Status:** in-arbeit
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-027-siegbedingung-gleichstand
 - **Abhängig von:** T-017, T-021, T-022
@@ -106,3 +106,37 @@ Zusätzlich geprüft:
 - `src/server/Modes/CrystalMode/CrystalOutcome.luau:99-108` – Mit Deferred Signals wird `onScoreChanged` erst nach allen Änderungen desselben Frames ausgewertet; zwei gleichzeitige Einlagerungen (z. B. beide +1) ergeben wieder Gleichstand und SuddenDeath läuft weiter. Vertretbar („erste Änderung, die einen Sieger ergibt“ steht so im Modul-Kommentar), aber im Task-Text („die erste Score-Änderung entscheidet sofort“) nicht so formuliert – kurz in den Notizen/GDD festhalten.
 - `src/server/Match/MatchService.luau:72` – `finish()` ist als generischer Haken dokumentiert; wird es in `Running` von anderer Stelle aufgerufen, endet das Match ohne `MatchEnded`. Entweder Kommentar ergänzen („Aufrufer meldet das Ergebnis selbst“) oder auf SuddenDeath beschränken.
 - Task-Datei „Umsetzung“: Phase `Waiting` für VaultDefense und `CountsCarriedAtEnd = true` weiterhin ungetestet; nach dem Fix mit prüfen.
+
+## Review Runde 2 (2026-12-15)
+Urteil: FREIGEGEBEN
+
+Geprüft: Commit aaedda3 (`MatchService.luau`, `CrystalOutcome.luau`). Playtest mit `MatchDuration = 30` (nur lokal,
+danach zurückgesetzt), Test-Script zur Laufzeit (nicht im Repo), Client-Listener auf `MatchEnded`, Server-Log über
+PhaseChanged/ScoreChanged/MatchTimeLeft.
+
+### Akzeptanzkriterien / Nachprüfung
+- [x] 2:2 → SuddenDeath; Einlagern für Rot mit **echtem E-Halten** (1 getragen, 7 Studs vor Hort) → im selben Moment
+  (12617.74) Phase `Ended`, `isFightPhase() = false`; `MatchEnded` winner=Rot, reason=SuddenDeath, Scores 2:3, Client sieht
+  dabei `MatchPhase = Ended`. Mangel 1 aus Runde 1 behoben.
+- [x] Direkt danach erneutes E-Halten mit 3 getragenen Kristallen → abgelehnt (Stored bleibt 3, Carried bleibt 3).
+- [x] Ended nach SD-Sieg: genau ein PhaseChanged(`Ended`), MatchTimeLeft 10 → 1 im Sekundentakt, Wechsel zu Waiting/
+  Countdown nach 10,00 s.
+- [x] Kein falsches Draw nach SD-Sieg (genau ein `MatchEnded` für dieses Match).
+- [x] Draw-Pfad: Folgezyklus 0:0 → SuddenDeath 12662.77, Ended 12722.78 (60,01 s), `MatchEnded` winner=nil, reason=Draw.
+- [x] Folgezyklus sauber: Countdown setzt Scores Blau/Rot auf 0, nächstes Running startet normal.
+- [x] Kriterien 1, 2 und „nach Ended kein Einlagern/Aufsammeln“ bereits in Runde 1 erfüllt; Code dafür unverändert.
+- [x] Console: keine Errors/Warnings aus T-027 (nur bekannte ContentId 203785492 und PlayerModule-Infinite-yield aus
+  `Client/Movement/MovementState.luau`, liegen auf origin/main).
+- `--!strict` von Hand: neue Parameter `enteredAt: number?`, `endedAt: number?` korrekt typisiert; `setPhase` und
+  `MatchData` sind vor `finish()` definiert; keine unbekannten Typen. `suddenDeathArmed = false` vor `finish()` verhindert
+  das Draw in `onPhase(Ended)` (das wegen Deferred Signals ohnehin erst danach läuft).
+- `CountsCarriedAtEnd = true`: von mir nicht im Playtest geprüft (laut implementer lokal getestet), Code plausibel.
+
+### Mängel
+**klein**
+- `src/server/Match/MatchService.luau` `runTimedPhase` – Läuft die SuddenDeath-Zeit genau im selben Tick ab, in dem
+  `finish()` gegriffen hat, schreibt die SD-Schleife kurz `MatchTimeLeft = 0`, bevor die Ended-Schleife wieder 10 setzt
+  (beim Draw-Pfad im Log als doppeltes „left=10“ sichtbar, harmlos). Optional: in `runTimedPhase` vor dem Schreiben von
+  `MatchTimeLeft` prüfen, ob `phase == newPhase`.
+- `docs/tasks/T-027-siegbedingung-gleichstand.md` Notizen für Planner – Punkt „`finish()` ist ein generischer Haken zum
+  vorzeitigen Beenden“ widerspricht dem neuen Punkt („wirkt nur in SuddenDeath“); alten Punkt streichen.
