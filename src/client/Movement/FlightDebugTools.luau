@@ -4,6 +4,7 @@
 -- fuer Zeitkriterien. Nur aktiv bei FlightConfig.Debug.ShowOverlay (Studio). Tasten: InputConfig.Debug.
 -- Messgenauigkeit: ein Frame (Heartbeat-Abtastung, Reihenfolge zum Controller-Schritt nicht festgelegt).
 
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -14,6 +15,8 @@ local InputConfig = require(Shared.Data.InputConfig)
 local FlightController = require(script.Parent.FlightController)
 local FlightInput = require(script.Parent.FlightInput)
 
+local player = Players.LocalPlayer
+
 -- Auswertungs-Schwellen (keine Balancing-Werte)
 local REACH_TOLERANCE = 2 -- Studs/s unter dem Grundtempo gilt als "Grundtempo erreicht"
 local STOP_SPEED = 1 -- Studs/s; darunter gilt das Tempo als "steht"
@@ -21,7 +24,7 @@ local LOG_INTERVAL = 0.1 -- s; Abstand der Zeitreihen-Zeilen im Output
 
 local FlightDebugTools = {}
 
-type Sample = { t: number, speed: number, velocity: Vector3 }
+type Sample = { t: number, speed: number, velocity: Vector3, actual: number }
 
 local measurement: {
 	armedMove: Vector3,
@@ -43,7 +46,7 @@ local function startMeasurement(label: string, immediate: boolean)
 	if immediate then
 		print(("[Messung %s] laeuft ab jetzt %.1f s"):format(label, FlightConfig.Debug.MeasureSeconds))
 	else
-		print(("[Messung %s] scharf: startet beim naechsten Eingabewechsel (max. %d s)"):format(
+		print(("[Messung %s] scharf: startet beim naechsten Eingabewechsel (max. %.1f s)"):format(
 			label,
 			FlightConfig.Debug.MeasureArmSeconds
 		))
@@ -77,9 +80,10 @@ local function finishMeasurement(m: { samples: { Sample }, label: string })
 			nextLog += LOG_INTERVAL
 			table.insert(
 				lines,
-				("  t=%.2f  Tempo=%.1f  v=(%.1f, %.1f, %.1f)"):format(
+				("  t=%.2f  Soll=%.1f  Ist=%.1f  v=(%.1f, %.1f, %.1f)"):format(
 					sample.t,
 					sample.speed,
+					sample.actual,
 					sample.velocity.X,
 					sample.velocity.Y,
 					sample.velocity.Z
@@ -120,7 +124,15 @@ local function onHeartbeat()
 	end
 	local t0 = m.t0 :: number
 	local t = now - t0
-	table.insert(m.samples, { t = t, speed = FlightController.GetSpeed(), velocity = FlightController.GetVelocity() })
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local actual = if root and root:IsA("BasePart") then root.AssemblyLinearVelocity.Magnitude else 0
+	table.insert(m.samples, {
+		t = t,
+		speed = FlightController.GetSpeed(),
+		velocity = FlightController.GetVelocity(),
+		actual = actual,
+	})
 	if t >= FlightConfig.Debug.MeasureSeconds then
 		measurement = nil
 		finishMeasurement(m)

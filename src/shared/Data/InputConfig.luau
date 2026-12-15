@@ -69,13 +69,14 @@ local config: InputConfig = {
 		Turn = Enum.KeyCode.ButtonL1, -- L1 / LB
 	}),
 
-	-- Nur Debug (Studio): kollidiert nicht mit Flug-/Kampftasten.
+	-- Nur Debug (Studio): Numpad statt Buchstaben, damit spaetere Skill-/Kampftasten nicht kollidieren; F-Tasten
+	-- sind wegen Studio-Belegungen (F5/F6/F12 u. a.) vermieden. Bei Bedarf hier umlegen.
 	Debug = table.freeze({
 		ResetJumpCounter = Enum.KeyCode.P, -- setzt den Sprung-Zaehler im Debug-Overlay zurueck
-		TestOverride = Enum.KeyCode.Z, -- Override-Test (SetSpeedOverride), startet Messung sofort
-		TestUnflaggedJump = Enum.KeyCode.C, -- unmarkierter Geschwindigkeitssprung -> Sprung-Zaehler
-		TestBlend = Enum.KeyCode.V, -- BlendFromCurrent; startet Messung beim naechsten Eingabewechsel
-		Measure = Enum.KeyCode.B, -- Messung scharf: startet beim naechsten Eingabewechsel
+		TestOverride = Enum.KeyCode.KeypadOne, -- Override-Test (SetSpeedOverride), startet Messung sofort
+		TestUnflaggedJump = Enum.KeyCode.KeypadTwo, -- unmarkierter Geschwindigkeitssprung -> Sprung-Zaehler
+		TestBlend = Enum.KeyCode.KeypadThree, -- BlendFromCurrent; startet Messung beim naechsten Eingabewechsel
+		Measure = Enum.KeyCode.KeypadFour, -- Messung scharf: startet beim naechsten Eingabewechsel
 	}),
 
 	StickDeadzone = 0.15, -- Anteil 0..1 des Stick-Ausschlags -- Tuning (P)

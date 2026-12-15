@@ -183,7 +183,7 @@ local function setup(character: Model)
 		return
 	end
 	if humanoid == nil or root == nil then
-		warn("FlightCamera: Charakter nach " .. timeout .. " s unvollstaendig (Humanoid/HumanoidRootPart fehlt), keine Flugkamera")
+		warn("FlightCamera: Charakter nach bis zu " .. timeout * 2 .. " s unvollstaendig (Humanoid/HumanoidRootPart fehlt), keine Flugkamera")
 		return
 	end
 

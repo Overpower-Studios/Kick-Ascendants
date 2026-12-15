@@ -145,23 +145,37 @@ oder ersetztem Charakter (`player.Character ~= character`) stiller Abbruch, dana
 Vorbereitung: Rojo läuft, Dev-Place verbunden, **Play komplett neu starten** (Config wirkt erst nach Neustart). Kein Command-Bar-`require`
 mehr nötig (wäre eine eigene Modul-Instanz). Alle Testhilfen laufen über Tasten im Spielfenster (Fokus im Spiel, nicht in Command Bar/Chat).
 Overlay oben links: Tempo, Höhe, Zustand, Beschleunigung (Spitze), Sprünge. **P** setzt Sprünge/Spitze zurück.
-Mess-Aufzeichnung (Output): **B** macht die Messung scharf; sie startet beim ersten Eingabewechsel (Tastenwechsel W/S/…) und
+Mess-Aufzeichnung (Output): **Num 4** macht die Messung scharf; sie startet beim ersten Eingabewechsel (Tastenwechsel W/S/…) und
 läuft `MeasureSeconds` = 3 s. Ausgabe: Zeitreihe alle 0,1 s plus Auswertung „min Tempo“, `t(Tempo < 1)`, `t(Tempo ≥ 58 nach dem Minimum)`.
-Genauigkeit ±1 Frame. **Z** = Override-Test (Messung startet sofort), **C** = unmarkierter Sprung (nach oben, 100 Studs/s), **V** = Blend(1,0 s) + scharfe Messung.
+Genauigkeit ±1 Frame. **Num 1** = Override-Test (Messung startet sofort), **Num 2** = unmarkierter Sprung (nach oben, 100 Studs/s), **Num 3** = Blend(1,0 s) + scharfe Messung.
 
-1. **T-002-Messwerte:** B drücken, dann W halten → `t(Tempo ≥ 58 nach dem Minimum)` ≈ 0,35 s (Kriterium: ≤ 0,4 s, 60 ±2). B, bei W gehaltenem Tempo 60 W loslassen → `t(Tempo < 1)` ≤ 0,7 s. Leertaste halten: Tempo 45 ±2 steigend (Overlay).
+1. **T-002-Messwerte:** Num 4 drücken, dann W halten → `t(Tempo ≥ 58 nach dem Minimum)` ≈ 0,35 s (Kriterium: ≤ 0,4 s, 60 ±2). B, bei W gehaltenem Tempo 60 W loslassen → `t(Tempo < 1)` ≤ 0,7 s. Leertaste halten: Tempo 45 ±2 steigend (Overlay).
 2. **Overlay:** „Beschleunigung: … (Spitze …)“ und „Sprünge: n“ sichtbar, aktualisieren sich.
 3. **2 Minuten freies Fliegen:** P drücken, alle Eingaben inkl. schneller Wechsel W → S → A → D, Loslassen, Kamera drehen. Erwartung: Sprünge = 0, Spitze ≤ 600.
-4. **W → S:** W halten (60), B drücken, dann S statt W: Output zeigt min Tempo ≈ 0 und `t(Tempo ≥ 58 nach dem Minimum)` = 0,7 ±0,1 s. Sprünge bleibt 0.
-5. **Override:** **Z** drücken: Output „SetSpeedOverride: true“, Zeitreihe zeigt Tempo 110 für 0,5 s, danach stetiges Abfallen zum Eingabeziel; Sprünge bleibt 0.
-6. **Nicht markierter Sprung:** **C** drücken: Output „… true“, Sprünge steigt um ≥ 1, Spitze > 600.
-7. **BlendFromCurrent(1,0):** W halten (60), **V** drücken (W weiter halten, Kamera ruhig oder drehend), dann W loslassen (innerhalb 1 s): Output `t(Tempo < 1)` = 1,0 ±0,1 s (ab Loslassen), stetig, Sprünge 0. Wiederholung mit gedrehter Kamera beim Drücken von V.
-   W2-Test: Z drücken und gleich danach V (Override läuft 0,5 s): Blend darf nicht verspätet nach dem Override starten; nach > 1 s W loslassen → normale Abbremsung (`t(Tempo < 1)` ≈ 0,6 s).
-8. **3D-Override ohne Richtung:** schräg nach oben fliegen (Kamera hoch, W), **Z** → Zeitreihe zeigt v mit positiver Y-Komponente (Stoss schräg nach oben, Betrag 110). Im Schweben: Stoss in Kamerarichtung.
+4. **W → S:** W halten (60), Num 4 drücken, dann S drücken und W im selben Moment loslassen (Überlappung/Lücke verfälscht die 0,7 s): Output zeigt min Tempo ≈ 0 und `t(Tempo ≥ 58 nach dem Minimum)` = 0,7 ±0,1 s. Sprünge bleibt 0.
+5. **Override:** **Num 1** drücken: Output „SetSpeedOverride: true“, Zeitreihe zeigt Tempo 110 für 0,5 s, danach stetiges Abfallen zum Eingabeziel; Sprünge bleibt 0.
+6. **Nicht markierter Sprung:** **Num 2** drücken: Output „… true“, Sprünge steigt um ≥ 1, Spitze > 600.
+7. **BlendFromCurrent(1,0):** W halten (60), **Num 3** drücken (W weiter halten, Kamera ruhig oder drehend), dann W loslassen (innerhalb 1 s): Output `t(Tempo < 1)` = 1,0 ±0,1 s (ab Loslassen), stetig, Sprünge 0. Wiederholung mit gedrehter Kamera beim Drücken von V.
+   **7b (Retargeting, Runde 2):** Num 3, dann 3 s gleichmäßig die Kamera drehen (W gehalten), dann loslassen: Blend endet nach ≤ 1 s ab Scharfstellen, Richtung folgt der Kamera ohne Rückstand.
+   W2-Test: Num 1 drücken und gleich danach Num 3 (Override läuft 0,5 s): Blend darf nicht verspätet nach dem Override starten; nach > 1 s W loslassen → normale Abbremsung (`t(Tempo < 1)` ≈ 0,6 s).
+8. **3D-Override ohne Richtung:** schräg nach oben fliegen (Kamera hoch, W), **Num 1** → Zeitreihe zeigt v mit positiver Y-Komponente (Stoss schräg nach oben, Betrag 110). Im Schweben: Stoss in Kamerarichtung.
 9. **Respawn 10×:** 10× schnell Command Bar (Client): `game.Players.LocalPlayer.Character.Humanoid.Health = 0`; danach im Explorer unter dem HumanoidRootPart genau je eine `FlightLinearVelocity`, `FlightAlignOrientation`, `FlightAttachment`.
 10. **Respawn mit T-018:** 5 Playtest-Starts mit sofortigem Match-Countdown und 5× `Health = 0`: keine „Infinite yield“-Warnung aus `FlightController`/`FlightCamera`; nach jedem Respawn Steuerung + Kamera testen. Die neue `warn`-Meldung („Charakter nach 5 s unvollstaendig“) darf nicht erscheinen.
 11. **Console:** keine Errors/Warnings (auch keine aus `FlightDebugTools`).
 
+
+### Review-Runde 2: Behebung
+- **R1** Retargeting startet die Dauer **nicht** mehr neu: der Blend endet spätestens `duration` nach dem Scharfstellen, die Rate wird
+  nur erhöht: `rate = max(alt, Abstand / duration)`. Begründung Obergrenze: Abstand ≤ ca. 2 × Höchsttempo (Umkehr 60 → −60 = 120),
+  also Rate ≤ 120 / duration; unter 600 Studs/s² für duration ≥ 0,2 s (bei 1,0 s: ≤ 120). Kein Tiefpass beim Lenken mehr. Hinweis:
+  Wurde der Blend früher scharf als das Ziel sich ändert, kann er vor dem Erreichen des Ziels enden; der Rest läuft mit der Standardrate
+  (stetig). Kommentar an `BlendFromCurrent` korrigiert. **Neuer Prüfschritt 7b:** Num 3 drücken, 3 s lang bei gehaltenem W gleichmäßig die
+  Kamera drehen, dann W loslassen: der Blend ist nach spätestens 1 s ab Scharfstellen beendet; die Flugrichtung folgt der Kamera ohne
+  merklichen Rückstand (Zeitreihe: Richtung von v folgt Kamera).
+- **R2** Mess-Zeitreihe zeigt jetzt Soll- **und** Ist-Tempo (`AssemblyLinearVelocity`). Schritt 4: S drücken und W im selben Moment
+  loslassen (kurzes gleichzeitiges Halten oder eine Lücke verfälscht die 0,7 s; Toleranz beachten).
+- **R3** Debug-Tasten auf Numpad 1–4 umgelegt (siehe oben; Prüfanleitung angepasst; Laptop ohne Numpad: in `InputConfig.Debug` umlegen).
+- **R4** `%.1f` für `MeasureArmSeconds`. **R5** warn-Text nennt die maximale Wartezeit (2 × `CharacterWaitTimeout`).
 ### Ergebnis pro Kriterium
 Alle 11 Kriterien: **nicht geprüft** (kein Playtest möglich). Nur der Rojo-Build wurde geprüft (erfolgreich).
 

@@ -219,9 +219,10 @@ local function step(dt: number)
 				current.blend = nil
 				blend = nil
 			elseif (target - blend.refTarget).Magnitude > FlightConfig.Blend.RetargetThreshold then
-				-- Ziel hat sich deutlich geaendert (Loslassen, Zustandswechsel): Rate neu, volle Dauer ab jetzt.
-				blend.rate = distance / blend.duration
-				blend.expiresAt = now + blend.duration
+				-- Ziel hat sich deutlich geaendert (Loslassen, Zustandswechsel): Rate nur ERHOEHEN, Ende bleibt
+				-- unveraendert (spaetestens `duration` nach dem Scharfstellen). Obergrenze der neuen Rate ist
+				-- Abstand / duration (<= ca. 2 * Hoechsttempo / duration, bei duration >= 0,4 s unter 600).
+				blend.rate = math.max(blend.rate or 0, distance / blend.duration)
 				blend.refTarget = target
 			end
 		end
@@ -276,7 +277,7 @@ local function setup(character: Model)
 		return
 	end
 	if humanoid == nil or root == nil then
-		warn("FlightController: Charakter nach " .. timeout .. " s unvollstaendig (Humanoid/HumanoidRootPart fehlt), kein Flug")
+		warn("FlightController: Charakter nach bis zu " .. timeout * 2 .. " s unvollstaendig (Humanoid/HumanoidRootPart fehlt), kein Flug")
 		return
 	end
 
@@ -428,8 +429,9 @@ end
 -- * Scharfstellen: erst im ersten Frame, in dem der Abstand zum Ziel > FlightConfig.Blend.ArmThreshold ist
 --   (spaetestens `duration` nach dem Aufruf; ohne solchen Frame verfaellt der Blend wirkungslos).
 -- * Aendert sich das Ziel waehrend des Blends um > FlightConfig.Blend.RetargetThreshold (Loslassen, Zustandswechsel),
---   wird die Rate neu berechnet (Abstand / duration) und die Dauer beginnt von vorn. Kleine Aenderungen (Kameradrehung)
---   lassen die Rate unveraendert.
+--   wird die Rate nur ERHOEHT (max(alt, Abstand / duration)); das Ende bleibt `duration` nach dem Scharfstellen, der
+--   Blend wird nie verlaengert (kein Tiefpass beim Lenken). Danach gilt wieder die Standardrate. Wurde der Blend frueher
+--   scharf als das Ziel sich aendert, kann er vor dem Erreichen des Ziels enden; der Rest laeuft mit Standardrate (stetig).
 -- * Waehrend eines Overrides startet der Blend nicht; er verfaellt `duration` nach dem Aufruf, auch wenn der Override
 --   laenger dauert. Ein Aufruf loescht eine laufende Auslauf-Rate (endRate) und ersetzt einen laufenden Blend.
 -- * Vorrang der Rate: Auslauf-Rate (endRate) > Blend > Provider-/Standard-Rate.
