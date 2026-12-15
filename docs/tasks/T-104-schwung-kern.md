@@ -1,6 +1,6 @@
 # T-104: Schwung-Kern im FlightController (Blend, Impulse, Sprung-Zähler)
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-104-schwung-kern
 - **Abhängig von:** T-002 (gemerged). Muss **vor** T-101 gemerged sein.
@@ -275,3 +275,77 @@ den PR-Text vermerkt. T-002-Review-Punkt 4 (NaN/negativ) ist behoben (Z. 371-380
 W1-W3 beheben. Danach einen Playtest mit den Schritten 1-11 machen, besonders: Kriterium 7 mit **drehender** Kamera
 beim Aufruf, `BlendFromCurrent` während eines laufenden Overrides (W2), 10× Respawn und Script Analysis der fünf
 Lua-Dateien.
+
+### Runde 2 (2026-12-15)
+Urteil: **ÄNDERUNGEN NÖTIG** (ein wichtiger Mangel, sonst klein)
+
+Geprüft: `git diff df2e5ac..07a58e6` (Controller, Kamera, neues FlightDebugTools, init.client, FlightConfig, InputConfig,
+Task-Datei). **Wieder kein Studio-MCP:** Ich habe nur statisch geprüft, ohne Playtest und ohne Script Analysis.
+
+**Was behoben ist:**
+- **W2** ist behoben. Der Verfall eines nie gestarteten Blends wird jetzt vor dem Scharfstellen und auch während
+  eines Overrides geprüft (Z. 192-197).
+- **W3** ist behoben. Die Testhilfen laufen über Tasten im laufenden Modul, der require-Weg fällt weg, und es gibt eine
+  Mess-Aufzeichnung.
+- **K1-K5** und **K7** sind behoben.
+- Neue Verstösse gegen CLAUDE.md habe ich nicht gefunden: `--!strict`, Services oben, Werte in Config, Ownership
+  eingehalten. Neu im shared-Bereich sind `FlightConfig.Blend.*`, `FlightConfig.Debug.*` und `InputConfig.Debug.*`;
+  das ist für den PR-Text vermerkt.
+- **W1** ist nur teilweise behoben. Das Scharfstellen bei 5 Studs/s löst den Fall „winzige Rate beim Aufruf“, aber
+  das neue Retargeting bringt einen neuen Fehler (siehe R1).
+
+**Antworten auf die Prüffragen:**
+- **Endlose Verlängerung durch Retargeting: ja.** Details in R1. Echte Sprünge entstehen dadurch nicht: Die Rate
+  bleibt Abstand/Dauer, bei 1 s also höchstens etwa 2 × Höchsttempo/s und damit unter 600.
+- **Kollision der Debug-Tasten Z/C/V/B mit der GDD-Tabelle: nein.** Belegt sind WASD, Leertaste, LStrg, LShift, Q, X, R
+  und LAlt. Für den Kampf reserviert sind E, F und die Maustasten, für die Interaktion ist G vorgeschlagen (F34). P ist
+  ebenfalls frei. Siehe aber R3.
+- **Nur in Studio aktiv: ja.** Bei `ShowOverlay = false` (also nicht in Studio) gibt `Start()` sofort zurück, ohne eine
+  Verbindung anzulegen. In Studio bleiben die zwei Verbindungen auf Modul-Ebene bestehen. Das Skript liegt in
+  StarterPlayerScripts und wird beim Respawn nicht neu gestartet, dadurch wächst nichts an. Kein Leck.
+- **Prüfanleitung ausführbar: im Wesentlichen ja.** Die Messung startet beim ersten Eingabewechsel, Blend-Test per V bei
+  gehaltenem W und dann Loslassen funktioniert. Einschränkungen siehe R2.
+
+#### Mängel
+**wichtig:**
+- **R1** src/client/Movement/FlightController.luau:221-225 – Das Retargeting startet bei jeder Zieländerung über
+  5 Studs/s die volle Dauer neu und setzt die Rate auf aktueller Abstand / duration. Zwei Folgen:
+  1. **`refTarget` ändert sich nur beim Retargeting.** Kleine Zieländerungen summieren sich deshalb auf. Bei einer
+     gleichmässigen Kameradrehung (bei 60 Studs/s reichen ~5° Drehung für 5 Studs/s) gibt es fortlaufend ein Retargeting.
+  2. **Der Blend endet dann nicht mehr.** Er läuft weiter, solange der Spieler lenkt (oder W/S wechselt), und wirkt wie
+     ein Tiefpass mit der Zeitkonstante `duration`. Bei einem Schwenk von 45°/s bei 60 Studs/s wandert das Ziel mit
+     ~47 Studs/s. Der Rückstand pendelt sich bei ~47 Studs/s ein, die Flugrichtung hinkt also grob 45° hinter der
+     Kamera her. Ohne Blend gilt die Rate 171 Studs/s², mit praktisch null Rückstand. Wird der Blend früh scharf
+     (Abstand knapp > 5), ist die Rate anfangs nur ~5 Studs/s².
+
+  Das betrifft genau die Nutzer der Schnittstelle: T-101 (Abheben), T-102 (Ausklinken/Einklappen) und T-103. Dort
+  lenkt der Spieler fast immer mit der Kamera. Der Kommentar Z. 430-432 und die Umsetzung („Kleine Zieländerungen
+  (Kameradrehung) ändern die Rate nicht“) stimmen nicht.
+
+  *Lösung (Vorschlag):* Die Dauer beim Retargeting **nicht** neu starten; der Blend endet spätestens `duration` nach dem
+  Scharfstellen. Die Rate beim Retargeting nur **erhöhen**:
+  `rate = max(blend.rate, distance / duration)`. Optional als Untergrenze ab dem Scharfstellen die Standardrate des
+  Zustands × Faktor. Damit ist der Blend zeitlich begrenzt und nie träger als beim Start. Kriterium 7 bleibt erfüllt,
+  weil der Blend erst beim Loslassen scharf wird. Falls der Neustart beim Loslassen gewollt bleibt: höchstens einmal
+  neu starten oder eine Obergrenze für die Gesamtdauer (z. B. `Blend.MaxTotalFactor` × duration) setzen. Zusätzlicher
+  Prüfschritt: V, dann 3 s lang gleichmässig die Kamera drehen bei gehaltenem W, dann loslassen. Erwartung: Der Blend
+  ist nach spätestens `duration` ab dem Scharfstellen beendet, die Flugrichtung folgt der Kamera ohne merklichen Rückstand.
+
+**klein:**
+- **R2** src/client/Movement/FlightDebugTools.luau:123 – Gemessen wird nur das **Soll**-Tempo (`GetSpeed`). Kriterium 1
+  (aus T-002) meint das tatsächliche Tempo. Hängt die Physik nach, wird das nicht erkannt. *Lösung:* zusätzlich
+  `root.AssemblyLinearVelocity.Magnitude` aufzeichnen und ausgeben. Prüfschritt 4 (W → S): Die Messung startet beim
+  ersten Wechsel. Wer kurz W **und** S gleichzeitig hält (Ziel 0, Rate 100) oder zwischen Loslassen und Drücken eine
+  Lücke lässt, verfälscht die 0,7 s. In der Anleitung „S drücken und W im selben Moment loslassen; Toleranz beachten“
+  ergänzen.
+- **R3** src/shared/Data/InputConfig.luau:75-78 – Z/C/V/B sind heute frei. Es sind aber naheliegende Kandidaten für
+  spätere Skill-/Kampftasten (GDD Kampf/Charaktere). In Studio würden sie dann doppelt auslösen. *Lösung:* Kommentar
+  „bei Belegung von Skill-Tasten neu prüfen“ oder Debug-Tasten auf F-Tasten/Numpad legen.
+- **R4** src/client/Movement/FlightDebugTools.luau:45-49 – `%d` mit `MeasureArmSeconds` wirft einen Fehler, sobald der
+  Wert keine ganze Zahl ist (Tuning-Wert). *Lösung:* `%.1f` verwenden.
+- **R5** FlightController.luau / FlightCamera.luau, `warn` bei Timeout – Der Text sagt „nach 5 s“. Die beiden
+  `WaitForChild` laufen aber nacheinander, die Wartezeit kann bis 10 s sein. Rein kosmetisch.
+
+#### Für den Menschen vor dem Merge
+R1 beheben. Danach Playtest mit den Schritten 1-11 und dem zusätzlichen Kameradreh-Schritt aus R1. Script Analysis
+für alle sechs Lua-Dateien prüfen.
