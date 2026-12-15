@@ -36,6 +36,9 @@ local FlightController = {}
 -- "Schweben" | "Flug" | "Override" oder ein vom Ziel-Provider gesetzter Name (z. B. "Bodengang", "Segel").
 export type State = string
 
+-- Schwung, auf den ein Override-Auslauf zurueckkehrt (T-004 Schub): Ueberschuss ueber Move.BaseSpeed in `direction`.
+type ExitHold = { direction: Vector3, excess: number }
+
 -- Vorgabe eines Zustands-Moduls pro Frame (siehe SetTargetProvider).
 export type TargetSpec = {
 	target: Vector3, -- Zielgeschwindigkeit (Welt, Studs/s)
@@ -67,8 +70,9 @@ local session: {
 	overlay: FlightDebugOverlay.Overlay?,
 	currentVelocity: Vector3,
 	facing: Vector3, -- horizontale, normierte Blickrichtung
-	override: { velocity: Vector3, expiresAt: number, endRate: number?, fresh: boolean }?,
+	override: { velocity: Vector3, expiresAt: number, endRate: number?, hold: ExitHold?, fresh: boolean }?,
 	exitRate: number?, -- Auslauf-Rate nach einem Override, gilt bis das Eingabe-Ziel erreicht ist
+	exitHold: ExitHold?, -- Schwung, auf den der Auslauf zurueckkehrt (T-004); gilt nur, solange exitRate gesetzt ist
 	blend: { duration: number, armUntil: number, expiresAt: number?, rate: number?, refTarget: Vector3 }?,
 	pendingInstant: { velocity: Vector3, impulse: boolean }?, -- sofortige Aenderung, wird im naechsten step angewandt
 	state: State,
@@ -191,6 +195,9 @@ local function step(dt: number)
 	local previous = current.currentVelocity
 	local now = os.clock()
 	local isImpulse = false
+	if current.exitRate == nil then
+		current.exitHold = nil -- Auslauf beendet oder abgebrochen: der gemerkte Schwung gilt nicht mehr
+	end
 
 	-- Sofortige Aenderungen (ApplyImpulse / Debug-Sprung) vor der Rampe anwenden.
 	local pending = current.pendingInstant
@@ -242,6 +249,7 @@ local function step(dt: number)
 		-- Override-Ende: weiche Rampe ab dem Override-Tempo, optional mit eigener Auslauf-Rate.
 		current.override = nil
 		current.exitRate = override.endRate
+		current.exitHold = override.hold
 		override = nil
 	end
 
@@ -320,12 +328,17 @@ local function step(dt: number)
 			end
 
 			-- Im Schwung-Modus ist das Rampenziel hoechstens das Grundtempo (W + Leertaste = 60, kein Saegezahn ueber 60).
+			-- Auslauf eines Overrides mit gemerktem Schwung (T-004 Schub): Ziel ist der gemerkte Schwung in der Override-Richtung
+			-- (Grundtempo + Ueberschuss) statt des Eingabeziels; danach uebernimmt das Schwung-Modell. Nicht bei Zustands-Ziel.
+			local hold = if exitRate then current.exitHold else nil
 			local rampTarget = target
-			if momentumMode and target.Magnitude > FlightConfig.Move.BaseSpeed then
+			if hold and hold.excess > 0 and not providerActive then
+				rampTarget = hold.direction * (FlightConfig.Move.BaseSpeed + hold.excess)
+			elseif momentumMode and target.Magnitude > FlightConfig.Move.BaseSpeed then
 				rampTarget = target.Unit * FlightConfig.Move.BaseSpeed
 			end
 			current.currentVelocity = moveToward(velocity, rampTarget, rate * dt)
-			if exitRate and current.currentVelocity == target then
+			if exitRate and current.currentVelocity == rampTarget then
 				current.exitRate = nil
 			end
 			-- Hoehe -> Tempo nur bei aktiver Vorwaerts-/Seiten-/Rueckwaerts-Eingabe (ohne Eingabe bremst das Ausgleiten immer).
@@ -437,6 +450,7 @@ local function setup(character: Model)
 		facing = initialFacing,
 		override = nil,
 		exitRate = nil,
+		exitHold = nil,
 		blend = nil,
 		pendingInstant = nil,
 		accel = 0,
@@ -490,9 +504,21 @@ end
 -- Auslauf-Rate, bis das Ziel erreicht ist (Haken: FlightConfig.Dash.EndDecel, T-007).
 -- speed = 0 ist KEINE sanfte Vollbremsung: es setzt das Tempo hart auf 0 (als Impuls markiert). Die Bremse
 -- kommt als Verzoegerungsrate (T-006), z. B. ueber SetTargetProvider.
+-- `endExcess` (nur mit `endRate`, T-004 Schub): gemerkter Ueberschuss (Studs/s ueber Move.BaseSpeed, >= 0). Statt auf das
+-- Eingabeziel laeuft der Auslauf dann mit endRate auf Move.BaseSpeed + endExcess in der Override-Richtung und geht danach ins
+-- Schwung-Modell ueber ("kehrt zum gespeicherten Schwung zurueck, nie darueber"). Bei endExcess = 0 gilt wie ohne den
+-- Parameter das Eingabeziel. Zustands-Ziele (Segelabstieg) haben Vorrang; dort gilt endExcess nicht.
+-- K5-VERTRAG (T-106): Ohne `endRate` laeuft ein Override ueber das Ueberschuss-Regime aus (110 -> 85 in 1 s, danach bis zu
+-- 5 s Schwung bis 60). Manoever, die keinen Schwung aufbauen duerfen (Schub, Haken), MUESSEN `endRate` uebergeben.
 -- Ein neuer Aufruf ersetzt einen laufenden Override. Gibt false zurueck, wenn kein Charakter aktiv ist oder ein
--- Argument ungueltig ist (NaN/unendlich, speed < 0, duration <= 0, endRate <= 0).
-function FlightController.SetSpeedOverride(speed: number, duration: number, direction: Vector3?, endRate: number?): boolean
+-- Argument ungueltig ist (NaN/unendlich, speed < 0, duration <= 0, endRate <= 0, endExcess < 0 oder ohne endRate).
+function FlightController.SetSpeedOverride(
+	speed: number,
+	duration: number,
+	direction: Vector3?,
+	endRate: number?,
+	endExcess: number?
+): boolean
 	local current = session
 	if current == nil or not current.active then
 		return false
@@ -506,6 +532,9 @@ function FlightController.SetSpeedOverride(speed: number, duration: number, dire
 	if direction ~= nil and not isFiniteVector(direction) then
 		return false
 	end
+	if endExcess ~= nil and not (endRate ~= nil and isFinite(endExcess) and endExcess >= 0) then
+		return false
+	end
 
 	local dir: Vector3
 	if direction and direction.Magnitude > DIRECTION_EPSILON then
@@ -516,7 +545,8 @@ function FlightController.SetSpeedOverride(speed: number, duration: number, dire
 		local camera = workspace.CurrentCamera
 		dir = if camera then camera.CFrame.LookVector else current.facing
 	end
-	current.override = { velocity = dir * speed, expiresAt = os.clock() + duration, endRate = endRate, fresh = true }
+	local hold: ExitHold? = if endExcess ~= nil then { direction = dir, excess = endExcess } else nil
+	current.override = { velocity = dir * speed, expiresAt = os.clock() + duration, endRate = endRate, hold = hold, fresh = true }
 	current.exitRate = nil
 	return true
 end
@@ -528,6 +558,41 @@ function FlightController.ClearSpeedOverride()
 		session.override = nil
 		session.exitRate = nil
 	end
+end
+
+-- Gehaltener Schwung (T-004 Schub): Ueberschuss (Studs/s ueber Move.BaseSpeed) und Richtung, OHNE den Schub-Anteil eines
+-- laufenden oder auslaufenden Overrides mit endExcess (sonst wuerde Schub-Spammen Schwung aufbauen). Sonst der Ueberschuss
+-- des aktuellen (bzw. wartenden Impuls-)Tempos. (0, Nullvektor) ohne aktive Flug-Session.
+function FlightController.GetHeldMomentum(): (number, Vector3)
+	local current = session
+	if current == nil or not current.active then
+		return 0, Vector3.zero
+	end
+	local override = current.override
+	if override and override.hold then
+		return override.hold.excess, override.hold.direction
+	end
+	local exitHold = if current.exitRate then current.exitHold else nil
+	if exitHold then
+		return exitHold.excess, exitHold.direction
+	end
+	local pending = current.pendingInstant
+	local velocity = if pending then pending.velocity else current.currentVelocity
+	local direction = if velocity.Magnitude > DIRECTION_EPSILON then velocity.Unit else Vector3.zero
+	return Momentum.GetExcess(velocity), direction
+end
+
+-- Normierte Richtung der aktuellen Bewegungseingabe (kamerarelativ, 3D wie im Flug); Nullvektor ohne Eingabe.
+function FlightController.GetInputDirection(): Vector3
+	local camera = workspace.CurrentCamera
+	if camera == nil then
+		return Vector3.zero
+	end
+	local target = computeTarget(camera, FlightInput.GetMove())
+	if target.Magnitude < DIRECTION_EPSILON then
+		return Vector3.zero
+	end
+	return target.Unit
 end
 
 -- BlendFromCurrent(duration): fuer `duration` s gilt als Rampenrate |currentVelocity - Ziel| / duration.

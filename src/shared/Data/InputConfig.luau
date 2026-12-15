@@ -37,6 +37,9 @@ export type DebugBindings = {
 	MomentumLog: Enum.KeyCode,
 	TestMomentumHorizontal: Enum.KeyCode,
 	TestMomentumLook: Enum.KeyCode,
+	TestBoostOnMomentum: Enum.KeyCode,
+	TestBoostOnDive: Enum.KeyCode,
+	RefillBoostEnergy: Enum.KeyCode,
 }
 
 export type InputConfig = {
@@ -84,6 +87,9 @@ local config: InputConfig = {
 		MomentumLog = Enum.KeyCode.KeypadFive, -- Schwung-Log (Ueberschuss, Verfall, Kurvenkosten, Hoehe) an/aus (T-106)
 		TestMomentumHorizontal = Enum.KeyCode.KeypadSix, -- Impuls: Debug.TestMomentumSpeed waagrecht in Blickrichtung (T-106)
 		TestMomentumLook = Enum.KeyCode.KeypadSeven, -- Impuls: Debug.TestMomentumSpeed in Kamera-Blickrichtung inkl. Neigung (T-106)
+		TestBoostOnMomentum = Enum.KeyCode.KeypadEight, -- Impuls Debug.TestMomentumSpeed in Blickrichtung + sofortiger Schub (T-004)
+		TestBoostOnDive = Enum.KeyCode.KeypadNine, -- Impuls Debug.TestDiveSpeed in Blickrichtung + sofortiger Schub (T-004)
+		RefillBoostEnergy = Enum.KeyCode.KeypadZero, -- Schubenergie voll auffuellen (T-004)
 	}),
 
 	StickDeadzone = 0.15, -- Anteil 0..1 des Stick-Ausschlags -- Tuning (P)

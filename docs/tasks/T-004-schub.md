@@ -1,6 +1,6 @@
 # T-004: Schub und Schubenergie (Flug, Bodengang, Segelabstieg)
 
-- **Status:** geplant
+- **Status:** umgesetzt
 - **Owner:** Patrick
 - **Branch:** feature/T-004-schub
 - **Abhängig von:** T-105 (Boden-Schwung und waagrechter Boden-Impuls; bringt T-101–T-104 und T-106 mit)
@@ -54,7 +54,7 @@ Sprung-Zähler aus T-104 vor jedem Test zurücksetzen; er muss bei allen Kriteri
 - [ ] Flug, Shift im Stand: Schub geht in Kamera-Blickrichtung (auch schräg nach oben); danach stetig auslaufen bis Schweben.
 - [ ] Bodengang, Shift während W: waagrechtes Tempo 110 ±5 Studs/s für 0,6 ±0,05 s, danach stetiger Abbau auf 16 ±1 in 0,95 ±0,15 s; Zustand bleibt `Ground`, Höhe ändert sich auf ebenem Boden um < 1 Stud.
 - [ ] Bodengang, Shift mit Kamera steil nach oben: Stoss bleibt waagrecht (kein Abheben).
-- [ ] Segelabstieg (Segeln, ohne W/S), Shift: waagrecht 110 ±5 Studs/s für 0,6 s, Vertikaltempo bleibt −12 ±1 Studs/s, danach stetig zurück auf 20 in 1,2 ±0,2 s; Zustand bleibt `Descent`.
+- [ ] Segelabstieg (Segeln, ohne W/S), Shift: waagrecht 110 ±5 Studs/s für 0,6 s, Vertikaltempo bleibt −12 ±1 Studs/s, danach stetig zurück auf 20 in 1,5 ±0,2 s (Rate `Dive.RecoverRate` = 60 Studs/s²: (110 − 20) / 60; die Annahme „≈ 75“ im Umfang gilt für den früheren Wert); Zustand bleibt `Descent`.
 - [ ] Einzeltipp Leertaste (Ausklinken) direkt nach einem Schub im Segelabstieg: Schub endet, Übergang in den Flug mit Schwung wie in T-102.
 - [ ] Energie startet bei 100; jeder Schub (egal in welchem Zustand) senkt sie um genau 25.
 - [ ] Nach 4 Schüben in Folge (Energie 0) löst ein 5. Shift-Druck nichts aus.
@@ -79,10 +79,104 @@ In `src/shared/Data/FlightConfig.luau`:
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+Branch `feature/T-004-schub` (gestapelt auf T-105, Commit db0874a). **Nicht im Studio getestet** (kein Studio-MCP, Vorgabe);
+verifiziert wurde statisch (Code gegen Config/Schnittstellen gelesen, `rojo build` fehlerfrei). Alle Akzeptanzkriterien
+sind daher **offen** und brauchen den manuellen Playtest nach der Anleitung unten.
+
+### Geänderte Dateien
+- `src/client/Movement/Boost.luau` (neu): Energie, Auslösung je Zustand, Regeneration, Attribute `BoostEnergy`/`IsBoosting`.
+- `src/client/Movement/FlightController.luau`: `SetSpeedOverride(..., endRate?, endExcess?)` (neu: Rückkehr auf gehaltenen
+  Schwung), `GetHeldMomentum()`, `GetInputDirection()`; K5-Vertrag im Kommentar.
+- `src/client/Movement/FlightInput.luau`: `OnActionPressed(action, callback)`; Boost-Taste (Tastatur) meldet `NotifyActionPressed("Boost")`.
+- `src/client/Movement/FlightDebugOverlay.luau`: `AddExtraProvider` (Zeile „Schub: Energie x/100 aktiv: ja/nein“).
+- `src/client/Movement/FlightDebugTools.luau`: Schub startet eine Messung („Schub“), Numpad 8/9/0 (siehe unten).
+- `src/client/init.client.luau`: `Boost.Start()` (zwischen `MovementState.Start()` und `FlightController.Start()`).
+- `src/shared/Data/FlightConfig.luau` (shared): `Boost.GroundSpeed`, `Boost.MomentumBonus`, `Debug.TestDiveSpeed`, Asserts.
+- `src/shared/Data/InputConfig.luau` (shared): Debug-Tasten `TestBoostOnMomentum` (Numpad 8), `TestBoostOnDive` (Numpad 9), `RefillBoostEnergy` (Numpad 0).
+- Nicht angefasst: `GroundMovement`, `Descent`, `MovementState`, `Momentum`, HUD (`BoostEnergyBar` ist Fabians Bereich).
+
+### Kernentscheidungen
+- **K5 (Override-Vertrag):** Schub ruft `SetSpeedOverride` immer mit `endRate` auf (Flug: `Move.BaseSpeed / Move.AccelTime` = 171 Studs/s²,
+  Segelabstieg: `Dive.RecoverRate`). Damit läuft der Override nie ins Überschuss-Regime aus (kein ≈ 5 s Schwung).
+  Für „zurück auf den gespeicherten Schwung“ gibt es den neuen Parameter `endExcess`: Der Auslauf läuft mit `endRate` auf
+  `BaseSpeed + endExcess` in Schub-Richtung (statt auf das Eingabeziel) und geht dann ins Schwung-Modell über. `endExcess = 0` =
+  altes Verhalten (Eingabeziel). Das ist abwärtskompatibel (Haken T-007 kann dasselbe Muster nutzen).
+- **Gehaltener Schwung ohne Schub-Anteil:** `GetHeldMomentum()` liefert während des Schubs und seines Auslaufs den *gespeicherten*
+  Überschuss, nicht das aktuelle Tempo. Spammen (Schub während des Auslaufs des vorigen) startet daher nie auf einem Schub-Rest.
+- **Flug-Tempo:** `min(max(Boost.Speed, 60 + gehaltener Überschuss + MomentumBonus), MaxDiveSpeed + MomentumBonus)`: 110 ohne
+  Schwung, 110 bei 85, 115 bei 100. Der Deckel 115 ist aus bestehenden Werten abgeleitet (kein neuer Config-Wert).
+- **Richtungswechsel kostet Schwung:** Zeigt die Schub-Richtung anders als der gehaltene Schwung, wird der gespeicherte Überschuss mit
+  `exp(−TurnExcessLossPerRad × Winkel)` gemindert (wie eine Kurve). Sonst wäre Schub eine kostenlose Kehrtwende mit vollem Schwung.
+- **Segelabstieg:** waagrechter Stoss in Segel-Richtung (Kamera + A/D, W/S ändern sie nicht), Sinkrate bleibt (aus dem Soll-Vektor).
+  Das Gesamttempo bleibt ≤ `MaxDiveSpeed + MomentumBonus` (115): im Sturz (64 Studs/s sinken) wird der waagrechte Anteil auf
+  ≈ 95 begrenzt statt 110 (Gesamt 127 wäre über dem Sturz-Deckel). Nie langsamer als das aktuelle waagrechte Tempo.
+  Ende: `Dive.RecoverRate` (60 Studs/s²) statt der im Task genannten ≈ 75 → Rückkehr 110 → 20 dauert 1,5 s statt 1,2 s
+  (Kriterium oben entsprechend angepasst). Ein Wert 75 wäre `Dive.RecoverRate` anzuheben, nicht Teil dieses Tasks.
+- **Bodengang:** `GroundMovement.SetImpulse(max(GroundSpeed, aktuelles Soll), Eingaberichtung | horizontale Kamera, Duration, nil)`; Abbau
+  mit `Walk.OverspeedDecel` (100 → 94 / 100 = 0,94 s). Zustand und Schwerkraft unverändert; Kante → Auffangen (T-102).
+- **Energie/Regeneration:** Kosten beim Start (Flanke Shift), kein Teil-Schub, keine Auslösung während eines Schubs. Regeneration
+  beginnt `RegenDelay` nach dem **Ende** des Stosses (Annahme: „nach dem letzten Schub“ = Ende), nicht währenddessen. Respawn setzt
+  voll. Zustandswechsel beendet den Schub (kein Erstatten), Tempo bleibt als Schwung (`ClearSpeedOverride`; Bodengang-Override
+  räumt `GroundMovement.Exit` auf).
+- **Absolute Klemme** 150 gilt unverändert (`Momentum.ClampAbsolute` in Flug und Boden).
+
+### Exploit-Überlegungen (Balance 4v4)
+- **Schub-Ketten:** nie Aufbau: gehaltener Schwung wird ohne Schub-Anteil gelesen; Start nur nach Ende des Stosses; 4 Schübe leeren die
+  Energie, Regeneration 15/s (Schub-Uptime ≈ 36 %).
+- **Deckel:** Flug max. 115 (nur auf Schwung 100), Segelabstieg Gesamttempo ≤ 115, danach Verfall `FastExcessDecay` (25/s²) über 100.
+  Der Verfall pausiert nur während der 0,6 s des Stosses (GDD: „pausiert den Verfall“); danach geht es auf den gespeicherten Wert, nicht darüber.
+- **Zustandswechsel als „Waschen“ des Schub-Tempos** (Schub, dann Doppeltipp/Ausklinken): das 110er-Tempo bleibt als Überschuss, wird aber
+  im Segelabstieg mit 60 Studs/s² und im Flug über 100 mit 25 Studs/s² abgebaut; der Gewinn ist auf wenige Zehntelsekunden begrenzt.
+- **Energie-Exploit:** clientseitig manipulierbar (Attribut, Code) – Server-Prüfung fehlt bewusst bis T-012 (siehe Notizen). Die
+  absolute Klemme (150) und die T-012-Tempoprüfung begrenzen den Schaden eines Cheaters unabhängig von der Energie.
+
+### Manuelle Prüfanleitung (Studio, Overlay an; Rojo läuft; vor jedem Test **P** = Sprung-Zähler zurücksetzen)
+Jeder Schub startet im Output eine Messung `[Messung Schub]` (t = 0 ist der Schub-Start, Soll/Ist alle 0,1 s). Overlay-Zeile
+„Schub: Energie x/100 aktiv: ja/nein“. Numpad: **8** = Schwung-Impuls 85 in Blickrichtung + sofort Schub, **9** = Impuls 100 + sofort
+Schub (beide nur im Flug), **0** = Energie voll. Hilfen: Numpad 6/7 (Impuls 85), Numpad 5 (Schwung-Log).
+
+| # | Vorgehen | Erwartung |
+|---|---|---|
+| 1 | Doppeltipp Leertaste (Flug), W halten bis Tempo 60, P, Shift | Soll t=0,0: 110 ±3; bis t=0,5 konstant 110; ab ≈ 0,6 stetig runter, bei t ≈ 0,9 = 60 ±2; Sprünge 0; Energie 75; `IsBoosting` während 0–0,6 s |
+| 2 | Flug, W halten, Shift 4× so schnell wie möglich (nach jedem Ende sofort wieder) | Energie 0 nach dem 4. Schub; 0,4 s nach dessen Ende Tempo 60 ±2 und Überschuss-Zeile 0 |
+| 3 | Numpad 0, Flug, W halten, Kamera waagrecht, **Numpad 8** | Soll 110 ±3 für 0,6 s, danach in ≈ 0,1 s auf ≈ 85 (Überschuss ≈ 25, wird dann wie normaler Schwung abgebaut, nie darüber) |
+| 4 | Numpad 0, **Numpad 9** (W halten, Kamera waagrecht) | Soll 115 ±3 für 0,6 s, danach auf ≈ 100, dann mit 25 Studs/s² Richtung 85 |
+| 5 | Flug im Stand (keine Taste), Kamera schräg nach oben, Shift | Richtung der Messung `v=(x,y,z)` schräg nach oben (y > 0), Tempo 110, danach stetig auf 0 (≈ 0,65 s), schwebt; Sprünge 0 |
+| 6 | Bodengang (Spawn), W halten bis 16, P, Shift | Soll 110 ±5 für 0,6 s, dann Abbau auf 16 ±1 in 0,95 ±0,15 s (Messung „Boden“-Zeile `t(Tempo <= 17)`); Zustand `Ground`; Höhe ±< 1; Sprünge 0 |
+| 7 | Bodengang, Kamera steil nach oben, Shift | Stoss waagrecht (`Vertikal` ≈ 0, Höhe konstant), kein Abheben |
+| 8 | Bodengang, Shift in Richtung Kante (Lauf über eine Kante > `Descent.MinHeight`) | Auffangen in den Segelabstieg mit Schwung (kein Stopp) |
+| 9 | Hoch fliegen (≥ 100 Studs), Doppeltipp (Segeln), 0,5 s warten, ohne W/S Shift | Soll waagrecht 110 ±5, Vertikal −12 ±1 für 0,6 s; danach stetig zurück auf (20, −12) in 1,5 ±0,2 s; `MovementState` bleibt `Descent` |
+| 10 | Segelabstieg, W halten (Sturz) bis ≈ 100, Shift | Gesamttempo (Overlay „Tempo“) ≤ 115, danach in < 1 s zurück Richtung 100; Sinkrate bleibt während des Stosses |
+| 11 | Segelabstieg, Shift, dann sofort (nach ≥ 0,35 s Eintritts-Sperre) einmal Leertaste | `IsBoosting` → false, `MovementState` = `Flight`, Tempo stetig (Sprünge 0) |
+| 12 | Flug, Shift, innerhalb von 0,6 s Doppeltipp Leertaste | `IsBoosting` → false, Segelabstieg startet mit ≥ 100 Studs/s Soll (Schwung) |
+| 13 | Energie: Explorer → Players → LocalPlayer (Attribute, Client-Ansicht) | `BoostEnergy` = Overlay-Wert, beginnt bei 100, −25 pro Schub in allen drei Zuständen |
+| 14 | Nach 4 Schüben 5. Shift | nichts: Energie bleibt 0, `IsBoosting` false |
+| 15 | Regeneration nach dem 4. Schub: Overlay beobachten (Stoppuhr ab `IsBoosting` → false) | 0,8 s keine Änderung, danach +15/s, 100 nach 6,7 ±0,2 s (+0,8 s Pause) |
+| 16 | Respawn (ESC → Reset Character) nach einem Schub | Energie wieder 100, `IsBoosting` false |
+| 17 | Output | keine Errors/Warnings |
+| 18 | Chat öffnen (Textfeld aktiv), Shift | kein Schub |
+
+### Ergebnis pro Kriterium
+Alle 15 Kriterien oben: **nicht im Studio geprüft** (Playtest steht aus, siehe Prüfanleitung; Zuordnung: 1 → #1; Kein Aufbau → #2;
+Schub auf Schwung → #3/#4; Stand → #5; Boden → #6/#7; Segeln → #9; Ausklinken → #11; Energie → #13/#14; Regeneration → #15;
+Attribute → #13; Doppeltipp → #12; Respawn → #16; Console → #17). Statisch geprüft: `rojo build` fehlerfrei; Config-Asserts
+(Boost-Werte, Tempi ≤ `AbsoluteMaxSpeed`); keine Magic Numbers im neuen Code (nur `DIRECTION_EPSILON`).
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- **T-012 (Server-Prüfung):** Die Schubenergie ist rein clientseitig und manipulierbar. Der Server begrenzt per Tempo-Prüfung
+  (`Momentum.AbsoluteMaxSpeed` × Toleranz); die höchsten legalen Schub-Tempi sind 115 (Flug/Segel) bzw. 110 (Boden). Optional in T-012:
+  Attribut `IsBoosting`/`BoostEnergy` nicht replizieren (sind nur lokal), Server zählt Schub-Starts nicht – wenn Schub-Missbrauch
+  ein Thema wird, braucht es einen Remote „Boost“ mit Server-Energie (nicht Teil von T-004, hier bewusst nicht gebaut).
+- **T-014 (Tempo-Modifikator):** Zu skalieren sind `Boost.Speed`, `Boost.GroundSpeed`, `Boost.MomentumBonus` und die in `Boost.luau`
+  abgeleitete Obergrenze (`MaxDiveSpeed + MomentumBonus`, dort `maxBoostSpeed()`), damit der Abzug nicht durch Schub umgangen wird.
+- **T-007 (Haken):** kann `SetSpeedOverride(..., endRate, endExcess)` und `FlightController.GetHeldMomentum()` direkt nutzen
+  (Haken kostet 10 % Überschuss: `endExcess = held × 0,9`); `FlightInput.OnActionPressed("Dash", ...)` ist vorhanden.
+- **T-008/T-010 (Controller/Touch):** Boost-Eingabe meldet `FlightInput.NotifyActionPressed("Boost")`; eine Tastenbelegung für Gamepad/Touch fehlt hier bewusst.
+- **`Dive.RecoverRate`** ist 60 (nicht 75 wie im Task-Umfang); Segel-Schub braucht daher 1,5 s zurück. Soll die Rückkehr schneller
+  sein, ist das ein Balancing-Wert (neuer `Boost`-Wert oder `Dive.RecoverRate` anheben).
+- **Hinweise für den PR-Text (shared):** `FlightConfig.Boost.GroundSpeed`/`MomentumBonus`, `Debug.TestDiveSpeed` und Asserts;
+  `InputConfig.Debug` Tasten Numpad 8/9/0; Fabians HUD (`BoostEnergyBar`) liest unverändert `Attributes.BoostEnergy` (Werte-Namen
+  `Boost.MaxEnergy`/`Cost` unverändert). Zusätzlich eine Zeile in `src/client/init.client.luau` (`Boost.Start()`).
 
 ## Review
 <!-- reviewer -->
