@@ -50,7 +50,10 @@ local startedCallbacks: { () -> () } = {}
 -- Schub-Anteil im Tempo ueber Zustandswechsel (R2-1): Das waagrechte Tempo am Boden gilt als "Schub-verunreinigt", solange es ueber
 -- `limit` liegt (Boden-Schub: Tempo VOR dem Stoss, mindestens Walk.Speed; Landung aus einem Flug-/Segel-Schub: Grundtempo +
 -- gespeicherter Schwung). Nur ein Wechsel Boden -> Flug/Segelabstieg mit verunreinigtem Tempo startet einen Schub-Auslauf.
-local carry: { limit: number }? = nil
+-- fast (Haken, T-007): Das Bodentempo stammt (auch) von einem Haken; ein Abheben waehrend des Auslaufs nutzt dann mindestens die
+-- Haken-Auslauf-Rate Dash.EndDecel statt der (langsameren) Schub-Rate des Luft-Zustands.
+local carry: { limit: number, fast: boolean }? = nil
+local carryHoldUntil = -math.huge -- os.clock(); bis dahin loest step() das carry nicht (Haken-Impuls laeuft, Ist-Tempo hinkt einen Frame)
 local lastStored = 0 -- gespeicherter Schwung (Ueberschuss) des letzten Flug-/Segel-Schubs
 local tailUntil = -math.huge -- os.clock(); bis dahin kann ein Flug-/Segel-Schub (Stoss + Auslauf) noch Tempo enthalten
 
@@ -142,7 +145,7 @@ local function triggerGround(): boolean
 	local ok = GroundMovement.SetImpulse(speed, if direction == Vector3.zero then nil else direction, FlightConfig.Boost.Duration, nil)
 	-- Tempo vor dem Stoss merken (ein laufender Schub-Rest zaehlt nicht: dann bleibt die alte Grenze).
 	if ok and carry == nil then
-		carry = { limit = math.max(before, FlightConfig.Walk.Speed) }
+		carry = { limit = math.max(before, FlightConfig.Walk.Speed), fast = false }
 	end
 	return ok
 end
@@ -220,6 +223,46 @@ function Boost.Cancel(heldExcess: number)
 	lastStored = math.min(lastStored, math.max(heldExcess, 0))
 end
 
+-- Haken in der Luft (Flug, Segelabstieg; T-007): Der Haken ersetzt einen laufenden Schub (IsBoosting false, Energie nicht erstattet).
+-- `stored` = gehaltener Schwung nach dem Haken (Ueberschuss ueber Move.BaseSpeed, um Dash.ExcessLoss gemindert), `tailSeconds` =
+-- Stoss + Auslauf. Beides ersetzt die Merker des Schubs (lastStored/tailUntil): Eine Landung waehrend Haken oder Auslauf setzt so
+-- die Grenze (carry) auf Grundtempo + stored, ein spaeteres Abheben uebernimmt das Haken-Tempo nie als Schwung.
+function Boost.NoteDashAir(stored: number, tailSeconds: number)
+	local now = os.clock()
+	endBoost(now)
+	lastStored = math.max(stored, 0)
+	tailUntil = now + math.max(tailSeconds, 0)
+end
+
+-- Haken am Boden (T-007): Wie triggerGround merkt sich das Boden-carry das Tempo VOR dem Stoss (`before`, mindestens Walk.Speed);
+-- ein Abheben mit Haken-Tempo ueber dieser Grenze startet einen Auslauf (Haken-Tempo wird nie Schwung). `holdSeconds` = Stoss-Dauer:
+-- solange laeuft das carry nicht aus (das Ist-Tempo hinkt dem Impuls einen Frame hinterher). Ersetzt einen Boden-Schub.
+function Boost.NoteDashGround(before: number, holdSeconds: number)
+	local now = os.clock()
+	endBoost(now)
+	local existing = carry
+	if existing == nil then
+		carry = { limit = math.max(before, FlightConfig.Walk.Speed), fast = true }
+	else
+		existing.fast = true
+	end
+	carryHoldUntil = now + holdSeconds
+end
+
+-- Zieht Schubenergie fuer ein anderes Manoever (Haken, T-007) ab. false (nichts abgezogen), wenn weniger Energie da ist; Kosten 0
+-- sind immer moeglich und aendern nichts. Die Regeneration startet RegenDelay nach dem Abzug.
+function Boost.SpendEnergy(cost: number): boolean
+	if cost <= 0 then
+		return true
+	end
+	if not alive or energy < cost then
+		return false
+	end
+	setEnergy(energy - cost)
+	lastEndedAt = os.clock()
+	return true
+end
+
 -- Die Kehre (T-006) mindert den gemerkten Schwung des Schubs mit demselben Faktor wie den Ueberschuss im Controller (sonst
 -- umginge Schub -> Kehre -> Landen -> Abheben die Kehre-Kosten ueber lastStored/carry). factor in [0, 1].
 function Boost.ScaleStored(factor: number)
@@ -263,7 +306,7 @@ local function step(dt: number)
 	end
 	-- Boden: ist das Tempo wieder auf die Grenze abgebaut, enthaelt es keinen Schub-Anteil mehr.
 	local pending = carry
-	if pending and not boosting and MovementState.Is("Ground") then
+	if pending and not boosting and now >= carryHoldUntil and MovementState.Is("Ground") then
 		if GroundMovement.GetVelocity().Magnitude <= pending.limit + CARRY_SPEED_EPSILON then
 			carry = nil
 		end
@@ -278,6 +321,7 @@ local function onSession(active: boolean, _humanoid: Humanoid?, _root: BasePart?
 	alive = active
 	lastEndedAt = -math.huge
 	carry = nil
+	carryHoldUntil = -math.huge
 	lastStored = 0
 	tailUntil = -math.huge
 	setBoosting(false)
@@ -307,7 +351,7 @@ local function onStateChanged(newState: string, oldState: string)
 	end
 	if newState == "Ground" then
 		if oldState ~= "Ground" and (boosting or now < tailUntil) then
-			carry = { limit = math.max(FlightConfig.Move.BaseSpeed + lastStored, FlightConfig.Walk.Speed) }
+			carry = { limit = math.max(FlightConfig.Move.BaseSpeed + lastStored, FlightConfig.Walk.Speed), fast = false }
 		end
 		tailUntil = -math.huge
 	elseif rate then
@@ -318,7 +362,8 @@ local function onStateChanged(newState: string, oldState: string)
 				local velocity = FlightController.GetVelocity()
 				local horizontalSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
 				if horizontalSpeed > pendingCarry.limit + CARRY_SPEED_EPSILON then
-					FlightController.StartBoostExit(rate, math.max(pendingCarry.limit - FlightConfig.Move.BaseSpeed, 0))
+					local exitRate = if pendingCarry.fast then math.max(rate, FlightConfig.Dash.EndDecel) else rate
+					FlightController.StartBoostExit(exitRate, math.max(pendingCarry.limit - FlightConfig.Move.BaseSpeed, 0))
 				end
 			end
 		else

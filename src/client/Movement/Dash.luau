@@ -1,0 +1,270 @@
+--!strict
+-- Haken (T-007, GDD "Manoever je Zustand" und "Schwung-Modell & Balance"): kurzer, sehr schneller Ausweich-Dash (Taste Q, Aktion
+-- "Dash"). Clientseitig wie das ganze Movement; eine Server-Pruefung kommt mit T-012 (siehe Task, Notizen). Unverwundbarkeit und
+-- Konter-Haken gehoeren zum Kampf-Feature und sind hier nicht gebaut (Werte stehen ungenutzt in FlightConfig.Dash).
+--
+-- Der Start ist ein als Impuls markierter Sprung auf das Haken-Tempo, das Ende weich ueber die eigene Rate Dash.EndDecel (in allen
+-- Zustaenden gleich):
+--   * Flug:      Tempo Dash.Speed in Richtung der Bewegungseingabe (3D, kamerarelativ, inkl. Steigen/Sinken), ohne Eingabe nach hinten
+--                (von der Kamera weg). FlightController.SetSpeedOverride mit endRate = Dash.EndDecel und endExcess = gehaltener Schwung
+--                x (1 - Dash.ExcessLoss); der Auslauf kehrt in die vorherige Schwung-Richtung zurueck (endOptions.direction), nie
+--                darueber. Ohne Schwung laeuft er auf das Eingabeziel aus.
+--   * Bodengang: nur waagrecht (Steigen-Eingabe wird ignoriert), Tempo Dash.GroundSpeed ueber GroundMovement.SetImpulse (Abbau mit
+--                Dash.EndDecel auf Walk.Speed); der Zustand bleibt Ground.
+--   * Segelabstieg: wie Bodengang waagrecht, die aktuelle Sinkrate bleibt (Gesamttempo hoechstens Momentum.AbsoluteMaxSpeed); der
+--                Zustand bleibt Descent. Der Segel-Provider deckelt waehrenddessen sein Sturz-Ziel (FlightController.GetDashHeldSpeed).
+-- Schwung-Grenzen: Haken baut nie Schwung auf (gehaltener Schwung wird OHNE Haken-Anteil gelesen, FlightController.GetHeldMomentum),
+-- kostet Dash.ExcessLoss davon, ein Zustandswechsel oder eine Landung waehrend Haken/Auslauf uebernimmt nie das Haken-Tempo als Schwung
+-- (Merker in Boost.NoteDashAir/NoteDashGround), Gesamtklemme Momentum.AbsoluteMaxSpeed gilt immer. Ein Haken ersetzt einen laufenden
+-- Schub (IsBoosting false). Kein Haken bei gehaltener/laufender Vollbremsung (Flug) und waehrend einer Kehre.
+--
+-- Zustand fuer andere Systeme (nur lokal, am LocalPlayer; Namen aus FlightConfig.Attributes):
+--   IsDashing (true waehrend des Stosses, Dash.Duration), LastDashTime (workspace:GetServerTimeNow() des letzten Haken-Starts;
+--   fuer den Konter-Haken des Kampf-Features).
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local Shared = game:GetService("ReplicatedStorage").Shared
+local FlightConfig = require(Shared.Data.FlightConfig)
+
+local Boost = require(script.Parent.Boost)
+local BrakeAndTurn = require(script.Parent.BrakeAndTurn)
+local FlightController = require(script.Parent.FlightController)
+local FlightDebugOverlay = require(script.Parent.FlightDebugOverlay)
+local FlightInput = require(script.Parent.FlightInput)
+local GroundMovement = require(script.Parent.GroundMovement)
+local MovementState = require(script.Parent.MovementState)
+
+-- Numerische Schwelle (kein Balancing-Wert)
+local DIRECTION_EPSILON = 1e-3
+
+local Dash = {}
+
+local player = Players.LocalPlayer
+
+local alive = false -- true, solange eine Session (lebender Charakter) laeuft
+local started = false
+local lastDashAt = -math.huge -- os.clock() des letzten Haken-Starts (Abklingzeit ab dem Start)
+local dashing = false
+local dashEndsAt = 0
+local dashState = "" -- Zustand, in dem der Haken gestartet wurde
+
+local function horizontalUnit(vector: Vector3): Vector3
+	local flat = Vector3.new(vector.X, 0, vector.Z)
+	if flat.Magnitude < DIRECTION_EPSILON then
+		return Vector3.zero
+	end
+	return flat.Unit
+end
+
+local function setDashing(value: boolean)
+	dashing = value
+	player:SetAttribute(FlightConfig.Attributes.IsDashing, value)
+end
+
+-- Waagrechte Haken-Richtung (Bodengang, Segelabstieg): Eingabe kamerarelativ, Steigen/Sinken ignoriert, Diagonalen normiert; ohne
+-- Eingabe nach hinten (von der Kamera weg). Nullvektor nur, wenn auch das nicht bestimmbar ist (Blick senkrecht, kein Charakter).
+local function horizontalDirection(camera: Camera): Vector3
+	local move = FlightInput.GetMove()
+	local forward = horizontalUnit(camera.CFrame.LookVector)
+	local right = horizontalUnit(camera.CFrame.RightVector)
+	local direction = right * move.X + forward * move.Z
+	if direction.Magnitude >= DIRECTION_EPSILON then
+		return direction.Unit
+	end
+	if forward ~= Vector3.zero then
+		return -forward
+	end
+	-- Blick senkrecht nach oben/unten: "hinten" ist dann die Rueckseite des Charakters.
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if root and root:IsA("BasePart") then
+		return -horizontalUnit(root.CFrame.LookVector)
+	end
+	return Vector3.zero
+end
+
+-- Gehaltener Schwung nach dem Haken: Ueberschuss ohne Haken-/Schub-Anteil, um Dash.ExcessLoss gemindert (kein Aufbau, Ketten kosten).
+local function storedAfterDash(): (number, Vector3)
+	local held, heldDirection = FlightController.GetHeldMomentum()
+	return held * (1 - FlightConfig.Dash.ExcessLoss), heldDirection
+end
+
+local function triggerFlight(): boolean
+	local camera = workspace.CurrentCamera
+	if camera == nil then
+		return false
+	end
+	-- Vollbremsung hat Vorrang (T-006): sie verwirft jeden Override, der Haken wuerde Abklingzeit/Energie ohne Wirkung kosten.
+	if FlightController.IsBraking() or FlightInput.IsActionDown("Brake") then
+		return false
+	end
+	local config = FlightConfig.Dash
+	local direction = FlightController.GetInputDirection()
+	if direction == Vector3.zero then
+		direction = -camera.CFrame.LookVector
+	end
+	local stored, heldDirection = storedAfterDash()
+	if heldDirection == Vector3.zero then
+		heldDirection = direction
+	end
+	-- Tempo ohne Haken (fuer den Sturz-Deckel des Segel-Providers nach einem Zustandswechsel waehrend des Hakens).
+	local heldSpeed = math.min(FlightController.GetSpeed(), FlightConfig.Move.BaseSpeed + stored)
+	local rate = config.EndDecel
+	local ok = FlightController.SetSpeedOverride(
+		config.Speed,
+		config.Duration,
+		direction,
+		rate,
+		stored,
+		{ direction = heldDirection, keepRate = true, heldSpeed = heldSpeed }
+	)
+	if ok then
+		Boost.NoteDashAir(stored, config.Duration + config.Speed / rate)
+	end
+	return ok
+end
+
+local function triggerGround(): boolean
+	local camera = workspace.CurrentCamera
+	-- Sitzen, Klettern, Ragdoll: GroundMovement verwirft den Impuls sofort, also kein Haken (keine Kosten, keine Abklingzeit).
+	if camera == nil or not GroundMovement.CanImpulse() then
+		return false
+	end
+	local config = FlightConfig.Dash
+	local direction = horizontalDirection(camera)
+	if direction == Vector3.zero then
+		return false
+	end
+	-- Nie langsamer als das aktuelle Tempo (z. B. nach einer Landung mit Schwung); Gesamtklemme in GroundMovement.
+	local before = GroundMovement.GetVelocity().Magnitude
+	local speed = math.max(config.GroundSpeed, before)
+	local ok = GroundMovement.SetImpulse(speed, direction, config.Duration, config.EndDecel)
+	if ok then
+		Boost.NoteDashGround(before, config.Duration)
+	end
+	return ok
+end
+
+local function triggerDescent(): boolean
+	local camera = workspace.CurrentCamera
+	if camera == nil then
+		return false
+	end
+	local config = FlightConfig.Dash
+	local direction = horizontalDirection(camera)
+	if direction == Vector3.zero then
+		return false
+	end
+	-- Sinkrate bleibt; das Gesamttempo bleibt unter Momentum.AbsoluteMaxSpeed (im Sturz sonst darueber).
+	local velocity = FlightController.GetVelocity()
+	local sink = velocity.Y
+	local limit = FlightConfig.Momentum.AbsoluteMaxSpeed
+	local capped = math.sqrt(math.max(limit * limit - sink * sink, 0))
+	local dashVelocity = direction * math.min(config.GroundSpeed, capped) + Vector3.yAxis * sink
+	local stored, heldDirection = storedAfterDash()
+	if heldDirection == Vector3.zero then
+		heldDirection = direction
+	end
+	-- Tempo ohne Haken fuer den Sturz-Deckel des Segel-Providers: nie mehr als vorher und nie mehr als Grundtempo + gehaltener Schwung.
+	local heldSpeed = math.min(velocity.Magnitude, FlightConfig.Move.BaseSpeed + stored)
+	local rate = config.EndDecel
+	local ok = FlightController.SetSpeedOverride(
+		dashVelocity.Magnitude,
+		config.Duration,
+		dashVelocity.Unit,
+		rate,
+		stored,
+		{ direction = heldDirection, keepRate = true, heldSpeed = heldSpeed }
+	)
+	if ok then
+		Boost.NoteDashAir(stored, config.Duration + dashVelocity.Magnitude / rate)
+	end
+	return ok
+end
+
+-- Loest einen Haken aus (Taste, Debug). Gibt true zurueck, wenn er gestartet wurde. Ohne Charakter, in der Abklingzeit, bei zu wenig
+-- Energie (Dash.EnergyCost), waehrend einer Kehre oder der Vollbremsung passiert nichts (keine Kosten, keine Abklingzeit).
+function Dash.Trigger(): boolean
+	if not alive then
+		return false
+	end
+	local config = FlightConfig.Dash
+	local now = os.clock()
+	if now - lastDashAt < config.Cooldown then
+		return false
+	end
+	if Boost.GetEnergy() < config.EnergyCost or BrakeAndTurn.IsTurning() then
+		return false
+	end
+	local state = MovementState.Get()
+	local ok = if state == "Ground" then triggerGround() elseif state == "Descent" then triggerDescent() else triggerFlight()
+	if not ok then
+		return false
+	end
+	Boost.SpendEnergy(config.EnergyCost)
+	lastDashAt = now
+	dashState = state
+	dashEndsAt = now + config.Duration
+	setDashing(true)
+	player:SetAttribute(FlightConfig.Attributes.LastDashTime, workspace:GetServerTimeNow())
+	return true
+end
+
+function Dash.IsDashing(): boolean
+	return dashing
+end
+
+-- IsDashing endet mit der Dauer, einem Zustandswechsel oder - im Flug - sobald der Override weg ist (Kehre, Bremse, Schub, Landen).
+local function step()
+	if not dashing then
+		return
+	end
+	local ended = os.clock() >= dashEndsAt or MovementState.Get() ~= dashState
+	if not ended and dashState == "Flight" and not FlightController.IsSpeedOverrideActive() then
+		ended = true
+	end
+	if ended then
+		setDashing(false)
+	end
+end
+
+local function onSession(active: boolean, _humanoid: Humanoid?, _root: BasePart?)
+	alive = active
+	lastDashAt = -math.huge
+	setDashing(false)
+end
+
+-- Einmal starten (init.client, nach Boost.Start und BrakeAndTurn.Start und vor FlightController.Start, damit der Session-Rueckruf
+-- die erste Session sieht).
+function Dash.Start()
+	if started then
+		return
+	end
+	started = true
+	player:SetAttribute(FlightConfig.Attributes.IsDashing, false)
+	player:SetAttribute(FlightConfig.Attributes.LastDashTime, 0)
+	FlightController.OnSession(onSession)
+	FlightInput.OnActionPressed("Dash", function()
+		Dash.Trigger()
+	end)
+	-- Ein Schub waehrend des Hakens ersetzt ihn (neuer Override): IsDashing endet.
+	Boost.OnStarted(function()
+		if dashing then
+			setDashing(false)
+		end
+	end)
+	RunService.Heartbeat:Connect(step)
+	if FlightConfig.Debug.ShowOverlay then
+		FlightDebugOverlay.AddExtraProvider(function(): string
+			return string.format(
+				"Haken: %s  Abkling. %.2f s",
+				if dashing then "aktiv" else "bereit",
+				math.max(FlightConfig.Dash.Cooldown - (os.clock() - lastDashAt), 0)
+			)
+		end)
+	end
+end
+
+return Dash

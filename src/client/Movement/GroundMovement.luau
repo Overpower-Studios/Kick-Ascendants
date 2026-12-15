@@ -40,6 +40,7 @@ local DIRECTION_EPSILON = 1e-3
 local SPEED_EPSILON = 1e-3 -- Studs/s; darunter gilt das Tempo als "steht"
 local MIN_WALK_SPEED = 0.1 -- Humanoid.WalkSpeed im Stand; > 0, damit der Humanoid sich zur Eingabe drehen kann
 local BLOCKED_RELEASE_FACTOR = 0.5 -- Anteil von Walk.BlockedSpeedGap; darunter endet die Blockade (Hysterese)
+local EXIT_FORCE_HEADROOM = 1.5 -- Faktor auf eine Auslauf-Rate (Haken, T-007): so viel Kraft darf die Constraint beim Abbremsen mindestens haben
 
 local GroundMovement = {}
 
@@ -210,7 +211,13 @@ local function step(dt: number)
 	end
 	constraint.Enabled = true
 	-- Kraftgrenze pro Masse (Walk.MaxForce): die Constraint drueckt nie haerter als noetig gegen Waende/Gegner.
-	constraint.MaxForce = currentRoot.AssemblyMass * FlightConfig.Walk.MaxForce
+	-- Ein Auslauf mit hoher Rate (Haken: Dash.EndDecel 450 > Walk.MaxForce) braucht mehr Kraft, sonst hinkt das Ist dem Soll hinterher,
+	-- die Blockade-Erkennung greift und der Auslauf dauert mehrfach so lang. Nur waehrend eines solchen Auslaufs; sonst unveraendert.
+	local forcePerMass = FlightConfig.Walk.MaxForce
+	if exitRate ~= nil then
+		forcePerMass = math.max(forcePerMass, exitRate * EXIT_FORCE_HEADROOM)
+	end
+	constraint.MaxForce = currentRoot.AssemblyMass * forcePerMass
 
 	local config = FlightConfig.Walk
 	local walk = config.Speed * speedMultiplier

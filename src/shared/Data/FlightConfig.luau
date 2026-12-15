@@ -62,8 +62,11 @@ export type TurnConfig = {
 
 export type DashConfig = {
 	Speed: number,
+	GroundSpeed: number,
 	Duration: number,
 	Cooldown: number,
+	EndDecel: number,
+	ExcessLoss: number,
 	EnergyCost: number,
 	InvulnerableTime: number,
 	CounterWindow: number,
@@ -84,6 +87,7 @@ export type AttributesConfig = {
 	BoostEnergy: string,
 	IsBoosting: string,
 	IsDashing: string,
+	LastDashTime: string,
 	FlightSpeedMultiplier: string,
 	MovementState: string,
 }
@@ -232,9 +236,12 @@ local config: FlightConfig = {
 	}),
 
 	Dash = table.freeze({
-		Speed = 140, -- Studs/s; Haken-Tempo -- Tuning (P)
+		Speed = 140, -- Studs/s; Haken-Tempo im Flug (zaehlt zur absoluten Klemme) -- Tuning (P)
+		GroundSpeed = 140, -- Studs/s; Haken-Tempo am Boden und im Segelabstieg (waagrecht, T-007) -- Tuning (P)
 		Duration = 0.2, -- s; Dauer (ca. 28 Studs) -- Tuning (P)
 		Cooldown = 1.0, -- s; Abklingzeit Haken -- Tuning (P)
+		EndDecel = 450, -- Studs/s^2; Auslauf-Rate nach dem Haken in allen Zustaenden (140 -> 0 in ca. 0,31 s, GDD F25, T-007) -- Tuning (P)
+		ExcessLoss = 0.1, -- Anteil des gehaltenen Schwung-Ueberschusses, den ein Haken kostet (T-007) -- Tuning (P)
 		EnergyCost = 0, -- Energie; Haken kostet keine Schubenergie (F3) -- Tuning (P)
 		InvulnerableTime = 0.2, -- s; Unverwundbarkeit beim Haken (fuer Kampf, ungenutzt) -- Tuning (R)
 		CounterWindow = 0.15, -- s; Konter-Haken-Zeitfenster vor Treffer (fuer Kampf, ungenutzt) -- Tuning (R)
@@ -255,6 +262,7 @@ local config: FlightConfig = {
 		BoostEnergy = "BoostEnergy", -- Attribut-Name (String)
 		IsBoosting = "IsBoosting", -- Attribut-Name (String)
 		IsDashing = "IsDashing", -- Attribut-Name (String)
+		LastDashTime = "LastDashTime", -- Attribut-Name (String); lokaler Zeitstempel (workspace:GetServerTimeNow()) des letzten Haken-Starts, fuer den Konter-Haken (Kampf-Feature)
 		FlightSpeedMultiplier = "FlightSpeedMultiplier", -- Attribut-Name (String)
 		MovementState = "MovementState", -- Attribut-Name (String); lokales LocalPlayer-Attribut mit der Code-ID des Bewegungszustands
 	}),
@@ -402,6 +410,21 @@ assert(
 		and config.Turn.ExcessLoss >= 0
 		and config.Turn.ExcessLoss < 1,
 	"FlightConfig: Brake.TimeToStop und Turn.Duration muessen > 0, Turn.Cooldown >= Turn.Duration (keine ueberlappenden Kehren), Turn.ExcessLoss in [0, 1) sein"
+)
+
+assert(
+	config.Dash.Speed > 0
+		and config.Dash.GroundSpeed > config.Walk.Speed
+		and math.max(config.Dash.Speed, config.Dash.GroundSpeed) <= config.Momentum.AbsoluteMaxSpeed
+		and config.Dash.Duration > 0
+		and config.Dash.Cooldown >= config.Dash.Duration
+		and config.Dash.EndDecel > 0
+		and config.Dash.EndDecel <= config.Debug.MaxSmoothAcceleration
+		and config.Dash.ExcessLoss >= 0
+		and config.Dash.ExcessLoss < 1
+		and config.Dash.EnergyCost >= 0
+		and config.Dash.EnergyCost <= config.Boost.MaxEnergy,
+	"FlightConfig: Dash.Speed/Duration/EndDecel > 0, Dash.GroundSpeed > Walk.Speed, beide Tempi <= Momentum.AbsoluteMaxSpeed, Dash.Cooldown >= Dash.Duration, Dash.EndDecel <= Debug.MaxSmoothAcceleration (sonst zaehlt der Sprung-Zaehler den Auslauf), Dash.ExcessLoss in [0, 1), Dash.EnergyCost in [0, Boost.MaxEnergy] erwartet"
 )
 
 return table.freeze(config)
