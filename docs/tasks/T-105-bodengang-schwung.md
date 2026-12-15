@@ -1,6 +1,6 @@
 # T-105: Bodengang mit Schwung (Trägheit, Lande-Schwung, Boden-Überschuss)
 
-- **Status:** geplant
+- **Status:** umgesetzt
 - **Owner:** Patrick
 - **Branch:** feature/T-105-bodengang-schwung
 - **Abhängig von:** T-103 (Sturzflug zum Testen der Landung; bringt T-101/T-102/T-104/T-106 mit)
@@ -60,9 +60,62 @@ mit Tempo landet (aus Segeln, Sturzflug, Fall oder Flug), behält seinen waagrec
 ---
 ## Umsetzung
 <!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+Stand: umgesetzt, **nicht im Studio getestet** (Vorgabe: kein Studio-MCP). Verifiziert nur statisch und per `rojo build` (fehlerfrei). Alle Akzeptanzkriterien oben sind deshalb **bewusst nicht abgehakt**; sie müssen im manuellen Playtest nach der Prüfanleitung unten bestätigt werden.
+
+### Geänderte Dateien
+- `src/client/Movement/GroundMovement.luau` (neu): waagrechtes Boden-Tempo, Traegheit, Ueberschuss-Abbau, Impuls-Schnittstelle.
+- `src/client/Movement/MovementState.luau`: `setState` ruft `GroundMovement.Enter/Exit`; `groundStep` macht nur noch den Sprung (`Humanoid:Move` entfernt); `Reset`/`Start`; Overlay zeigt "Boden-Soll".
+- `src/client/Movement/FlightController.luau`: neue Funktion `ReportGroundAccel(accel, isImpulse)` (Sprung-Zaehler zaehlt auch am Boden); Ground-Zweig in `step` setzt `accel` nicht mehr auf 0; `SetActive(false)` setzt `accel` zurueck.
+- `src/client/Movement/FlightDebugTools.luau`: Messung (Numpad 4/1/3) nutzt am Boden das Soll-Tempo von GroundMovement; Numpad 6/7 am Boden = waagrechter Impuls (`GroundMovement.ApplyImpulse`, 85 Studs/s) zum Simulieren einer Landung.
+- `src/shared/Data/FlightConfig.luau` (shared): `Walk.AccelTime` 0,25 / `Walk.DecelTime` 0,2 / `Walk.OverspeedDecel` 100 plus Assert (> 0).
+
+### Technischer Weg
+- Eigene `LinearVelocity` (Attachment `GroundAttachment`, Modus **Plane**, Achsen X/Z, Welt, MaxForce = `Physics.LinearMaxForce`) am HumanoidRootPart, nur in `Ground` aktiv. Die Vertikale ist frei: Schwerkraft, Sprung, Treppen (Humanoid-Stufenlogik) und Rampen bleiben beim Humanoid.
+- Damit Humanoid-Antrieb und Constraint nicht gegeneinander arbeiten, bekommt der Humanoid pro Frame `Move(Richtung des Soll-Tempos)` und `WalkSpeed = Soll-Tempo` (mind. 0,1 im Stand, damit er sich zur Eingabe dreht). Massgeblich ist die Constraint; der Humanoid liefert Blickrichtung und Lauf-Animation.
+- Eintritt `Ground`: waagrechter Anteil von `AssemblyLinearVelocity` (von `SetActive(false)` gesetzt, Landung: Abwaertsanteil schon verworfen) wird Soll-Tempo, Frame als Impuls markiert (Zaehler 0). Ablauf pro Frame: `moveToward(Soll, Eingabe x Walk.Speed, Rate)`, Rate = `Speed/AccelTime` mit, `Speed/DecelTime` ohne Eingabe; liegt das Tempo ueber `Walk.Speed`, wird der Betrag zusaetzlich auf `max(Walk.Speed, Tempo - OverspeedDecel*dt)` begrenzt (Richtung folgt der Eingabe ueber die Rampe). Danach Klemme `Momentum.ClampAbsolute`.
+- Abheben nutzt weiter die Ist-Geschwindigkeit (T-101 unveraendert), `Exit` schaltet die Constraint ab.
+- Schnittstelle T-004/T-007: `GroundMovement.ApplyImpulse(velocity)`, `GroundMovement.SetImpulse(speed, direction?, duration, endRate?)` (haelt `duration` s, danach Abbau mit `endRate` oder `OverspeedDecel`). Tempo-Modifikator T-014: `GroundMovement.SetSpeedMultiplier(m)` multipliziert das Ziel `Walk.Speed` an genau einer Stelle (Untergrenze `SpeedModifier.MinMultiplier`).
+
+### Annahmen (konservativ, bitte bestaetigen)
+1. Nach Impuls/Landung baut sich der Betrag mit 100 Studs/s^2 bis `Walk.Speed` ab, auch **in der Luft** (normaler Sprung): Luft-Schwung gibt es nicht, weder Gewinn noch Halten.
+2. Die Eingabe lenkt bei Ueberschuss ueber die normale Rampenrate (64 Studs/s^2); bei hohem Tempo drehen sich die Richtung deshalb traege (77 Studs/s: ca. 0,8 rad/s), der Betrag faellt aber ohnehin in ca. 0,6 s auf Lauftempo.
+3. Kein Aufbau von Schwung am Boden. Einziger Weg zu Tempo > `Walk.Speed` sind Impulse (Landung, spaeter Boden-Schub/-Haken).
+4. Kollision/Wand: das Soll-Tempo wird nicht an das Ist-Tempo zurueckgesetzt (laeuft man gegen eine Wand, baut sich das Soll normal ab). Abheben nimmt die Ist-Geschwindigkeit, ein Wand-Stopp wird also nicht in den Flug "mitgenommen".
+5. Die Humanoid-Werte `WalkSpeed`/`MoveDirection` werden pro Frame ueberschrieben (Nebeneffekt: Lauf-Animation skaliert mit dem Soll-Tempo).
+
+### Exploit-Ueberlegungen
+- **Hüpfen/Landen zum Tempo-Halten:** Ein normaler Sprung bleibt in `Ground`, es gibt kein Landungs-Ereignis, das Tempo gewaehrt. Der Abbau laeuft in der Luft weiter. Kein Gewinn.
+- **Landen und sofort wieder Abheben (Doppeltipp):** Der Ueberschuss sinkt am Boden mit 100 Studs/s^2, im Flug dagegen langsam (5-10). Wer 77 Studs/s landet und sofort abhebt, hat hoechstens soviel Ueberschuss wie beim Ausklinken ohne Landung, nie mehr. Je Frame am Boden gehen ca. 1,7 Studs/s verloren: Landen ist strikt verlustbehaftet.
+- **Tempo aus nichts:** am Boden ohne Impuls nicht moeglich (Ziel immer <= `Walk.Speed` x Multiplikator). Eintritt uebernimmt nur vorhandene Ist-Geschwindigkeit, begrenzt durch `Momentum.AbsoluteMaxSpeed`; Y wird verworfen, kann also keine Hoehe in Tempo tauschen.
+- **Offen (Restrisiko):** Plattform-/Beschleunigungs-Effekte der Physik (bewegliche Plattformen, Trampoline) koennen die Ist-Geschwindigkeit beim Eintritt erhoehen; das gibt es noch nicht im Spiel, `AbsoluteMaxSpeed` begrenzt es.
+- **Tempo-Multiplikator (T-014):** skaliert nur das Ziel, nicht den Ueberschuss.
+
+### Prüfanleitung (Studio-Playtest, Overlay an; Baseplate + Treppe + Rampe + 60-Studs-Turm)
+Zaehler zuruecksetzen mit `P`. Messung: `Numpad 4` druecken ("scharf"), dann Eingabe wechseln; Output zeigt Zeiten (Soll-Tempo, am Boden von GroundMovement).
+1. **Anlaufen/Anhalten:** Numpad 4, dann W halten: Tempo erreicht 16 ±1 nach 0,25 ±0,05 s. W loslassen (Numpad 4 erneut vorher): < 0,5 nach 0,2 ±0,05 s. Overlay "Sprünge" bleibt 0.
+2. **Umkehr:** W halten, Numpad 4, dann S: Tempo faellt stetig durch 0, nach 0,5 ±0,1 s 16 rueckwaerts. Zaehler 0.
+3. **Sprung:** W halten, Leertaste: waagrechtes Tempo in der Luft 16 ±1 (Overlay "Horizontal"); in der Luft S druecken: Umkehr mit derselben Traegheit (0,5 s). Hoehe laut Output (T-101) 7,2 ±1.
+4. **Treppe/Rampe:** hoch und runter laufen, auch schraeg: kein Haengenbleiben, kein Abheben an Kanten. (Hauptrisiko der Plane-Constraint; bei Problemen bitte melden.)
+5. **Landung aus Sturz:** Turm hoch, Doppeltipp (Flug), Doppeltipp (Segeln), W halten (Sturz auf 100 bei 40° = ca. 77 waagrecht) bis zum Boden, ohne W loszulassen: Zustand `Ground`, Overlay "Horizontal" im ersten Frame >= 72, danach Abbau auf 16 ±1 in 0,6 ±0,1 s; kein Zurueckprallen > 1 Stud. Wiederholen ohne Eingabe nach der Landung: < 0,5 in 0,8 ±0,15 s. Zaehler 0.
+6. **Landung aus Segeln:** im Segelabstieg landen: erstes Frame ca. 20 ±2, dann Abbau auf Lauftempo.
+7. **Schnelltest ohne Turm:** am Boden Numpad 6 (Impuls 85 in Blickrichtung) mit/ohne W: Abbau wie in 5 (mit W 85 -> 16 in 0,69 s; ohne W ca. 0,86 s), Zaehler 0 (Impuls geflaggt).
+8. **Doppeltipp knapp ueber Boden:** im Flug mit 60 Studs/s auf < 8 Studs Hoehe Doppeltipp: man faellt, landet, rutscht mit stetigem Abbau aus (100 Studs/s^2); kein Tempo-Sprung.
+9. **Abheben aus vollem Lauf:** W halten, Doppeltipp: im Flug zunaechst ca. 16 waagrecht (plus Hop), kein Stopp.
+10. **Vom Turm laufen:** Auffangen (T-102) mit stetigem Uebergang, Zaehler 0.
+11. Console: keine Errors/Warnings (insbesondere keine Meldung zu `GroundMovement` oder `LinearVelocity`).
+
+### Ergebnis pro Kriterium
+Alle zehn Kriterien plus Console: **nicht geprueft** (kein Studio). Rojo-Build fehlerfrei; Logik statisch gegen die Rechenbeispiele geprueft (16 in 0,25 s, Umkehr 0,5 s, 77 -> 16 in 0,61 s, ohne Eingabe 0,61 + 0,2 s).
+
+### Hinweise für den PR-Text (shared)
+- `src/shared/Data/FlightConfig.luau`: neu `Walk.AccelTime`, `Walk.DecelTime`, `Walk.OverspeedDecel` (plus Assert); keine bestehenden Werte geaendert.
+
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->
+- Server-Plausibilitaet (T-012): Boden-Tempo kann bis `Momentum.AbsoluteMaxSpeed` (150) nach einer Landung liegen; Boden-Grenzwerte dort nicht auf `Walk.Speed` festnageln.
+- T-004/T-007: Boden-Schub/-Haken sollen `GroundMovement.SetImpulse` nutzen; T-014: `GroundMovement.SetSpeedMultiplier`.
+- Wand-Kollision am Boden (Soll-Tempo nicht an Ist-Tempo gekoppelt) bei Bedarf in einem eigenen Task behandeln.
 
 ## Review
 <!-- reviewer -->

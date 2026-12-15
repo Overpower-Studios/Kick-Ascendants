@@ -14,6 +14,7 @@ local InputConfig = require(Shared.Data.InputConfig)
 
 local FlightController = require(script.Parent.FlightController)
 local FlightInput = require(script.Parent.FlightInput)
+local GroundMovement = require(script.Parent.GroundMovement)
 local MovementState = require(script.Parent.MovementState)
 
 local player = Players.LocalPlayer
@@ -530,10 +531,12 @@ local function onHeartbeat()
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local actual = if root and root:IsA("BasePart") then root.AssemblyLinearVelocity.Magnitude else 0
+	-- Im Bodengang (T-105) liegt das Soll-Tempo bei GroundMovement, nicht im FlightController.
+	local soll = if MovementState.Is("Ground") then GroundMovement.GetVelocity() else FlightController.GetVelocity()
 	table.insert(m.samples, {
 		t = t,
-		speed = FlightController.GetSpeed(),
-		velocity = FlightController.GetVelocity(),
+		speed = soll.Magnitude,
+		velocity = soll,
 		actual = actual,
 	})
 	if t >= FlightConfig.Debug.MeasureSeconds then
@@ -579,6 +582,11 @@ local function onInput(input: InputObject, gameProcessed: boolean)
 				return
 			end
 			look = look.Unit
+		end
+		if MovementState.Is("Ground") then
+			-- Bodengang (T-105): waagrechter Impuls (Landung simulieren); Neigung wird ignoriert
+			print("GroundMovement.ApplyImpulse:", GroundMovement.ApplyImpulse(look * dbg.TestMomentumSpeed), dbg.TestMomentumSpeed)
+			return
 		end
 		print("ApplyImpulse:", FlightController.ApplyImpulse(look * dbg.TestMomentumSpeed), dbg.TestMomentumSpeed)
 	end
