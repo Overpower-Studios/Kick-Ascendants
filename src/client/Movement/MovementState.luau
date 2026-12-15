@@ -162,11 +162,11 @@ end
 
 -- Geraeteklasse eines Eingabetyps: Maus und Tastatur teilen sich "Keyboard"; alles andere (Fokus, Accelerometer ...) nil.
 local function deviceClass(inputType: Enum.UserInputType): string?
-	if inputType == Enum.UserInputType.Keyboard or string.sub(inputType.Name, 1, 5) == "Mouse" then
+	if inputType == Enum.UserInputType.Keyboard or string.find(inputType.Name, "^Mouse") ~= nil then
 		return "Keyboard"
 	elseif inputType == Enum.UserInputType.Touch then
 		return "Touch"
-	elseif string.sub(inputType.Name, 1, 7) == "Gamepad" then
+	elseif string.find(inputType.Name, "^Gamepad") ~= nil then
 		return "Gamepad"
 	end
 	return nil
@@ -279,6 +279,8 @@ local function tryExitDescent(): boolean
 		return false
 	end
 	hop = nil
+	-- Der Ausklink-Tipp ist noch gedrueckt, zaehlt aber nicht als Steigen (nur neue Druecke zaehlen, GDD): Blend startet ohne Steig-Anteil.
+	FlightInput.SuppressAscendUntilRelease()
 	if not FlightController.SetActive(true, "Flight") then
 		return false
 	end
@@ -389,7 +391,13 @@ function MovementState.Start()
 	RunService.Heartbeat:Connect(watchStep)
 	if FlightConfig.Debug.ShowOverlay then
 		FlightDebugOverlay.SetExtraProvider(function(): string
+			local character = player.Character
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+			-- Soll-Tempo im Flug/Segeln, im Bodengang (Soll = 0) das Ist-Tempo des Charakters
 			local velocity = FlightController.GetVelocity()
+			if state == "Ground" and root and root:IsA("BasePart") then
+				velocity = root.AssemblyLinearVelocity
+			end
 			local horizontalSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
 			local distance = groundDistance
 			return string.format(

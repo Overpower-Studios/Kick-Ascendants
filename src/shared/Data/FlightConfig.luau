@@ -6,6 +6,8 @@
 
 local RunService = game:GetService("RunService")
 
+local InputConfig = require(script.Parent.InputConfig)
+
 export type MoveConfig = {
 	BaseSpeed: number,
 	VerticalSpeed: number,
@@ -248,5 +250,15 @@ local config: FlightConfig = {
 		AutoCatchFall = true, -- bool; Fall aus Hoehe im Bodengang geht in den Segelabstieg ueber (GDD F16b)
 	}),
 }
+
+-- Abhaengigkeiten zwischen Werten (sonst bricht Tuning still die Doppeltipp-/Segel-Logik).
+assert(
+	config.Descent.ExitLockTime > InputConfig.DoubleTapWindow,
+	"FlightConfig: Descent.ExitLockTime muss groesser als InputConfig.DoubleTapWindow sein (Ausklink-Tipp vs. Doppeltipp)"
+)
+assert(
+	config.Descent.MinHeight > config.Walk.JumpHeight,
+	"FlightConfig: Descent.MinHeight muss groesser als Walk.JumpHeight sein (sonst loest ein normaler Sprung das Auffangen aus)"
+)
 
 return table.freeze(config)

@@ -268,7 +268,7 @@ local function finishTransition(rec: { label: string, t0: number, y0: number, be
 	local first = samples[1]
 	table.insert(
 		lines,
-		("  Auswertung: Tempo davor %.1f -> erster Frame %.1f (%.0f %%); Segel-Werte (%d/-%d +-%d) erreicht: %s; Tempo < %d: %s; Hoehe relativ: max %+.2f min %+.2f; Sprung-Zaehler +%d (Spitze %.0f)"):format(
+		("  Auswertung: Tempo davor %.1f -> erster Frame %.1f (%.0f %%); Segel-Werte (%g/-%g +-%g) erreicht: %s; Tempo < %g: %s; Hoehe relativ: max %+.2f min %+.2f; Sprung-Zaehler +%d (Spitze %.0f)"):format(
 			rec.before.Magnitude,
 			first.soll.Magnitude,
 			if rec.before.Magnitude > 0 then first.soll.Magnitude / rec.before.Magnitude * 100 else 100,

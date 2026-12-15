@@ -3,6 +3,8 @@
 -- LinearVelocity; es gibt dem FlightController nur Zielgeschwindigkeit, Rate und Blickrichtung vor. Die Zustandswechsel
 -- (Einklappen, Ausklinken, Aufsetzen, Auffangen) steuert MovementState.
 
+local Players = game:GetService("Players")
+
 local Shared = game:GetService("ReplicatedStorage").Shared
 local FlightConfig = require(Shared.Data.FlightConfig)
 
@@ -26,20 +28,35 @@ local function horizontal(vector: Vector3): Vector3
 	return flat.Unit
 end
 
+-- Beinlaenge R6 (Studs): HipHeight ist dort 0, die Beine reichen aber 2 Studs unter den HumanoidRootPart-Mittelpunkt
+-- (Rig-Geometrie, kein Balancing-Wert).
+local R6_LEG_LENGTH = 2
+
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+rayParams.RespectCanCollide = true
+local filterList: { Instance } = {}
+
 -- Abstand von den Fuessen bis zum Boden unter dem Charakter (Studs), nil = kein Treffer innerhalb
--- Descent.GroundProbeLength ("sehr hoch"). Eigener Charakter ist ausgeschlossen, nicht kollidierbare Teile zaehlen nicht.
--- Fussoffset: halbe Hoehe des HumanoidRootPart + Humanoid.HipHeight (R15).
+-- Descent.GroundProbeLength ("sehr hoch"). ALLE Spielercharaktere (eigener und fremde) sind ausgeschlossen, damit man
+-- nicht auf Gegnern in der Luft aufsetzt; nicht kollidierbare Teile zaehlen nicht. RaycastParams wird wiederverwendet.
+-- Fussoffset: halbe Hoehe des HumanoidRootPart + HipHeight (R15) bzw. Beinlaenge (R6).
 function Descent.GetGroundDistance(character: Model, root: BasePart, humanoid: Humanoid): number?
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { character }
-	params.RespectCanCollide = true
-	local result = workspace:Raycast(root.Position, Vector3.new(0, -FlightConfig.Descent.GroundProbeLength, 0), params)
+	table.clear(filterList)
+	table.insert(filterList, character)
+	for _, other in Players:GetPlayers() do
+		local otherCharacter = other.Character
+		if otherCharacter and otherCharacter ~= character then
+			table.insert(filterList, otherCharacter)
+		end
+	end
+	rayParams.FilterDescendantsInstances = filterList
+	local result = workspace:Raycast(root.Position, Vector3.new(0, -FlightConfig.Descent.GroundProbeLength, 0), rayParams)
 	if result == nil then
 		return nil
 	end
-	local footOffset = root.Size.Y / 2 + humanoid.HipHeight
-	return math.max(result.Distance - footOffset, 0)
+	local legs = if humanoid.RigType == Enum.HumanoidRigType.R6 then R6_LEG_LENGTH else humanoid.HipHeight
+	return math.max(result.Distance - (root.Size.Y / 2 + legs), 0)
 end
 
 -- true, wenn die Hoehe zum Segeln/Auffangen reicht (kein Boden = sehr hoch).
@@ -47,13 +64,15 @@ function Descent.IsHighEnough(distance: number?): boolean
 	return distance == nil or distance >= FlightConfig.Descent.MinHeight
 end
 
--- true, wenn der Boden beruehrt ist (kleiner Abstand oder Humanoid meldet Boden).
+-- true, wenn der Boden beruehrt ist: kleiner Fussabstand, oder der Humanoid meldet Boden. FloorMaterial wird nur gewertet,
+-- wenn der Humanoid nicht PlatformStand ist (dort ist der Wert unzuverlaessig, im Segeln ist PlatformStand immer an).
 function Descent.IsGroundContact(distance: number?, humanoid: Humanoid): boolean
 	if distance ~= nil and distance <= FlightConfig.Descent.ContactDistance then
 		return true
 	end
 	return distance ~= nil
 		and distance < FlightConfig.Descent.MinHeight
+		and not humanoid.PlatformStand
 		and humanoid.FloorMaterial ~= Enum.Material.Air
 end
 

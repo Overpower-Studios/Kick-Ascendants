@@ -167,6 +167,22 @@ Alle Kriterien: **nicht geprueft** (kein Studio-Zugriff). Nur geprueft: `rojo bu
 Shared-Aenderung: `src/shared/Data/FlightConfig.luau` (neu `Descent`, `States.AutoCatchFall`, `Debug.TransitionMeasureSeconds`).
 Bekannte Annahmen: Fussoffset bei R15 (HipHeight + halbe Root-Hoehe); Bodenstrahl zaehlt andere Spielercharaktere als Boden.
 
+### Nachbesserung Review Runde 1 (ungetestet, nur `rojo build` ohne Fehler)
+- **W1:** Ausklinken ruft `FlightInput.SuppressAscendUntilRelease()`; der Tipp zaehlt nicht als Steigen. Nachrechnung: Start
+  (20 waagrecht, -12) = 23,3 Studs/s, Ziel 0 (Schweben) -> Blend-Rate 23,3/0,8 = 29 Studs/s^2, Tempo < 1 nach
+  0,8 * (1 - 1/23,3) = 0,77 s (Kriterium 0,8 +-0,1 erfuellt), Y bleibt <= 0 (Hoehe steigt nicht). Doppeltipp-Neustart
+  unveraendert (Druck wird in `OnAscendPressed` verbraucht). Neuer Prueffall: nach dem Ausklinken Taste gedrueckt halten ->
+  kein Steigen, erst ein neuer Druck nach dem Loslassen steigt.
+- **W2:** `IsGroundContact` wertet `FloorMaterial` nur bei `not humanoid.PlatformStand`; im Segeln (PlatformStand an) zaehlt
+  nur Fusshoehe <= `ContactDistance`. Prueffall: im Segeln in 20 Studs Hoehe (Overlay) darf kein `Descent -> Ground` kommen.
+- **K1** Fussoffset je Rig (R15 HipHeight, R6 Beinlaenge 2 als benannte Konstante). **K2** alle Spielercharaktere im Bodenstrahl-
+  Filter. **K3** RaycastParams einmal angelegt, Filterliste wiederverwendet. **K4** Overlay zeigt im Bodengang das Ist-Tempo.
+  **K5** `%g` statt `%d` fuer Config-Werte. **K6** `string.find("^Mouse"/"^Gamepad")`. **K7** `assert` in FlightConfig
+  (`ExitLockTime > DoubleTapWindow`, `MinHeight > Walk.JumpHeight`); FlightConfig requiret dafuer InputConfig (shared, im PR erwaehnen).
+- **Fuer den PR-Text (K6):** Die Geraeteklassen-Aenderung in `MovementState` (nur bei Wechsel Tastatur/Gamepad/Touch, `task.defer`)
+  ist ein Nachtrag **aus T-101-Review R1**, kein T-102-Umfang.
+
+
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->
 - **R2 (aus T-101-Review):** Bindet kuenftige UI die Leertaste per ContextActionService, wirkt der Doppeltipp/Ausklinken trotzdem. UI, die die Leertaste braucht, muss ueber `isTextInputActive` oder eine neue Sperre in `FlightInput` die Flug-Eingabe sperren (Planner: Hinweis an Fabian/UI-Tasks).
