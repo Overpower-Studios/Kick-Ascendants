@@ -2,8 +2,8 @@
 -- Kristalle im Feld (T-019): Spawn an allen Fundorten, server-autoritatives Aufsammeln per Abstandspruefung.
 -- Aufgesammelt wird nur von lebenden Spielern mit Team; kein Tragelimit (GDD K-5).
 -- Erhaltungsregel (K-4): spawnAt erzeugt nie mehr Kristalle, als in Umlauf sind (Feld + getragen).
--- Hinweis fuer T-022/T-023: Eingelagerte Kristalle zaehlen hier nicht mit; wer sie wieder freigibt,
--- muss dies vor spawnAt beruecksichtigen. Drops: erst CarriedCrystals senken, dann spawnAt aufrufen.
+-- Eingelagerte Kristalle (VaultService) zaehlen mit. Wer Kristalle freigibt (Drops, Hort-Abbau):
+-- erst CarriedCrystals/Stored senken, dann spawnAt aufrufen.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -14,6 +14,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrystalData = require(Shared.Data.CrystalMode)
 local Remotes = require(Shared.Remotes)
+local VaultService = require(script.Parent.VaultService)
 
 local TAG_CRYSTAL = "Crystal"
 local TAG_CRYSTAL_SPAWN = "CrystalSpawn"
@@ -77,7 +78,7 @@ end
 
 -- Erzeugt einen Kristall an `position`. Gibt nil zurueck, wenn schon alle Kristalle in Umlauf sind.
 function CrystalField.spawnAt(position: Vector3, homeSpawn: string): BasePart?
-	if count + totalCarried() >= CrystalData.CrystalsInCirculation then
+	if count + totalCarried() + VaultService.getTotalStored() >= CrystalData.CrystalsInCirculation then
 		return nil
 	end
 	local crystal = Instance.new("Part")
