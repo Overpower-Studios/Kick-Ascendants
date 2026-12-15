@@ -1,6 +1,6 @@
 # T-105: Bodengang mit Schwung (Trägheit, Lande-Schwung, Boden-Überschuss)
 
-- **Status:** umgesetzt
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-105-bodengang-schwung
 - **Abhängig von:** T-103 (Sturzflug zum Testen der Landung; bringt T-101/T-102/T-104/T-106 mit)
@@ -119,3 +119,74 @@ Alle zehn Kriterien plus Console: **nicht geprueft** (kein Studio). Rojo-Build f
 
 ## Review
 <!-- reviewer -->
+### Review Runde 1 (2026-12-15)
+Urteil: **ÄNDERUNGEN NÖTIG**
+
+Geprüft: `git diff eeec5e8..79dc00a` (alle 6 Dateien), statisch gegen Task, CLAUDE.md und GDD (F22, F26, „Schwung bleibt erhalten“);
+`rojo build` fehlerfrei. Kein Studio-Playtest (Vorgabe), daher kein Kriterium abschliessend bestätigt.
+
+#### Akzeptanzkriterien
+| # | Kriterium | Ergebnis | Begründung |
+|---|---|---|---|
+| 1 | Anlaufen 16 in 0,25 s / Stopp < 0,5 in 0,2 s, Zähler 0 | nicht prüfbar (rechnerisch erfüllt) | Rate 16/0,25 = 64, 16/0,2 = 80; max. 80 Studs/s² << `MaxSmoothAcceleration` 600. Ob die Physik dem Soll folgt, zeigt nur der Playtest. |
+| 2 | Umkehr W→S 0,5 s | nicht prüfbar (rechnerisch erfüllt) | 32 / 64 = 0,5 s, stetig durch 0. |
+| 3 | Sprung: Tempo in der Luft 16, gleiche Trägheit | nicht prüfbar (logisch erfüllt) | Normaler Sprung bleibt in `Ground`, Constraint wirkt nur in X/Z. |
+| 4 | Treppe/Rampe ohne Hängenbleiben/Abheben | nicht prüfbar, **Risiko** | siehe Mangel 2 (MaxForce 1e6 gegen Setzstufe/Wand). |
+| 5 | Landung aus Sturz: ≥ 72 im ersten Frame, 0,6 s mit W / 0,8 s ohne | nicht prüfbar (rechnerisch erfüllt) | `landFromDescent` setzt waagrechtes Ist = 77, `Enter` übernimmt es; Abbau 61/100 = 0,61 s, ohne Eingabe + 0,2 s = 0,81 s. Das Werkzeug misst es aber falsch (Mangel 3). |
+| 6 | Landung aus Segeln ≈ 20 | nicht prüfbar (logisch erfüllt) | Segel-Tempo 20 wird beim Aufsetzen übernommen. |
+| 7 | Doppeltipp knapp über Boden, stetiger Abbau | nicht prüfbar (logisch erfüllt) | `landOnGround` → `SetActive(false)` setzt Ist = Soll, `Enter` übernimmt X/Z; Abbau auch in der Luft mit 100. |
+| 8 | Abheben aus vollem Lauf ≈ 16 + Hop | nicht prüfbar (logisch erfüllt) | `takeoff` unverändert (Ist-Geschwindigkeit), `Exit` schaltet die Constraint im selben Frame ab. |
+| 9 | Vom Turm laufen, Auffangen stetig | nicht prüfbar (logisch erfüllt) | `enterDescent(true)` nimmt das Ist; `SetActive(true)` und `Exit` im selben Frame. |
+| 10 | Console ohne Errors/Warnings | nicht prüfbar | Build fehlerfrei, statisch keine offensichtlichen Laufzeitfehler. |
+
+Unverändert geblieben (statisch bestätigt): Flug-Schritt im FlightController (A1, W2–W5, K1), nur ergänzt um `accel`-Reset in `SetActive(false)`
+und den Ground-Zweig; `tryExitDescent` / T-103-Ausklink-Übergang unverändert. Ownership eingehalten (nur `src/client/Movement/` +
+`src/shared/Data/`, shared im PR-Hinweis erwähnt). `--!strict`, keine deprecated APIs, keine neuen Remotes, Server unberührt. Instanzen werden
+bei Respawn/Tod (`Reset` über `onSession` und `CharacterRemoving`) zerstört; die zwei Modul-Verbindungen bestehen bewusst einmal pro Modul
+(kein Leak). Exploits: kein Tempo aus nichts, Hüpfen und Landen+Abheben ohne Gewinn, Wand-Kontakt baut kein Tempo über dem Ziel auf (über
+`Walk.Speed` nur durch Impulse, Abbau läuft auch an der Wand weiter). Scope: `SetSpeedMultiplier` ist etwas mehr als verlangt, aber klein
+und vom Task vorbereitet – kein Mangel. IP: keine Original-Namen oder -Inhalte.
+
+#### Mängel
+**Wichtig**
+1. `src/client/Movement/GroundMovement.luau:179-193` – Der Überschuss-Abbau läuft nicht mit `Walk.OverspeedDecel`, sondern mit
+   `max(OverspeedDecel, Rampenrate)`: `moveToward(velocity, direction*walk, rate*dt)` verkürzt den Betrag schon selbst um 64 (mit W) bzw.
+   80 Studs/s² (ohne Eingabe). Die Klemme `speed - OverspeedDecel*dt` greift nur, wenn sie stärker ist. Mit dem Startwert 100 stimmt das
+   zufällig, aber jeder Tuning-Wert `OverspeedDecel < 80` und jede `endRate < 64/80` aus `SetImpulse` (Schnittstelle T-004/T-007, z. B. ein
+   langer Auslauf nach Boden-Haken) wird stillschweigend ignoriert. Das widerspricht dem Umfang („baut sich mit `Walk.OverspeedDecel` ab …
+   Betrag sinkt, Richtung folgt mit der normalen Rate“) und dem Doku-Kommentar von `SetImpulse`. Lösung: im Überschuss-Regime Betrag und
+   Richtung trennen – Betrag `max(walk, speed - decel*dt)`, Richtung per Drehung zur Eingabe mit Winkelschritt aus der normalen Rate
+   (`rate*dt / speed`), ohne Eingabe Richtung halten; erst unter `walk` die Vektor-Rampe. Prüfanleitung um einen Fall mit
+   `OverspeedDecel = 40` ergänzen (Abbau 61/40 ≈ 1,5 s).
+2. `src/client/Movement/GroundMovement.luau:114` (mit Annahme 4) – Die Boden-Constraint nutzt `Physics.LinearMaxForce` = 1 000 000, und
+   das Soll wird nie an das Ist gekoppelt. Läuft oder springt man mit W gegen eine Wand oder eine Setzstufe, drückt die Constraint mit
+   bis zu 1e6 in die Fläche. Die Reibung daraus übersteigt das Gewicht des Charakters um ein Vielfaches. Risiken: „an der Wand kleben“ (in
+   der Luft mit W gegen eine Wand), Hängenbleiben an Treppen (Kriterium 4) und unbegrenztes Schieben loser Teile oder anderer Spieler mit
+   Soll-Tempo (4v4-Balance, nach einer Landung bis 150 Studs/s). Im Flug fehlt der Humanoid-Bodenkontakt, dort stellte sich die Frage nicht.
+   Lösung: eigener Wert `Walk.MaxForce` (z. B. Charaktermasse × `Walk.Speed / Walk.AccelTime` × Sicherheitsfaktor, oder
+   `ForceLimitMode.PerAxis` mit `MaxPlanarAxesForce`), zusätzlich das Soll in Kontakt-Richtung auf das Ist zurückführen, wenn das Ist
+   dauerhaft deutlich darunter liegt. Prüfanleitung ergänzen: „in der Luft mit W gegen eine Wand springen – man rutscht ab, bleibt nicht
+   kleben“ und „Treppe mit 16 und direkt nach Numpad 6 (85) hinauf“.
+3. `src/client/Movement/FlightDebugTools.luau:67-68, 293, 535` – Die Prüfwerkzeuge liefern für den Bodengang falsche Auswertungen. Die
+   Prüfanleitung („Output zeigt Zeiten“) ist damit nicht tauglich:
+   - Messung (Numpad 4): `reachSpeed = Move.BaseSpeed - 2` = **58** → am Boden immer „nie“; `STOP_SPEED` = 1 statt Kriterium < 0,5.
+   - Übergangs-Aufzeichnung (Descent → Ground, Kriterien 5–7): nutzt `FlightController.GetVelocity()`, am Boden = 0 → „erster Frame 0,0
+     (0 %)“, „Tempo < 1: 0,00 s“; die Spalte „Ist“ ist der 3D-Betrag (inkl. Vertikale).
+   - Numpad 6 (Schritt 7) startet keine Messung und ist kein Eingabewechsel, die Abbauzeiten sind also gar nicht messbar.
+   Lösung: Ziel- und Stopp-Schwellen je Zustand (am Boden `Walk.Speed - 1` und 0,5, als Konstanten bzw. Config); in der
+   Übergangs-Aufzeichnung am Boden `GroundMovement.GetVelocity()` als Soll und waagrechtes Ist ausgeben, Auswertung „Zeit bis 16 ±1 / bis
+   < 0,5“; Numpad 6 am Boden startet `startMeasurement("Impuls", true)`. Prüfanleitung entsprechend anpassen.
+
+**Kosmetisch**
+4. `docs/tasks/T-105-bodengang-schwung.md`, Prüfanleitung Schritt 7 – „ohne W ca. 0,86 s“ ist falsch: (85−16)/100 + 16/80 = 0,69 + 0,2 =
+   **0,89 s**.
+5. `src/client/Movement/FlightDebugTools.luau:586-588` – Numpad 7 (mit Neigung) am Boden: `horizontalVector(look*85)` verkürzt den Impuls auf
+   85·cos(Neigung); der Kommentar „Neigung wird ignoriert“ trifft nicht zu. Richtung waagrecht normieren, dann × `TestMomentumSpeed`.
+6. `src/client/Movement/GroundMovement.luau:145-153` – Sitzen (`Humanoid.Sit`/Seat), `Physics`-/`Ragdoll`-Zustände und bewegliche
+   Plattformen werden nicht berücksichtigt: die Welt-Constraint würde einen Sitz mitziehen bzw. den Spieler von einer fahrenden Plattform
+   schieben. Gibt es im Spiel noch nicht; mindestens bei `SeatPart ~= nil` Constraint aus, den Rest als Notiz für den Planner.
+7. `src/client/Movement/FlightController.luau:179-187` – Das Overlay zeigt im Bodengang weiter Beschleunigung 0 (fester Wert), obwohl
+   `ReportGroundAccel` jetzt `current.accel` setzt; `current.accel` übergeben.
+
+Auflagen nach Behebung: manueller Studio-Playtest aller zehn Kriterien mit korrigierten Werkzeugen, insbesondere Kriterium 4 und die
+Wand-Prüfung aus Mangel 2.
