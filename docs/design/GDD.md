@@ -455,7 +455,8 @@ Partikel-/Sound-Politur, Karten-Variationen.
 - [ ] Endgültiger Name für Charaktere / „Ascendants“-Begriff
 - [ ] Steuerung PC vs. Mobile – beide von Anfang an? **Vorschlag Planner:** Ja, Tastatur/Maus, Controller
       und Touch von Anfang an (Tasks T-008, T-009, T-010). Bitte bestätigen.
-- [ ] Matchmaking: eigener Lobby-Place oder alles in einem Place für den Prototyp?
+- [x] Matchmaking: eigener Lobby-Place oder alles in einem Place für den Prototyp? **Entschieden (Fabian, 2026-12-15):**
+      eigener Lobby-Place, siehe „UI & Menüs (entschieden, 2026-12-15)“.
 
 ### Flug (neu, 2026-12-14)
 - [x] **F1 – Immer fliegen oder auch Boden?** **Entschieden (Patrick, 2026-12-14):** Laufen am Boden +
@@ -688,6 +689,17 @@ Stand: Fabians T-015–T-018 sind gemerged (Remotes, Testarena, Match, Respawn).
       in `InputConfig` (`Keyboard.Interact`, `Gamepad.Interact`; Tabelle „Steuerung pro Plattform“). Einlagerzone
       bleibt vorerst 12 Studs; der Prompt bekommt den Hinweis „Zum Einlagern abbremsen“. Nach dem ersten Playtest
       mit Bodengang/Schwung neu bewerten (Zonengrösse). Umsetzung: T-032. Die übrige Tastenbelegung bleibt offen (F4).
+
+### UI & Menüs (entschieden, 2026-12-15)
+Grundlage: `docs/research/game-ui-und-menues.md`. Entschieden von Fabian:
+- **U1 – Lock-on: ja.** Der Kampf bekommt eine Zielaufschaltung (passt zu „Lock-on-basiert“ unter Kampf, K1–K3).
+- **U2 – Zielen durch Antippen.** Gegner in Reichweite erscheinen als Ziel-Icons am Bildschirmrand; Antippen eines
+  Icons schaltet auf dieses Ziel auf. Kein Wisch-Zielen. Die Belegung für Tastatur/Maus und Controller
+  (z. B. Ziel durchschalten per Taste) legt das Kampf-Feature fest (Patrick) – mit eigenem Layout und eigener Optik.
+- **U3 – Eigener Lobby-Place.** Die Lobby (Charakterwahl, Matchsuche, später Shop/Fortschritt) läuft in einem eigenen
+  Place, das Match in einem Arena-Place, Wechsel per Teleport. Offen für den planner: Reihenfolge (Lobby-Place erst
+  nach spielbarem Kampf?), Datenübergabe Lobby → Match (Team, Charakter) und Testbarkeit des Match-Place in Studio
+  ohne Lobby.
 
 ### Kampf (Leitplanken, 2026-12-14)
 - [ ] **K1 – Schadensbonus durch Tempo?** Vorschlag: keiner, höchstens klein (z. B. +10 % Knockback ab Schwung-Deckel).
