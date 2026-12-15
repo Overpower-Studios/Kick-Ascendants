@@ -1,6 +1,6 @@
 # T-031: Lebensregeneration spielweit abschalten
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-031-lebensregeneration-aus
 - **Abhängig von:** keine (baut auf `main`)
@@ -85,3 +85,51 @@ eigenes Skript – nicht über das Roblox-Standardskript.
 
 ## Review
 <!-- reviewer -->
+
+## Review (2026-12-15)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff main...HEAD` (4 Dateien: `default.project.json`, `src/character/Health.server.luau`,
+`docs/design/GDD.md`, diese Task-Datei) und eigener Playtest über das Studio-MCP (Rojo 7.7.1 auf Port 34872 antwortet,
+Plugin verbunden).
+
+### Akzeptanzkriterien
+- K1 **erfüllt.** Edit: `StarterCharacterScripts` hat genau 1 Kind, `Script` `Health` (RunContext Legacy),
+  Quelltext nur der Kommentar. Rojo leitet die Klasse ohne `$className` korrekt ab. Playtest: im Charakter genau
+  1 `Health` (server- und clientseitig gezählt), es ist das leere Script. Das Standard-`Animate` ist weiterhin da,
+  ersetzt wird also nur `Health`.
+- K2 **erfüllt.** 100/100 HP, ForceField entfernt, `TakeDamage(30)`: 10 s lang min 70 / max 70 (Abtastung 0,1 s).
+- K3 **erfüllt.** Nach `Health = 0` Respawn nach ca. 6 s, neuer Charakter mit 100 HP und genau 1 `Health`-Script
+  (dem leeren). Erneut 30 Schaden: 10 s lang min 70 / max 70.
+- K4 **nicht prüfbar auf diesem Branch, Ersatzprobe bestanden.** VaultDefense ist nicht auf dem Branch (PR #12).
+  Ersatz: 4x `TakeDamage(25)` im Abstand 1 s ergibt 100, 75, 50, 25, 0, danach Zustand `Dead`, ohne Zwischenheilung.
+  Nach dem Merge von T-024 mit der echten Hort-Abwehr nachprüfen (steht schon in „Hinweise für den PR“).
+- K5 **erfüllt (Stabilität).** Rojo-Server antwortet. Vor und nach dem Playtest ist die Struktur gleich:
+  `StarterPlayer` hat 2 Kinder, `StarterPlayerScripts` 1 (`Client`), `StarterCharacterScripts` 1 (`Health`),
+  keine Duplikate. Den Rojo-Neustart habe ich nicht selbst wiederholt. Laut Umsetzung hat der implementer ihn
+  gemacht, und mein Teststand ist mit dem neu gestarteten Server konsistent.
+- K6 **erfüllt.** In der Console stehen nur `Hello world, from server!` (bestehend, `src/server/init.server.luau:14`)
+  und die bekannte ContentId-Warnung (3x).
+
+**Nebenwirkungen des Mappings auf den Client:** keine. `StarterPlayerScripts.Client` bleibt ein `LocalScript`,
+in `PlayerScripts` aktiv (`Disabled = false`), `RbxCharacterSounds` läuft weiter, und `FlightDebugOverlay` wird im
+PlayerGui erzeugt. Der Client-Einstieg läuft also. `EnableMouseLockOption` in `$properties` von `StarterPlayer`
+ist unverändert.
+
+### Regeln / Sicherheit / Robustheit / Scope / IP
+- Keine Remotes, keine Spiellogik, keine Connections, also auch keine Leak- oder Exploit-Fläche. Ein Exploiter kann
+  das serverseitige Script nicht beeinflussen. Clientseitig gesetzte HP repliziert der Server nicht.
+- Scope passt genau zum Plan: 1 neue Datei, 1 Knoten in `default.project.json`, GDD-Entscheidung dokumentiert.
+  Kein Mehrumfang.
+- IP: keine Original-Namen oder -Inhalte.
+- `default.project.json` ist gemeinsame Infrastruktur. Das gehört in den PR-Text, Patrick als Reviewer (Combat betroffen).
+
+### Mängel
+Keine kritischen oder wichtigen.
+- klein – `src/character/` fehlt in der Ownership-Tabelle in CLAUDE.md. Laut Task macht das ein Mensch.
+  Im PR-Text vermerken (Vorschlag: gemeinsam wie `src/shared/`).
+- klein – `src/character/Health.server.luau:1` hat kein `--!strict`. Für ein Script, das nur aus einem Kommentar
+  besteht und nie Code ausführt, ist das ohne Wirkung. Für die Einheitlichkeit kann man `--!strict` als erste Zeile
+  ergänzen, die Ersetzung greift trotzdem über den Namen. Optional, kein Freigabehindernis.
+- Hinweis (kein Mangel dieses Tasks): Das Spawn-ForceField blockiert `TakeDamage` in den ersten Sekunden nach dem
+  Spawn. Wer später Trefferzahlen testet (T-024, Combat), muss es berücksichtigen bzw. Spawnschutz bewusst einplanen (K-8).
