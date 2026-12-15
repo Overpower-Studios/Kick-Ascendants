@@ -64,7 +64,6 @@ export type AttributesConfig = {
 	IsDashing: string,
 	FlightSpeedMultiplier: string,
 	MovementState: string,
-	MovementState: string,
 }
 
 export type DebugConfig = {
@@ -77,6 +76,9 @@ export type DebugConfig = {
 	MeasureSeconds: number,
 	MeasureArmSeconds: number,
 	TakeoffMeasureSeconds: number,
+	TakeoffHeightTime: number,
+	TakeoffHoverFrom: number,
+	JumpMinHeight: number,
 }
 
 export type BlendConfig = {
@@ -191,6 +193,9 @@ local config: FlightConfig = {
 		MeasureSeconds = 3, -- s; Dauer der Mess-Aufzeichnung (Output) -- Tuning (P)
 		MeasureArmSeconds = 10, -- s; max. Wartezeit auf den Eingabewechsel nach "Messung scharf" -- Tuning (P)
 		TakeoffMeasureSeconds = 6, -- s; Dauer der Abheb-Aufzeichnung (Output), deckt "5 s schweben" ab -- Tuning (P)
+		TakeoffHeightTime = 0.35, -- s; Zeitpunkt, an dem die Abheb-Hoehe laut Kriterium gelesen wird -- Tuning (P)
+		TakeoffHoverFrom = 1, -- s; ab hier zaehlt die Schwebe-Schwankung (Anstieg und Auslauf vorbei) -- Tuning (P)
+		JumpMinHeight = 1, -- Studs; Luftphasen im Bodengang unter dieser Hoehe werden nicht als Sprung geloggt -- Tuning (P)
 	}),
 
 	Blend = table.freeze({
@@ -213,7 +218,7 @@ local config: FlightConfig = {
 	}),
 
 	States = table.freeze({
-		StartState = "Ground", -- Zustand beim Spawn: "Ground" | "Flight" (GDD F14)
+		StartState = "Ground" :: "Ground" | "Flight", -- Zustand beim Spawn: "Ground" | "Flight" (GDD F14)
 	}),
 }
 

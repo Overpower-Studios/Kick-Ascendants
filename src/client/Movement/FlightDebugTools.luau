@@ -153,11 +153,11 @@ local function onTakeoffHeartbeat()
 		if sample.height > peak then
 			peak, tPeak = sample.height, sample.t
 		end
-		if sample.t <= 0.35 then
+		if sample.t <= FlightConfig.Debug.TakeoffHeightTime then
 			hAt035 = sample.height
 		end
 		-- Schwebe-Fenster: ab 1 s (Anstieg und Auslauf vorbei) bis zum Ende
-		if sample.t >= 1 then
+		if sample.t >= FlightConfig.Debug.TakeoffHoverFrom then
 			hoverMin = math.min(hoverMin, sample.height)
 			hoverMax = math.max(hoverMax, sample.height)
 		end
@@ -178,11 +178,14 @@ local function onTakeoffHeartbeat()
 	end
 	table.insert(
 		lines,
-		("  Auswertung: waagr. Soll im ersten Frame %.1f; Hoehe bei t<=0.35: %+.2f; Scheitel %+.2f bei t=%.2f; Schwebe-Schwankung (t>=1 s): %.2f Studs"):format(
+		("  Auswertung: waagr. im ersten Frame Soll %.1f Ist %.1f; Hoehe bei t<=%.2f: %+.2f; Scheitel %+.2f bei t=%.2f; Schwebe-Schwankung (t>=%.1f s): %.2f Studs"):format(
 			firstSollH,
+			rec.samples[1].istH,
+			FlightConfig.Debug.TakeoffHeightTime,
 			hAt035,
 			peak,
 			tPeak,
+			FlightConfig.Debug.TakeoffHoverFrom,
 			if hoverMax >= hoverMin then hoverMax - hoverMin else 0
 		)
 	)
@@ -196,6 +199,37 @@ local function onMovementChanged(newState: string, oldState: string)
 		if root and root:IsA("BasePart") then
 			takeoffRecording = { t0 = os.clock(), y0 = root.Position.Y, samples = {} }
 			print("[Messung Abheben] laeuft ab jetzt " .. FlightConfig.Debug.TakeoffMeasureSeconds .. " s")
+		end
+	end
+end
+
+
+-- Sprunghoehe im Bodengang (T-101): Luftphase von Verlassen bis Beruehren des Bodens. Gibt die maximale Hoehe ueber
+-- der Startposition aus (Kriterium: Einzeltipp-Sprung 7,2 +-1). Luftphasen unter Debug.JumpMinHeight (Stufen, kleine
+-- Faelle) und solche, die in den Flug muenden, werden verworfen.
+local airborne: { startY: number, maxY: number }? = nil
+
+local function onJumpHeartbeat()
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if humanoid == nil or root == nil or not root:IsA("BasePart") or not MovementState.Is("Ground") then
+		airborne = nil
+		return
+	end
+	local y = root.Position.Y
+	local inAir = humanoid.FloorMaterial == Enum.Material.Air
+	local current = airborne
+	if inAir and current == nil then
+		-- Startposition = Hoehe im letzten Bodenframe (hier naeherungsweise die aktuelle Hoehe, 1 Frame spaeter)
+		airborne = { startY = y, maxY = y }
+	elseif inAir and current then
+		current.maxY = math.max(current.maxY, y)
+	elseif current then
+		airborne = nil
+		local height = current.maxY - current.startY
+		if height >= FlightConfig.Debug.JumpMinHeight then
+			print(("[Messung Sprung] max. Hoehe ueber Start: %.2f Studs"):format(height))
 		end
 	end
 end
@@ -262,6 +296,7 @@ function FlightDebugTools.Start()
 	UserInputService.InputBegan:Connect(onInput)
 	RunService.Heartbeat:Connect(onHeartbeat)
 	RunService.Heartbeat:Connect(onTakeoffHeartbeat)
+	RunService.Heartbeat:Connect(onJumpHeartbeat)
 	MovementState.OnChanged(onMovementChanged)
 end
 

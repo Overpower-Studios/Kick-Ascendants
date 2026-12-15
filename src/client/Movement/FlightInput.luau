@@ -3,6 +3,8 @@
 -- Folge-Tasks (Controller, Touch, Schub, Haken, ...) haengen hier an: sie koennen
 -- weitere Quellen in GetMove/IsActionDown ergaenzen, ohne den FlightController anzufassen.
 
+local GuiService = game:GetService("GuiService")
+local TextChatService = game:GetService("TextChatService")
 local UserInputService = game:GetService("UserInputService")
 
 local InputConfig = require(game:GetService("ReplicatedStorage").Shared.Data.InputConfig)
@@ -11,14 +13,36 @@ local FlightInput = {}
 
 export type Action = "Ascend" | "Descend" | "Boost" | "Dash" | "Brake" | "Turn"
 
+-- Nach Abheben/Landen wird der noch gehaltene zweite Tipp nicht als Steigen/Sprung gewertet, bis die Taste einmal
+-- losgelassen wurde (GDD "Doppeltipp-Kollision" Punkt 2/3).
+local ascendSuppressed = false
+
+-- Texteingabe (Chat/Textfeld) oder Roblox-Menue offen: keine Flug-Eingabe (wie FlightCamera).
+local function isTextInputActive(): boolean
+	if UserInputService:GetFocusedTextBox() ~= nil or GuiService.MenuIsOpen then
+		return true
+	end
+	local chatInput = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration")
+	return chatInput ~= nil and chatInput.IsFocused
+end
+
 local function isDown(keyCode: Enum.KeyCode): boolean
-	-- Keine Flug-Eingabe, solange ein Textfeld (z. B. Chat) den Fokus hat.
-	if UserInputService:GetFocusedTextBox() ~= nil then
+	if isTextInputActive() then
 		return false
+	end
+	if ascendSuppressed and keyCode == InputConfig.Keyboard.Ascend then
+		if UserInputService:IsKeyDown(keyCode) then
+			return false
+		end
+		ascendSuppressed = false
 	end
 	return UserInputService:IsKeyDown(keyCode)
 end
 
+-- Ascend zaehlt erst nach dem naechsten Loslassen wieder als gedrueckt (Steigen/Sprung). Aufruf nach dem Doppeltipp.
+function FlightInput.SuppressAscendUntilRelease()
+	ascendSuppressed = true
+end
 local function axis(positive: Enum.KeyCode, negative: Enum.KeyCode): number
 	local value = 0
 	if isDown(positive) then
@@ -64,7 +88,7 @@ function FlightInput.NotifyActionPressed(action: Action)
 		return
 	end
 	-- Kein Doppeltipp, solange ein Textfeld (z. B. Chat) den Fokus hat.
-	if UserInputService:GetFocusedTextBox() ~= nil then
+	if isTextInputActive() then
 		lastAscendTap = nil
 		return
 	end
@@ -101,8 +125,10 @@ function FlightInput.Start()
 		return
 	end
 	started = true
-	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-		if gameProcessed or input.KeyCode ~= InputConfig.Keyboard.Ascend then
+	-- gameProcessed wird bewusst ignoriert: der Standard-Keyboard-Controller (PlayerModule) kann die Leertaste sonst
+	-- als verarbeitet melden und den Doppeltipp still verschlucken. Chat/Menue-Fokus prueft isTextInputActive.
+	UserInputService.InputBegan:Connect(function(input: InputObject, _gameProcessed: boolean)
+		if input.KeyCode ~= InputConfig.Keyboard.Ascend then
 			return
 		end
 		FlightInput.NotifyActionPressed("Ascend")

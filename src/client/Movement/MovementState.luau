@@ -22,6 +22,7 @@
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = game:GetService("ReplicatedStorage").Shared
 local FlightConfig = require(Shared.Data.FlightConfig)
@@ -78,6 +79,8 @@ end
 -- Abheb-Provider: ergaenzt das Eingabe-Ziel um den Aufwaertsanteil. Der Anstieg endet, sobald die bisherige Hoehe
 -- plus der noch folgende Auslauf (lineare Rampe des Controllers vom Hop-Tempo auf das Eingabe-Ziel) HopHeight
 -- erreicht. Ohne diese Rechnung wuerde der Auslauf den Sprung deutlich ueber HopHeight treiben.
+-- Vertikale Eingabe (gehaltener zweiter Tipp) ist per FlightInput.SuppressAscendUntilRelease ausgeblendet, daher
+-- ist ty = 0 bzw. nur Sinken; Hoehe und Dauer sind unabhaengig davon, wie lange der zweite Tipp gehalten wird.
 local function hopSpec(dt: number, inputTarget: Vector3, inputMaxRate: number): FlightController.TargetSpec?
 	local current = hop
 	if current == nil then
@@ -109,7 +112,13 @@ local function dispatch(dt: number, inputTarget: Vector3, inputMaxRate: number):
 	end
 	local provider = stateProviders[state]
 	if provider then
-		return provider(dt, inputTarget, inputMaxRate)
+		local ok, spec = pcall(provider, dt, inputTarget, inputMaxRate)
+		if ok then
+			return spec
+		end
+		-- Fehlerhaften Provider nur dieses Zustands entfernen (einmal warnen), andere bleiben unberuehrt.
+		stateProviders[state] = nil
+		warn("MovementState: Provider fuer Zustand " .. state .. " hat einen Fehler geworfen und wurde entfernt: " .. tostring(spec))
 	end
 	return nil
 end
@@ -132,7 +141,9 @@ local function groundStep()
 	humanoid.Jump = FlightInput.IsActionDown("Ascend")
 end
 
--- Roblox-Standardsteuerung (PlayerModule) abschalten; Laufen/Springen laufen ueber FlightInput.
+-- Roblox-Standardsteuerung (PlayerModule) abschalten; Laufen/Springen laufen ueber FlightInput. Wird bei jedem
+-- Session-Start und bei Eingabegeraete-Wechsel wiederholt (Disable ist idempotent), weil die Controls sich dabei
+-- wieder einschalten koennen.
 local function disableDefaultControls()
 	local playerScripts = player:WaitForChild("PlayerScripts")
 	local module = playerScripts:WaitForChild("PlayerModule") :: ModuleScript
@@ -164,10 +175,13 @@ local function onSession(active: boolean, humanoid: Humanoid?, root: BasePart?)
 	if active then
 		currentHumanoid = humanoid
 		currentRoot = root
+		task.spawn(disableDefaultControls)
 		applyStartState()
 	else
 		currentHumanoid = nil
 		currentRoot = nil
+		-- Tod/Entfernen: Zustand (und Attribut) zurueck auf den Startzustand, nicht im alten Zustand haengen lassen.
+		setState(FlightConfig.States.StartState)
 	end
 end
 
@@ -186,12 +200,15 @@ local function takeoff()
 		hop = nil
 		return
 	end
+	-- Der noch gehaltene zweite Tipp zaehlt nicht als Steigen (sonst +45 Studs/s im Hop), erst nach dem Loslassen.
+	FlightInput.SuppressAscendUntilRelease()
 	setState("Flight")
 end
 
 local function land()
 	-- T-101 vorlaeufig: Flug aus, normale Schwerkraft. T-102 ersetzt das in grosser Hoehe durch den Segelabstieg.
 	hop = nil
+	FlightInput.SuppressAscendUntilRelease() -- gehaltener zweiter Tipp loest keinen Sprung aus
 	if FlightController.SetActive(false, "Ground") then
 		setState("Ground")
 	end
@@ -247,6 +264,9 @@ function MovementState.Start()
 	FlightInput.OnToggleFlight(MovementState.RequestToggle)
 	RunService:BindToRenderStep(GROUND_MOVE_BINDING, GROUND_MOVE_PRIORITY, groundStep)
 	task.spawn(disableDefaultControls)
+	UserInputService.LastInputTypeChanged:Connect(function()
+		task.spawn(disableDefaultControls)
+	end)
 end
 
 return MovementState
