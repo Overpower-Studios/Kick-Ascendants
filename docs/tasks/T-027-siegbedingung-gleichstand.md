@@ -1,6 +1,6 @@
 # T-027: Siegbedingung, Gleichstand und Match-Ergebnis
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Fabian
 - **Branch:** feature/T-027-siegbedingung-gleichstand
 - **Abhängig von:** T-017, T-021, T-022
@@ -70,4 +70,36 @@ In `src/shared/Data/Match.luau` / `CrystalMode.luau` (aus T-015):
 - `MatchService.finish()` ist ein generischer Haken zum vorzeitigen Beenden.
 
 ## Review
-<!-- reviewer -->
+## Review (2026-12-15)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft: Commits 7a2813c, ed133c7 (Diff gegen origin/main), Playtest im Studio mit `MatchDuration = 30`
+(nur lokal, danach zurückgesetzt), Test-Hook als Laufzeit-Script (nicht im Repo) für `VaultService.addCrystals`,
+Client-Listener auf `MatchEnded`. Vier Match-Zyklen hintereinander gespielt.
+
+### Akzeptanzkriterien
+- [x] 30 s, Blau 3 / Rot 1 → `MatchEnded` winner=Blau, scores Blau=3/Rot=1, reason=Time, Phase Ended. **Erfüllt.**
+- [x] Getragene zählen nicht: im selben Lauf trug der (Rot-)Spieler 5 Kristalle (Rot wäre mit 1+5 vorn gewesen) → Sieger Blau 3:1. **Erfüllt.**
+- [~] 2:2 → Phase SuddenDeath (MatchTimeLeft 60) **erfüllt**; Blau +1 → `MatchEnded` winner=Blau, reason=SuddenDeath, Scores 4:3 kommt sofort. **Aber:** die Phase bleibt danach noch bis zu ~1 s `SuddenDeath` (gemessen 0,2–0,3 s, im schlechtesten Fall bis TICK = 1 s). In diesem Fenster wurde ein weiteres Einlagern für Rot (+5) angenommen: gemeldet 4:3 Sieger Blau, tatsächliche Endscores danach Blau 4 / Rot 8 (auch so am Client als `CrystalScore` sichtbar). Der Client bekommt `MatchEnded`, während `MatchPhase` noch `SuddenDeath` ist. **Teilweise erfüllt** (siehe Mangel 1).
+- [x] 0:0 ohne Änderung → SuddenDeath ab 12258.12, Ended 12318.13 (60,01 s), `MatchEnded` winner=nil, reason=Draw, Scores 0:0. **Erfüllt.** (Draw bei 2:2 nicht separat gespielt, gleicher Codepfad.)
+- [x] 0:0 wie Gleichstand behandelt (SuddenDeath → Draw). **Erfüllt.**
+- [x] Nach Ended: echtes Prompt-Halten (E 2,2 s per user_keyboard_input, 7 Studs vor eigenem Hort, 3 getragen) → Stored unverändert 3, Carried bleibt 3. Positivkontrolle in Running mit identischem Ablauf: Stored 0 → 3. Kristallordner in Ended leer. **Erfüllt** – mit Ausnahme des Fensters aus Mangel 1.
+- [x] Console: keine Errors/Warnings aus T-027-Code. Vorhanden, aber nicht aus diesem Task: ContentId 203785492 und „Infinite yield … PlayerModule“ aus `Client/Movement/MovementState.luau:149` (liegt so auf origin/main).
+
+Zusätzlich geprüft:
+- `MatchEnded` genau einmal pro Match: 4 Zyklen → genau 4 Events (Time, SuddenDeath, Time, Draw). OK.
+- Restart: bei Countdown werden Scores/Horte auf 0 gesetzt (ScoreChanged Blau=0/Rot=0 in Countdown), `reported`/`suddenDeathArmed` zurückgesetzt; nächstes Match startet sauber. OK.
+- Einlagern genau beim Zeitablauf: Siegermittlung und `setPhase` laufen synchron im selben Thread, kein Doppel-Ende möglich. OK.
+- Remotes: `MatchEnded` nur in `src/shared/Remotes.luau`, Server→Client, kein Client-Input → keine neue Angriffsfläche.
+- `--!strict` vorhanden; verwendete Typen (`MatchService.Phase`, `MatchService.TimeUpResult`, `Team`, `RBXScriptConnection`) existieren. Keine deprecated APIs, `task.*` verwendet. Ownership: nur Match/ und Modes/ (Fabian). Kein IP-Problem, kein Scope-Überschuss.
+- `CountsCarriedAtEnd = true`: nicht im Playtest geprüft, nur Code-Review (`CrystalOutcome.luau` `scoreOf`: Attribut-Typ- und NaN-Prüfung, floor, max 0) – plausibel.
+- Phase `Waiting` für VaultDefense: per Code (`isFightPhase`) gesperrt, nicht separat im Playtest geprüft.
+
+### Mängel
+**wichtig**
+- `src/server/Match/MatchService.luau:72-76` (`finish`) + `:220-234` – `finish()` setzt nur `finishRequested`; die Phase wechselt erst, wenn `runTimedPhase` beim nächsten Sekunden-Tick aufwacht (bis zu `TICK` = 1 s). Bis dahin ist `isFightPhase()` true: Einlagern, Aufsammeln, Drops und Hort-Abwehr laufen nach bereits gesendetem `MatchEnded` weiter. Im Playtest reproduziert: Ergebnis 4:3 Blau gemeldet, danach Rot +5 angenommen → Endstand 4:8, widerspricht dem gemeldeten Sieger; Client sieht `MatchEnded` bei `MatchPhase = SuddenDeath`. Lösung: Phase in `finish()` synchron auf `Ended` setzen (z. B. `setPhase("Ended", MatchData.EndScreenDuration)` direkt in `finish()`; der anschliessende `runTimedPhase("Ended", …)` der Schleife feuert dann kein zweites PhaseChanged, weil alt == neu), oder die Warteschleife über ein Signal sofort aufwecken. Danach `MatchEnded` erst nach dem Phasenwechsel senden (Reihenfolge in `CrystalOutcome.luau:105-106` tauschen), damit der Client beim Event bereits `Ended` sieht.
+
+**klein**
+- `src/server/Modes/CrystalMode/CrystalOutcome.luau:99-108` – Mit Deferred Signals wird `onScoreChanged` erst nach allen Änderungen desselben Frames ausgewertet; zwei gleichzeitige Einlagerungen (z. B. beide +1) ergeben wieder Gleichstand und SuddenDeath läuft weiter. Vertretbar („erste Änderung, die einen Sieger ergibt“ steht so im Modul-Kommentar), aber im Task-Text („die erste Score-Änderung entscheidet sofort“) nicht so formuliert – kurz in den Notizen/GDD festhalten.
+- `src/server/Match/MatchService.luau:72` – `finish()` ist als generischer Haken dokumentiert; wird es in `Running` von anderer Stelle aufgerufen, endet das Match ohne `MatchEnded`. Entweder Kommentar ergänzen („Aufrufer meldet das Ergebnis selbst“) oder auf SuddenDeath beschränken.
+- Task-Datei „Umsetzung“: Phase `Waiting` für VaultDefense und `CountsCarriedAtEnd = true` weiterhin ungetestet; nach dem Fix mit prüfen.
