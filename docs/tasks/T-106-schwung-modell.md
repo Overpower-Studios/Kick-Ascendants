@@ -63,6 +63,9 @@ absolutes Höchsttempo).
 - [ ] **Loslassen mit Schwung:** waagrecht mit 85 alle Tasten loslassen: 85 → 60 in 2,5 ±0,3 s, dann < 1 Stud/s nach insgesamt 5,5 ±0,5 s (Strecke ≈ 270 ±30 Studs); Richtung bleibt gleich.
 - [ ] **W wieder drücken beim Ausgleiten:** bei ≈ 70 W drücken: Tempo verfällt ab dann mit 5 Studs/s² (langsamer als beim Ausgleiten), kein Sprung.
 - [ ] **Ausklinken mit Schwung:** Aus Flug mit 85 einklappen (T-102) und sofort wieder ausklinken mit W gehalten: Tempo danach ≥ 80 % des Tempos im Moment des Ausklinkens (*Anpassung implementer:* nicht des Tempos vor dem Einklappen – im Segelabstieg baut sich das Tempo über `Descent.BlendTime` ab, nach der Sperrzeit von 0,35 s sind aus 85 nur noch ≈ 63 übrig), danach langsamer Verfall.
+- [ ] **Anhalten mit 85 per S:** mit 85 waagrecht (Numpad 6) S halten: 60 nach <= 0,6 s (Rechnung 0,15 s), Stillstand nach <= 0,7 s / ca. 21 Studs (Rechnung 0,52 s), keine seitliche Kurve.
+- [ ] **Kein Schwung ohne Höhenverlust:** am Boden bzw. dicht über einem Dach senkrecht nach unten schauen + W 2 s halten: Überschuss bleibt 0 (Tempo <= 60); Loslassen im Sinkflug: Tempo sinkt bis Schweben, nie darüber.
+- [ ] **Strg/Leertaste im Überschuss:** mit 85 waagrecht Strg halten: Flugrichtung dreht nicht, Tempo steigt nicht über 85, Strg bei 60: Sinkflug mit 45, nie 100.
 - [ ] **Absolute Klemme:** Test über die Client-Command-Bar: `SetSpeedOverride(300, 0.5)` → Overlay zeigt höchstens 150.
 - [ ] Keine Errors/Warnings in der Console
 
@@ -133,9 +136,28 @@ Für Messungen: Numpad 5 startet/beendet das Schwung-Log (Output: Zeile alle 0,1
 10. **Loslassen mit Schwung:** Numpad 6 und gleichzeitig alle Tasten los (oder Impuls, dann Tasten los), Numpad 5: 85 → 60 in 2,5 ±0,3 s, Tempo < 1 nach 5,5 ±0,5 s, Strecke 270 ±30; Richtung bleibt.
 11. **W beim Ausgleiten:** wie 10, bei ≈ 70 W drücken: `Verfall` im Overlay springt von 10,0 auf 5,0/s², Tempo ohne Sprung (Sprung-Zähler 0).
 12. **Ausklinken mit Schwung:** Numpad 6, Doppeltipp (einklappen), nach > 0,35 s einmal Leertaste (Ausklinken) und W halten: Tempo nach dem Ausklinken ≈ Tempo im Moment davor (Overlay/Übergangs-Log), danach Verfall 5/s². Beim Einklappen aus 85 baut sich das Tempo in 1,0 s auf Segelwerte ab (Descent.BlendTime), das ist unverändert.
-13. **Absolute Klemme:** Client-Kontext Command Bar im Reiter Test: `require` einer eigenen Instanz hätte keine Session; stattdessen Numpad 1 (Override-Test, 110) und `TestOverrideSpeed` in `FlightConfig` kurz auf 300 stellen (Play neu starten): Overlay „Tempo“ ≤ 150. Falls die Command Bar `SetSpeedOverride(300, 0.5)` über das laufende Modul erreichen kann, geht das ebenso.
+13. **Absolute Klemme:** `Debug.TestOverrideSpeed` in `FlightConfig.luau` kurz auf 300 setzen, Play neu starten, Numpad 1 (Override 0,5 s): Overlay "Tempo" zeigt höchstens 150 (Command-Bar-Aufruf `SetSpeedOverride(300, 0.5)` ist nicht gangbar, eigene Modul-Instanz ohne Session). Danach den Wert zurück auf 110.
+12b. **Neue Prüfungen (Review):** (a) am Boden nach unten schauen + W 2 s: "Ueberschuss" bleibt 0; (b) Numpad 6, S halten: 60 nach <= 0,6 s, Stillstand ca. 0,5 s; (c) Numpad 6, Strg halten: Richtung bleibt, Tempo <= 85; (d) im Sinkflug loslassen: Tempo sinkt bis Schweben; (e) W + Leertaste waagrecht: Tempo bleibt 60.
 14. **Console:** keine Errors/Warnings während 1–13 (insbesondere kein „Ziel-Provider … entfernt“).
 15. **Regression T-101/T-102:** Abheben (Doppeltipp im Stand): Sprung ≈ 6 Studs, Schweben nach dem Auslauf (Takeoff-Log); Einklappen/Aufsetzen/Auffangen wie vorher, Übergangs-Log „Sprung-Zaehler +0“.
+
+### Nachbesserung Review Runde 1 (nicht im Studio getestet, nur Rechnung; Simulation Perl 60 Hz)
+- **C1 behoben:** Höhe → Tempo nutzt nur echten Höhenverlust: Anteil = min(kommandierter Abwärtsanteil, `root.AssemblyLinearVelocity.Y` abwärts / Tempo), in `StepExcess` und `ApplyHeightGain` (neuer Parameter `actualDownSpeed`). Steigen kostet weiter nach der kommandierten Neigung. Rechnung Exploit (Boden, tatsächliche Sinkrate 0): Tempo bleibt 60, Gewinn 0. Normaler Sturz: 97 nach 79,7 Studs, Deckel 100.
+- **W1 behoben:** über `MaxDiveSpeed` immer `FastExcessDecay` (auch senkrecht). Rechnung: Impuls 150 senkrecht + W: 125 nach 1 s, 100 nach 2 s, danach bleibt 100.
+- **W2 (Entscheidung Orchestrator):** ohne Eingabe kein Gewinn; Ausgleiten bremst immer. Rechnung: Loslassen im 45°-Sinkflug mit 60 → 40 nach 1 s, 0 nach 3 s.
+- **W3 (Entscheidung Orchestrator):** S bremst mit Überschuss (Eingabe > `Momentum.BrakeAngleDegrees` = 120° gegen die Flugrichtung): Überschuss sinkt mit `BaseSpeed/AccelTime` (171/s), keine Kurve, dann Rampe. Rechnung aus 85: 60 nach 0,15 s, Stillstand 0,52 s, Strecke 20,6 Studs. Neues Kriterium siehe oben.
+- **W4 (Entscheidung Orchestrator):** Leertaste/Strg ohne W/A/S/D steuern nur die Vertikale, auch mit Überschuss (waagrecht `CoastDecel`, vertikal Rampe auf ±45), keine Richtungsdrehung, kein Höhe→Tempo-Gewinn (exploitfrei und einfachste Variante); Tempo darf dabei nicht über max(Tempo davor, Grundtempo) steigen. Rechnung Strg bei 60 waagrecht: max 60, endet bei 45 abwärts, kein Sturz.
+- **K1 (Entscheidung Orchestrator):** Rampenziel im Schwung-Modus auf `BaseSpeed` begrenzt (W+Leertaste = 60 statt 75, kein Sägezahn, framerate-unabhängig). Rechnung: max 60,00.
+- **K3:** Hop-Blend nur ohne Eingabe (`inputTarget == Vector3.zero`), Kommentar korrigiert (mit W gilt die normale Rampenrate).
+- **K4:** Prüfschritt 13 umformuliert (Config-Variante).
+- **K5 Override-Vertrag:** `SetSpeedOverride` ohne `endRate` läuft über das Überschuss-Regime aus (110 → 85 in 1 s, dann ≈ 5 s Schwung bis 60). Das ist für Schub nicht gewollt (F27); T-004 muss `endRate` nutzen oder den Schwung selbst sichern/zurücksetzen (siehe Notizen).
+
+### Entscheidungen Orchestrator (von Patrick zu bestätigen)
+- W2 Ausgleiten bremst immer; Höhe→Tempo-Gewinn nur bei aktiver Bewegungseingabe (W/A/S/D) und echtem Höhenverlust.
+- W3 S bremst auch mit Überschuss (normale Rampenrate, keine Kehrtwende), Schwelle 120°.
+- W4 Leertaste/Strg nur Vertikale, kein Gewinn aus Strg-Sinken.
+- K1 Diagonale W+Leertaste auf Grundtempo 60 begrenzt.
+- W5 vorläufig akzeptiert: Kurve 11,7 ±2 (Verfall läuft in der Kurve mit; Review-Rechnung 12,7) und Ausklinken "im Moment des Ausklinkens". Offene Frage für T-103: soll der Segelabstieg den Überschuss speichern?
 
 ### Abweichungen und Hinweise (für Review/Planner)
 - **T-002/T-104 bewusst geändert (GDD F29):** Loslassen gleitet aus (CoastDecel 20) statt in 0,6 s zu stoppen. Das T-002-Kriterium „Loslassen < 1 Stud/s in ≤ 0,7 s“ gilt nicht mehr; Richtungswechsel W→S, Anfahren und Leertaste bleiben unverändert.
@@ -156,6 +178,12 @@ Für Messungen: Numpad 5 startet/beendet das Schwung-Log (Output: Zeile alle 0,1
 - **T-105:** Bodengang-Landung gibt weiter nur den waagrechten Anteil ab; `GetExcessSpeed()` ist im Bodengang 0.
 - **T-012:** `Momentum.AbsoluteMaxSpeed` (150) ist die Quelle für die Server-Prüfung.
 - **Tuning:** Kurvenradius/Verlust beim Wechsel S im Überschuss (180°-Drehung kostet 61 % und dauert ≈ 1,5 s) fühlt sich evtl. träge an; im Playtest prüfen.
+
+- Maus-Kamera/Zeigersperre sind keine KeyCodes; der Kamera-Task behandelt sie ohne InputConfig-Eintrag.
+- Kriterien 1–3 und 6 brauchen einen Studio-Playtest durch Reviewer/Mensch.
+- **GDD-Anpassung (Planner):** (1) Z. 65-66 "ohne Eingabe läuft er mit der normalen Abbremsrate aus" widerspricht F29 und `IdleExcessDecay` (10/s²) - angleichen. (2) "Gewinn nur durch echten Höhenverlust und nur mit aktiver Bewegungseingabe; Ausgleiten bremst immer". (3) "S bremst auch mit Überschuss (normale Rampenrate)", neue Config `Momentum.BrakeAngleDegrees` 120. (4) "Leertaste/Strg steuern nur die Vertikale". (5) Diagonale W+Leertaste = Grundtempo 60 (T-002 hatte 75). (6) Kurvenkriterium 11,7 und Ausklink-Kriterium "im Moment des Ausklinkens" bestätigen.
+- **T-004 Vertrag (K5):** `SetSpeedOverride` ohne `endRate` erzeugt nach dem Ende ≈ 5 s Schwung bis 60. Schub muss mit `endRate` aufrufen oder `GetExcessSpeed()` vorher sichern und danach per `ScaleExcess` wiederherstellen (F27: "kehrt zum gespeicherten Schwung zurück, nie darüber").
+- **T-103 offen:** Soll der Segelabstieg den Überschuss speichern (Ausklinken "≥ 80 % des Tempos vor dem Einklappen")?
 
 ## Review
 <!-- reviewer -->

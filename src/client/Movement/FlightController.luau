@@ -286,10 +286,26 @@ local function step(dt: number)
 		-- Schwung-Modus (T-106): kein Zustands-Modul gibt das Ziel vor und keine Auslauf-Rate laeuft.
 		local exitRate = current.exitRate
 		local momentumMode = not providerActive and exitRate == nil
-		if momentumMode and Momentum.HasExcess(current.currentVelocity) then
-			-- Ueber dem Grundtempo: Betrag und Richtung getrennt (Kurve, Hoehe <-> Tempo, Verfall); Rampe und Blend ruhen.
+		local velocity = current.currentVelocity
+		local blendArmed = blend ~= nil and blend.rate ~= nil
+		-- Tatsaechliche Sinkgeschwindigkeit (Physik des letzten Frames): Hoehe -> Tempo gibt es nur fuer echten Hoehenverlust.
+		local actualDown = math.max(-current.root.AssemblyLinearVelocity.Y, 0)
+		if momentumMode and hasInput and not planarInput and not blendArmed then
+			-- Nur Leertaste/Strg (auch mit Ueberschuss): Flugrichtung bleibt, nur die Vertikale folgt der Eingabe, waagrecht
+			-- gleitet man aus (CoastDecel). Das Tempo darf dabei nicht ueber max(Tempo davor, Grundtempo) steigen: kein
+			-- Schwung durch Sinken mit Strg, kein Kurven-/Richtungseffekt.
+			local flat = moveToward(Vector3.new(velocity.X, 0, velocity.Z), Vector3.zero, FlightConfig.Move.CoastDecel * dt)
+			local y = velocity.Y + math.clamp(target.Y - velocity.Y, -accelRate * dt, accelRate * dt)
+			local result = Vector3.new(flat.X, y, flat.Z)
+			local ceiling = math.max(velocity.Magnitude, FlightConfig.Move.BaseSpeed)
+			if result.Magnitude > ceiling then
+				result = result.Unit * ceiling
+			end
+			current.currentVelocity = result
+		elseif momentumMode and Momentum.HasExcess(velocity) then
+			-- Ueber dem Grundtempo: Betrag und Richtung getrennt (Kurve, Bremsen, Hoehe <-> Tempo, Verfall); Rampe und Blend ruhen.
 			local targetDirection = if hasInput then target.Unit else Vector3.zero
-			current.currentVelocity = Momentum.StepExcess(current.currentVelocity, targetDirection, hasInput, dt)
+			current.currentVelocity = Momentum.StepExcess(velocity, targetDirection, hasInput, dt, actualDown)
 		else
 			-- Vorrang der Rate: Auslauf-Rate (exitRate) > laufender Blend > Provider-/Standard-Rate. Im Schwung-Modus ist
 			-- die Standard-Rate ohne Eingabe CoastDecel (Ausgleiten, F29).
@@ -303,20 +319,18 @@ local function step(dt: number)
 				rate = blend.rate
 			end
 
-			if momentumMode and not planarInput and hasInput and not (blend and blend.rate) then
-				-- Nur Leertaste/Strg: nur die Vertikale folgt der Eingabe, waagrecht gleitet man weiter aus.
-				local velocity = current.currentVelocity
-				local flat = moveToward(Vector3.new(velocity.X, 0, velocity.Z), Vector3.zero, FlightConfig.Move.CoastDecel * dt)
-				local y = velocity.Y + math.clamp(target.Y - velocity.Y, -rate * dt, rate * dt)
-				current.currentVelocity = Vector3.new(flat.X, y, flat.Z)
-			else
-				current.currentVelocity = moveToward(current.currentVelocity, target, rate * dt)
+			-- Im Schwung-Modus ist das Rampenziel hoechstens das Grundtempo (W + Leertaste = 60, kein Saegezahn ueber 60).
+			local rampTarget = target
+			if momentumMode and target.Magnitude > FlightConfig.Move.BaseSpeed then
+				rampTarget = target.Unit * FlightConfig.Move.BaseSpeed
 			end
+			current.currentVelocity = moveToward(velocity, rampTarget, rate * dt)
 			if exitRate and current.currentVelocity == target then
 				current.exitRate = nil
 			end
-			if momentumMode then
-				current.currentVelocity = Momentum.ApplyHeightGain(current.currentVelocity, dt)
+			-- Hoehe -> Tempo nur bei aktiver Vorwaerts-/Seiten-/Rueckwaerts-Eingabe (ohne Eingabe bremst das Ausgleiten immer).
+			if momentumMode and planarInput then
+				current.currentVelocity = Momentum.ApplyHeightGain(current.currentVelocity, dt, actualDown)
 			end
 		end
 	end

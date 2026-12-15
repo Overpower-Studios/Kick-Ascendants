@@ -26,6 +26,7 @@ export type MomentumConfig = {
 	IdleExcessDecay: number,
 	TurnExcessLossPerRad: number,
 	MaxLateralAccel: number,
+	BrakeAngleDegrees: number,
 	AbsoluteMaxSpeed: number,
 	HitExcessFactor: number,
 	KickExcessFactor: number,
@@ -175,6 +176,7 @@ local config: FlightConfig = {
 		IdleExcessDecay = 10, -- Studs/s^2; Verfall bis CruiseCap ohne Eingabe (Ausgleiten, F29) -- Tuning (P)
 		TurnExcessLossPerRad = 0.3, -- 1/rad; Ueberschuss * exp(-Wert * Kurvenwinkel) -- Tuning (P)
 		MaxLateralAccel = 171, -- Studs/s^2; max. seitliche Beschleunigung bei Ueberschuss (= BaseSpeed/AccelTime) -- Tuning (P)
+		BrakeAngleDegrees = 120, -- Grad; Eingabe mehr als so weit gegen die Flugrichtung (S) bremst den Ueberschuss mit der normalen Rampenrate statt zu drehen -- Tuning (P)
 		AbsoluteMaxSpeed = 150, -- Studs/s; Klemme fuer den Gesamtvektor, einziger Wert fuer T-012 -- Tuning (P)
 		HitExcessFactor = 0, -- Faktor auf den Ueberschuss bei Treffer (Kampf-Feature, hier ungenutzt) -- Tuning (P)
 		KickExcessFactor = 0.5, -- Faktor auf den Ueberschuss beim eigenen Kick (Kampf-Feature, hier ungenutzt) -- Tuning (P)

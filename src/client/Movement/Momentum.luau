@@ -68,14 +68,16 @@ function Momentum.GetStats(): Stats
 	return stats
 end
 
--- Rampen-Regime (Tempo <= Grundtempo): Sinken erhoeht den Tempo-Betrag mit HeightToSpeed x Abwaertsanteil
--- (auch unter dem Grundtempo; Steigen kostet hier nichts, es gibt keinen Ueberschuss). Richtung bleibt.
-function Momentum.ApplyHeightGain(velocity: Vector3, dt: number): Vector3
+-- Rampen-Regime (Tempo <= Grundtempo): Sinken erhoeht den Tempo-Betrag mit HeightToSpeed x Abwaertsanteil, aber nur im
+-- Umfang des ECHTEN Hoehenverlusts: Anteil = min(kommandierter Abwaertsanteil, tatsaechliche Sinkgeschwindigkeit / Tempo).
+-- Wer am Boden/Dach gegen ein Hindernis "nach unten" fliegt, gewinnt nichts. Steigen kostet hier nichts (kein Ueberschuss).
+-- `actualDownSpeed`: tatsaechliche Sinkgeschwindigkeit (Studs/s, >= 0).
+function Momentum.ApplyHeightGain(velocity: Vector3, dt: number, actualDownSpeed: number): Vector3
 	local speed = velocity.Magnitude
 	if speed < EXCESS_EPSILON then
 		return velocity
 	end
-	local down = -velocity.Y / speed
+	local down = math.min(-velocity.Y / speed, actualDownSpeed / speed)
 	if down <= 0 then
 		return velocity
 	end
@@ -103,15 +105,40 @@ local function rotateToward(direction: Vector3, targetDirection: Vector3, maxAng
 end
 
 -- Ueberschuss-Regime (Tempo > Grundtempo). `targetDirection` ist die normierte Wunschrichtung der Eingabe (nur mit
--- hasInput). Reihenfolge je Frame: Kurve (Richtung dreht hoechstens mit MaxLateralAccel, Ueberschuss * exp(-k * Winkel)),
--- Hoehe <-> Tempo, Verfall. Gibt den neuen Geschwindigkeitsvektor zurueck; Tempo faellt nie unter das Grundtempo
--- (darunter uebernimmt die Rampe).
-function Momentum.StepExcess(velocity: Vector3, targetDirection: Vector3, hasInput: boolean, dt: number): Vector3
+-- hasInput, nur bei Vorwaerts-/Seiten-/Rueckwaertseingabe; Leertaste/Strg allein drehen nie, siehe FlightController).
+-- `actualDownSpeed`: tatsaechliche Sinkgeschwindigkeit (Studs/s, >= 0).
+-- Je Frame, eine von zwei Arten:
+--  * Bremsen: zeigt die Eingabe gegen die Flugrichtung (Winkel > Momentum.BrakeAngle, z. B. S), baut sich der Ueberschuss mit der
+--    normalen Rampenrate (BaseSpeed / AccelTime) ab; keine Kurve, keine Kehrtwende. Unter dem Grundtempo wendet die Rampe.
+--  * sonst: Kurve (Richtung dreht hoechstens mit MaxLateralAccel, Ueberschuss * exp(-k * Winkel)), Hoehe <-> Tempo
+--    (Gewinn nur mit Eingabe und nur aus echtem Hoehenverlust, Steigen kostet immer), Verfall (ueber MaxDiveSpeed immer
+--    FastExcessDecay; zwischen Deckel und MaxDiveSpeed ohne Gefaelle schnell, im Gefaelle proportional weniger; darunter
+--    langsam bzw. beim Ausgleiten IdleExcessDecay).
+-- Gibt den neuen Geschwindigkeitsvektor zurueck; Tempo faellt nie unter das Grundtempo (darunter uebernimmt die Rampe).
+function Momentum.StepExcess(
+	velocity: Vector3,
+	targetDirection: Vector3,
+	hasInput: boolean,
+	dt: number,
+	actualDownSpeed: number
+): Vector3
 	local config = FlightConfig.Momentum
 	local base = FlightConfig.Move.BaseSpeed
 	local speed = velocity.Magnitude
 	local direction = velocity / speed
 	local excess = speed - base
+
+	-- Bremsen gegen die Flugrichtung
+	if hasInput and targetDirection ~= Vector3.zero and direction:Dot(targetDirection) < math.cos(math.rad(config.BrakeAngleDegrees)) then
+		local brakeRate = base / FlightConfig.Move.AccelTime
+		local braked = math.max(excess - brakeRate * dt, 0)
+		stats.excess = braked
+		stats.decay = brakeRate
+		stats.heightRate = 0
+		stats.turnLossRate = 0
+		stats.turnRate = 0
+		return direction * (base + braked)
+	end
 
 	-- Kurve
 	local angle = 0
@@ -122,8 +149,10 @@ function Momentum.StepExcess(velocity: Vector3, targetDirection: Vector3, hasInp
 	excess *= math.exp(-config.TurnExcessLossPerRad * angle)
 	local turnLoss = excessBeforeTurn - excess
 
-	-- Hoehe <-> Tempo: Sinken gewinnt (bis MaxDiveSpeed, nie ueber einen schon hoeheren Wert hinaus), Steigen kostet
-	local down = -direction.Y
+	-- Hoehe <-> Tempo: Gewinn nur mit Eingabe und echtem Hoehenverlust (bis MaxDiveSpeed), Steigen kostet die kommandierte Neigung
+	local commandedDown = -direction.Y
+	local effectiveDown = if hasInput then math.min(commandedDown, actualDownSpeed / speed) else 0
+	local down = if commandedDown < 0 then commandedDown else math.max(effectiveDown, 0)
 	local heightRate = config.HeightToSpeed * down
 	local capExcess = config.CruiseCap - base
 	local maxExcess = config.MaxDiveSpeed - base
@@ -132,9 +161,12 @@ function Momentum.StepExcess(velocity: Vector3, targetDirection: Vector3, hasInp
 		newExcess = math.min(newExcess, math.max(excess, maxExcess))
 	end
 
-	-- Verfall: ueber dem Deckel schnell (ausser im Gefaelle, dort proportional weniger), darunter langsam bzw. beim Ausgleiten
+	-- Verfall
 	local decay: number
-	if newExcess > capExcess then
+	if newExcess > maxExcess then
+		decay = config.FastExcessDecay
+		newExcess = math.max(maxExcess, newExcess - decay * dt)
+	elseif newExcess > capExcess then
 		decay = config.FastExcessDecay * (1 - math.max(down, 0))
 		newExcess = math.max(capExcess, newExcess - decay * dt)
 	else

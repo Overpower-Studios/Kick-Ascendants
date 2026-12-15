@@ -99,8 +99,9 @@ local function hopSpec(dt: number, inputTarget: Vector3, inputMaxRate: number): 
 	if current.risen + tail >= config.HopHeight or os.clock() - current.startedAt >= config.HopDuration then
 		hop = nil
 		-- T-106: Ohne Eingabe gleitet der Flug ab jetzt langsam aus (Move.CoastDecel). Der Rest des Sprungs soll aber wie
-		-- vorher in rampTime auslaufen (T-101-Kriterien), daher Blend mit genau dieser Dauer (Arming im naechsten Frame).
-		if rampTime > 0 then
+		-- vorher in rampTime auslaufen (T-101-Kriterien), daher Blend mit genau dieser Dauer. Der Blend wird im selben step()
+		-- scharf. Nur ohne Eingabe: mit Eingabe gilt die normale Rampenrate (ein Blend wuerde W im Fenster schneller anfahren lassen).
+		if rampTime > 0 and inputTarget == Vector3.zero then
 			FlightController.BlendFromCurrent(rampTime)
 		end
 		return nil
