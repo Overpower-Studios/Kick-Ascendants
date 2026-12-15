@@ -23,6 +23,7 @@ local TRAIL_TRANSPARENCY = 0.15
 local CORE_GUI_RETRIES = 10 -- SetCoreGuiEnabled schlaegt kurz nach dem Start manchmal fehl
 local CORE_GUI_RETRY_INTERVAL = 0.5 -- s
 local MIN_DISPLAY_HEALTH = 1 -- lebende Spieler mit Restleben zeigen nie "0"
+local HUMANOID_WAIT_TIMEOUT = 10 -- s; max. Wartezeit auf den Humanoid nach CharacterAdded
 
 local PANEL_COLOR = Color3.fromRGB(15, 18, 25)
 local BACK_COLOR = Color3.fromRGB(50, 55, 68)
@@ -49,7 +50,6 @@ local fill: Frame? = nil
 local trail: Frame? = nil
 local label: TextLabel? = nil
 
-local humanoid: Humanoid? = nil
 local shownFraction = 1
 local animationId = 0 -- erhoeht bei jeder neuen Animation; alte Verzoegerungen/Tweens werden ungueltig
 local fillTween: Tween? = nil
@@ -121,7 +121,8 @@ local function onDamage(target: Humanoid, fraction: number)
 	)
 	fillTween = flash
 	flash:Play()
-	trailFrame.Size = UDim2.fromScale(shownFraction, 1)
+	-- Laufender Nachlauf bleibt stehen (Treffer-Serien summieren sich), sonst ab dem zuletzt gezeigten Stand.
+	trailFrame.Size = UDim2.fromScale(math.max(trailFrame.Size.X.Scale, shownFraction), 1)
 	task.delay(Config.TrailDelay, function()
 		if id ~= animationId then
 			return
@@ -158,13 +159,11 @@ local function disconnectHumanoid()
 		connection:Disconnect()
 	end
 	table.clear(humanoidConnections)
-	humanoid = nil
 	cancelTweens()
 end
 
 local function attachHumanoid(target: Humanoid)
 	disconnectHumanoid()
-	humanoid = target
 	table.insert(
 		humanoidConnections,
 		target:GetPropertyChangedSignal("Health"):Connect(function()
@@ -200,7 +199,7 @@ local function onCharacter(character: Model?)
 	if not character then
 		return
 	end
-	local found = character:WaitForChild("Humanoid", 10)
+	local found = character:WaitForChild("Humanoid", HUMANOID_WAIT_TIMEOUT)
 	-- Charakter kann waehrend des Wartens ersetzt worden sein.
 	if found and found:IsA("Humanoid") and Players.LocalPlayer.Character == character then
 		attachHumanoid(found)
