@@ -348,6 +348,11 @@ wir spielen 4v4. Wird beim Kampf-Feature entschieden.
 Aus der Flug-Recherche für das spätere Kampf-Feature vorgemerkt: Zielerfassung mit Anflug aufs Ziel,
 Konter-Haken (siehe Flug), Knockback lässt getragene Objekte fallen.
 
+**Lebenspunkte – keine Regeneration (entschieden, Fabian, 2026-12-15):** Spieler-HP regenerieren sich
+nicht von selbst. Schaden bleibt bis zum Tod bzw. Respawn bestehen, damit Trefferzahlen planbar sind
+(z. B. Hort-Abwehr: 4 Treffer à 25 = tot bei 100 HP). Das Roblox-Standardskript für Regeneration wird
+abgeschaltet (Task T-031). Heilung gibt es nur, wenn ein Feature sie ausdrücklich vorsieht.
+
 ### Charaktere („Ascendants“ – Arbeitsname)
 Mehrere spielbare Charaktere mit unterschiedlichen Werten (HP, Tempo, Schaden) und je einer Fähigkeit.
 Rollen statt Kopien: z. B. Tank, Schneller Jäger, Unterstützer.
@@ -427,7 +432,7 @@ Kristall-Fundorte der einen Hälfte entsprechen exakt denen der anderen.
 
 Hinweis: Wie schnell ein Hort leer geprügelt wird (60 HP pro Kristall) und wie stark die Abwehr ist,
 hängt von Spieler-HP und Kick-Schaden ab. Beides ist noch nicht festgelegt. Spieler-HP vorläufig =
-Roblox-Standard 100.
+Roblox-Standard 100, **ohne Lebensregeneration** (siehe [Kampf](#kampf), T-031).
 
 ### UI / Feedback
 - HUD: Restzeit (rot in den letzten 20 s), Teamscore beider Teams, eigene Trage-Menge (nur Zahl, kein
@@ -500,7 +505,7 @@ anpassen. Bei abweichender Entscheidung bitte hier abhaken und Wert/Regel eintra
   - Keine Regeneration: Sie würde entweder Kristalle erzeugen oder wäre bedeutungslos. Angefangener
     Schaden (< 60) bleibt bis zum nächsten Treffer bestehen und verfällt nur, wenn der Hort leer wird.
 - [ ] **K-7 Hort-Abwehr.** Quelle: „wenige Treffer töten, schneller bei mehreren Gegnern“ – mehrdeutig.
-  *Vorschlag:* Hort trifft jeden Gegner in 25 Studs alle 1,0 s mit 25 Schaden (4 Treffer = tot bei 100 HP).
+  *Vorschlag:* Hort trifft jeden Gegner in 25 Studs alle 1,0 s mit 25 Schaden (4 Treffer = tot bei 100 HP; setzt voraus, dass Spieler-HP nicht regenerieren, T-031).
   Kein Zusatzbonus pro weiterem Gegner. Spawnschutz wird respektiert. Die Abwehr feuert auch bei leerem Hort.
 - [ ] **K-8 Respawn.** Nicht belegt.
   *Vorschlag:* 5 s Wartezeit, Respawn am eigenen Team-Spawn, 2 s Spawnschutz (kein Schaden). Schutz endet
