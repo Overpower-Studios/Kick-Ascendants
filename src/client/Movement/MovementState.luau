@@ -1,6 +1,6 @@
 --!strict
 -- Bewegungszustand (T-101): einzige Zustandsquelle fuer Movement/Combat/UI. Zustaende (Code-IDs):
---   "Ground"  Bodengang: Humanoid laeuft/springt (Eingabe ueber FlightInput.GetMove -> Humanoid:Move), Flug-Constraints aus.
+--   "Ground"  Bodengang: Humanoid fuer Schwerkraft/Sprung/Boden, waagrechtes Tempo ueber GroundMovement (T-105), Flug-Constraints aus.
 --   "Flight"  Gleitflug (FlightController mit aktiven Constraints).
 --   "Descent" Segelabstieg (T-102, Modul Descent): Flug-Constraints aktiv, Provider gibt Segel-Ziel vor.
 --
@@ -31,12 +31,11 @@ local Descent = require(script.Parent.Descent)
 local FlightController = require(script.Parent.FlightController)
 local FlightDebugOverlay = require(script.Parent.FlightDebugOverlay)
 local FlightInput = require(script.Parent.FlightInput)
+local GroundMovement = require(script.Parent.GroundMovement)
 
 local GROUND_MOVE_BINDING = "KickAscendantsGroundMove"
--- Nach der Flugkamera (Prioritaet Camera + 1), damit die Laufrichtung die Kamera dieses Frames nutzt.
+-- Sprung-Eingabe am Boden (T-105: Laufrichtung steuert GroundMovement).
 local GROUND_MOVE_PRIORITY = Enum.RenderPriority.Camera.Value + 2
--- Numerische Schwelle (kein Balancing-Wert)
-local DIRECTION_EPSILON = 1e-3
 
 export type State = "Ground" | "Flight" | "Descent"
 type ChangedCallback = (newState: State, oldState: State) -> ()
@@ -57,18 +56,19 @@ local hop: { startedAt: number, risen: number, speed: number }? = nil
 -- Bodenabstand (Fuesse) dieses Frames, nil = kein Boden in Reichweite oder kein Charakter (Anzeige + Entscheidungen).
 local groundDistance: number? = nil
 
-local function horizontal(vector: Vector3): Vector3
-	local flat = Vector3.new(vector.X, 0, vector.Z)
-	if flat.Magnitude < DIRECTION_EPSILON then
-		return Vector3.zero
-	end
-	return flat.Unit
-end
-
 local function setState(newState: State)
 	local old = state
 	state = newState
 	player:SetAttribute(FlightConfig.Attributes.MovementState, newState)
+	-- Bodengang (T-105): GroundMovement uebernimmt das waagrechte Tempo; bei Eintritt die Ist-Geschwindigkeit, die
+	-- SetActive(false) gerade gesetzt hat (Aufrufer rufen setState immer NACH SetActive).
+	if newState == "Ground" then
+		if not GroundMovement.IsActive() then
+			GroundMovement.Enter(currentRoot, currentHumanoid)
+		end
+	elseif GroundMovement.IsActive() then
+		GroundMovement.Exit()
+	end
 	if old == newState then
 		return
 	end
@@ -133,21 +133,13 @@ local function dispatch(dt: number, inputTarget: Vector3, inputMaxRate: number):
 	return nil
 end
 
--- Bodengang: Eingabe -> kamerarelative, horizontale Richtung -> Humanoid:Move. Einzeltipp/Halten Leertaste = Sprung.
+-- Bodengang: Einzeltipp/Halten Leertaste = Sprung. Das waagrechte Tempo (Eingabe, Traegheit, Ueberschuss) steuert
+-- GroundMovement (T-105), nicht mehr Humanoid:Move aus diesem Modul.
 local function groundStep()
 	local humanoid = currentHumanoid
-	local camera = workspace.CurrentCamera
-	if state ~= "Ground" or humanoid == nil or camera == nil or humanoid.Health <= 0 then
+	if state ~= "Ground" or humanoid == nil or humanoid.Health <= 0 then
 		return
 	end
-	local move = FlightInput.GetMove()
-	local forward = horizontal(camera.CFrame.LookVector)
-	local right = horizontal(camera.CFrame.RightVector)
-	local direction = right * move.X + forward * move.Z
-	if direction.Magnitude > 1 then
-		direction = direction.Unit
-	end
-	humanoid:Move(direction, false)
 	humanoid.Jump = FlightInput.IsActionDown("Ascend")
 end
 
@@ -196,6 +188,7 @@ local function onSession(active: boolean, humanoid: Humanoid?, root: BasePart?)
 	hop = nil
 	groundDistance = nil
 	Descent.Reset()
+	GroundMovement.Reset()
 	if active then
 		currentHumanoid = humanoid
 		currentRoot = root
@@ -296,7 +289,7 @@ local function tryExitDescent(): boolean
 end
 
 -- Aufsetzen: Segelabstieg -> Bodengang. Der Abwaertsanteil wird verworfen (kein Zurueckprallen); der waagrechte
--- Schwung geht an den Charakter (bis T-105 uebernimmt ihn die einfache Roblox-Laufbewegung).
+-- Schwung uebernimmt GroundMovement (T-105, setState(Ground) ruft Enter).
 local function landFromDescent()
 	local velocity = FlightController.GetVelocity()
 	FlightInput.SuppressAscendUntilRelease() -- ein noch gehaltener Druck loest keinen Sprung aus
@@ -388,6 +381,7 @@ function MovementState.Start()
 	started = true
 	player:SetAttribute(FlightConfig.Attributes.MovementState, state)
 	FlightInput.Start()
+	GroundMovement.Start()
 	FlightController.SetTargetProvider(dispatch)
 	MovementState.RegisterStateProvider("Descent", Descent.Provider)
 	FlightController.OnSession(onSession)
@@ -399,18 +393,21 @@ function MovementState.Start()
 		FlightDebugOverlay.SetExtraProvider(function(): string
 			local character = player.Character
 			local root = character and character:FindFirstChild("HumanoidRootPart")
-			-- Soll-Tempo im Flug/Segeln, im Bodengang (Soll = 0) das Ist-Tempo des Charakters
+			-- Soll-Tempo im Flug/Segeln; im Bodengang das Ist-Tempo des Charakters plus Soll (GroundMovement)
 			local velocity = FlightController.GetVelocity()
+			local groundLine = ""
 			if state == "Ground" and root and root:IsA("BasePart") then
 				velocity = root.AssemblyLinearVelocity
+				groundLine = string.format("\nBoden-Soll: %.1f", GroundMovement.GetVelocity().Magnitude)
 			end
 			local horizontalSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
 			local distance = groundDistance
 			return string.format(
-				"Horizontal: %.1f  Vertikal: %+.1f\nBodenabstand: %s",
+				"Horizontal: %.1f  Vertikal: %+.1f\nBodenabstand: %s%s",
 				horizontalSpeed,
 				velocity.Y,
-				if distance then string.format("%.1f", distance) else "kein Boden"
+				if distance then string.format("%.1f", distance) else "kein Boden",
+				groundLine
 			)
 		end)
 	end

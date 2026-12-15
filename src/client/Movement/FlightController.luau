@@ -169,9 +169,9 @@ local function step(dt: number)
 		return
 	end
 
-	-- Ground: der Humanoid steuert (MovementState), hier laeuft keine Rampe; nur Overlay aktualisieren.
+	-- Ground: GroundMovement (T-105) steuert das waagrechte Tempo, hier laeuft keine Rampe; nur Overlay aktualisieren
+	-- (accel kommt von GroundMovement ueber ReportGroundAccel).
 	if not current.active then
-		current.accel = 0
 		current.state = current.label
 		if current.overlay then
 			local actual = current.root.AssemblyLinearVelocity
@@ -180,7 +180,7 @@ local function step(dt: number)
 				current.root.Position.Y,
 				current.state,
 				current.label,
-				0,
+				current.accel,
 				current.peakAccel,
 				current.jumps
 			)
@@ -657,6 +657,7 @@ function FlightController.SetActive(active: boolean, label: string, initialVeloc
 		current.override = nil
 		current.exitRate = nil
 		current.blend = nil
+		current.accel = 0
 	end
 	current.active = active
 	return true
@@ -715,9 +716,34 @@ function FlightController.ScaleExcess(factor: number): boolean
 	return true
 end
 
+-- Tatsaechliche Sinkgeschwindigkeit des Charakters (Physik, Studs/s, >= 0); 0 ohne Charakter. Fuer Hoehe -> Tempo im
+-- Sturzflug (Momentum.HeightGainRate, T-103): Gewinn nur bei echtem Hoehenverlust.
+function FlightController.GetActualDownSpeed(): number
+	if session == nil then
+		return 0
+	end
+	return math.max(-session.root.AssemblyLinearVelocity.Y, 0)
+end
+
 -- Debug: Werte des letzten Schwung-Schritts (Ueberschuss, Verfallsrate, Hoehe <-> Tempo, Kurvenkosten), siehe Momentum.Stats.
 function FlightController.GetMomentumStats(): Momentum.Stats
 	return Momentum.GetStats()
+end
+
+-- Nur GroundMovement (T-105): meldet die Soll-Aenderungsrate des Bodengangs, damit der Sprung-Zaehler auch am Boden
+-- zaehlt. Zaehlt wie im Flug nur, wenn der Frame nicht als Impuls gekennzeichnet ist. Im Flug wirkungslos.
+function FlightController.ReportGroundAccel(accel: number, isImpulse: boolean)
+	local current = session
+	if current == nil or current.active or not isFinite(accel) then
+		return
+	end
+	current.accel = accel
+	if not isImpulse then
+		current.peakAccel = math.max(current.peakAccel, accel)
+		if accel > FlightConfig.Debug.MaxSmoothAcceleration then
+			current.jumps += 1
+		end
+	end
 end
 
 -- Debug: Sprung-Zaehler und Spitzen-Beschleunigung (Studs/s^2) der nicht als Impuls markierten Frames.

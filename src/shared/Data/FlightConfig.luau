@@ -111,6 +111,15 @@ export type DescentConfig = {
 	MinHeight: number,
 	GroundProbeLength: number,
 	ContactDistance: number,
+	MinHorizontalSpeed: number,
+	MinSinkSpeed: number,
+	SlowRampTime: number,
+	InputThreshold: number,
+}
+
+export type DiveConfig = {
+	Angle: number,
+	RecoverRate: number,
 }
 
 export type BlendConfig = {
@@ -121,6 +130,12 @@ export type BlendConfig = {
 export type WalkConfig = {
 	Speed: number,
 	JumpHeight: number,
+	AccelTime: number,
+	DecelTime: number,
+	OverspeedDecel: number,
+	MaxForce: number,
+	BlockedSpeedGap: number,
+	BlockedTime: number,
 }
 
 export type TakeoffConfig = {
@@ -154,6 +169,7 @@ export type FlightConfig = {
 	Walk: WalkConfig,
 	Takeoff: TakeoffConfig,
 	Descent: DescentConfig,
+	Dive: DiveConfig,
 	States: StatesConfig,
 }
 
@@ -264,6 +280,12 @@ local config: FlightConfig = {
 	Walk = table.freeze({
 		Speed = 16, -- Studs/s; Lauftempo am Boden (Roblox-Standard als Start) -- Tuning (P)
 		JumpHeight = 7.2, -- Studs; Sprunghoehe am Boden (Humanoid.JumpHeight); muss unter Descent.MinHeight bleiben (T-102) -- Tuning (P)
+		AccelTime = 0.25, -- s; Zeit 0 -> Walk.Speed und Richtungswechsel am Boden (= 64 Studs/s^2, GDD F26, T-105) -- Tuning (P)
+		DecelTime = 0.2, -- s; Zeit Walk.Speed -> 0 ohne Eingabe (= 80 Studs/s^2, GDD F26, T-105) -- Tuning (P)
+		OverspeedDecel = 100, -- Studs/s^2; Abbau des waagrechten Tempos ueber Walk.Speed am Boden (Landung, Impulse; T-105) -- Tuning (P)
+		MaxForce = 150, -- Studs/s^2 (Kraft PRO MASSE: GroundMovement setzt LinearVelocity.MaxForce = AssemblyMass x Wert); begrenzt, wie hart die Boden-Constraint gegen Hindernisse/Gegner drueckt; muss ueber allen Boden-Raten liegen (Assert) -- Tuning (P)
+		BlockedSpeedGap = 8, -- Studs/s; Soll liegt mehr als so viel ueber dem Ist in Bewegungsrichtung = blockiert (Wand, Stufe, Gegner) -- Tuning (P)
+		BlockedTime = 0.15, -- s; so lange dauerhaft blockiert, dann folgt das Soll dem Ist (kurze Stufen-Verzoegerungen zaehlen nicht) -- Tuning (P)
 	}),
 
 	Takeoff = table.freeze({
@@ -280,6 +302,15 @@ local config: FlightConfig = {
 		MinHeight = 8, -- Studs Fusshoehe; darunter kein Segeln/Auffangen; muss > Walk.JumpHeight sein -- Tuning (P)
 		GroundProbeLength = 1000, -- Studs; Laenge des Bodenstrahls; kein Treffer = "sehr hoch" -- Tuning (P)
 		ContactDistance = 1, -- Studs Fusshoehe; bis hierhin gilt der Boden als beruehrt (Aufsetzen) -- Tuning (P)
+		MinHorizontalSpeed = 5, -- Studs/s; Anbremsen (S): Horizontaltempo, weiter vorwaerts (T-103) -- Tuning (P)
+		MinSinkSpeed = 6, -- Studs/s; Anbremsen (S): Sinkrate (GDD F20) -- Tuning (P)
+		SlowRampTime = 0.5, -- s; Rampe Segeln <-> Anbrems-Minimum (T-103) -- Tuning (P)
+		InputThreshold = 0.5, -- Betrag der Vorwaerts-Achse, ab dem W/S im Segelabstieg zaehlt (Stick-Totzone) -- Tuning (P)
+	}),
+
+	Dive = table.freeze({
+		Angle = 40, -- Grad; fester Neigungswinkel im Sturzflug, unabhaengig von der Kamera-Neigung (GDD F21) -- Tuning (P)
+		RecoverRate = 60, -- Studs/s^2; Abbau des Sturz-Tempos auf das Segel-Tempo (W loslassen, S aus dem Sturz) -- Tuning (P)
 	}),
 
 	States = table.freeze({
@@ -306,6 +337,30 @@ assert(
 assert(
 	config.Momentum.MaxLateralAccel > 0 and config.Move.CoastDecel > 0 and config.Momentum.TurnExcessLossPerRad >= 0,
 	"FlightConfig: Momentum.MaxLateralAccel und Move.CoastDecel muessen > 0, TurnExcessLossPerRad >= 0 sein"
+)
+assert(
+	config.Dive.Angle > 0 and config.Dive.Angle < 90 and config.Dive.RecoverRate > 0 and config.Descent.SlowRampTime > 0,
+	"FlightConfig: Dive.Angle muss in (0, 90) Grad liegen, Dive.RecoverRate und Descent.SlowRampTime muessen > 0 sein"
+)
+assert(
+	config.Descent.MinHorizontalSpeed >= 0
+		and config.Descent.MinHorizontalSpeed <= config.Descent.HorizontalSpeed
+		and config.Descent.MinSinkSpeed >= 0
+		and config.Descent.MinSinkSpeed <= config.Descent.SinkSpeed
+		and config.Descent.InputThreshold > 0
+		and config.Descent.InputThreshold <= 1,
+	"FlightConfig: Anbrems-Werte duerfen die Segel-Werte nicht uebersteigen, Descent.InputThreshold muss in (0, 1] liegen"
+)
+assert(
+	config.Walk.Speed > 0 and config.Walk.AccelTime > 0 and config.Walk.DecelTime > 0 and config.Walk.OverspeedDecel > 0,
+	"FlightConfig: Walk.Speed, Walk.AccelTime, Walk.DecelTime und Walk.OverspeedDecel muessen > 0 sein"
+)
+
+assert(
+	config.Walk.MaxForce > math.max(config.Walk.OverspeedDecel, config.Walk.Speed / config.Walk.AccelTime, config.Walk.Speed / config.Walk.DecelTime)
+		and config.Walk.BlockedSpeedGap > 0
+		and config.Walk.BlockedTime > 0,
+	"FlightConfig: Walk.MaxForce muss groesser als Walk.OverspeedDecel und die Boden-Raten (Speed/AccelTime, Speed/DecelTime) sein; Walk.BlockedSpeedGap und Walk.BlockedTime muessen > 0 sein"
 )
 
 return table.freeze(config)
