@@ -95,10 +95,37 @@ function FlightInput.OnAscendPressed(handler: () -> boolean): () -> ()
 	end
 end
 
--- Meldet "Aktion gedrueckt" (Flanke). Nur Ascend wird ausgewertet. Zwei Drucke mit Abstand <= DoubleTapWindow loesen
+-- Registriert einen Rueckruf fuer jeden neuen Druck einer Aktion AUSSER Ascend (z. B. "Boost", T-004; Ascend hat die
+-- Doppeltipp-Logik, siehe OnAscendPressed/OnToggleFlight). Laeuft synchron im Eingabe-Ereignis; kein Druck bei offenem
+-- Textfeld/Menue. Gibt eine Funktion zurueck, die den Rueckruf entfernt.
+local actionHandlers: { [Action]: { () -> () } } = {}
+function FlightInput.OnActionPressed(action: Action, callback: () -> ()): () -> ()
+	local list: { () -> () } = actionHandlers[action] or {}
+	actionHandlers[action] = list
+	table.insert(list, callback)
+	return function()
+		local index = table.find(list, callback)
+		if index then
+			table.remove(list, index)
+		end
+	end
+end
+
+-- Meldet "Aktion gedrueckt" (Flanke). Ascend: Zwei Drucke mit Abstand <= DoubleTapWindow loesen
 -- ToggleFlight aus; danach zaehlt der naechste Druck wieder als erster Tipp (dreifaches Tippen schaltet nur einmal).
+-- Alle anderen Aktionen gehen an die Rueckrufe aus OnActionPressed.
 function FlightInput.NotifyActionPressed(action: Action)
 	if action ~= "Ascend" then
+		local list = actionHandlers[action]
+		if list == nil or isTextInputActive() then
+			return
+		end
+		for _, callback in table.clone(list) do
+			local ok, err = pcall(callback)
+			if not ok then
+				warn("FlightInput: Aktions-Rueckruf (" .. action .. ") hat einen Fehler geworfen: " .. tostring(err))
+			end
+		end
 		return
 	end
 	-- Kein Doppeltipp, solange ein Textfeld (z. B. Chat) den Fokus hat.
@@ -153,10 +180,13 @@ function FlightInput.Start()
 	-- gameProcessed wird bewusst ignoriert: der Standard-Keyboard-Controller (PlayerModule) kann die Leertaste sonst
 	-- als verarbeitet melden und den Doppeltipp still verschlucken. Chat/Menue-Fokus prueft isTextInputActive.
 	UserInputService.InputBegan:Connect(function(input: InputObject, _gameProcessed: boolean)
-		if input.KeyCode ~= InputConfig.Keyboard.Ascend then
-			return
+		if input.KeyCode == InputConfig.Keyboard.Ascend then
+			FlightInput.NotifyActionPressed("Ascend")
+		elseif input.KeyCode == InputConfig.Keyboard.Boost then
+			FlightInput.NotifyActionPressed("Boost")
+		elseif input.KeyCode == InputConfig.Keyboard.Turn then
+			FlightInput.NotifyActionPressed("Turn")
 		end
-		FlightInput.NotifyActionPressed("Ascend")
 	end)
 end
 

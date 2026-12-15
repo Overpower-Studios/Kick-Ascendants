@@ -403,6 +403,19 @@ function GroundMovement.SetImpulse(speed: number, direction: Vector3?, duration:
 	return true
 end
 
+-- true, wenn ein Impuls jetzt wirken wuerde (Ground aktiv, Humanoid nicht sitzend/kletternd/ragdoll; gleiche Bedingung wie in
+-- step). Nur lesend; fuer Schub (T-004): sonst wuerde ein sofort verworfener Impuls Energie kosten.
+function GroundMovement.CanImpulse(): boolean
+	local currentHumanoid = humanoid
+	if not active or currentHumanoid == nil or currentHumanoid.Health <= 0 or currentHumanoid.SeatPart ~= nil then
+		return false
+	end
+	local humanoidState = currentHumanoid:GetState()
+	return impulsePending
+		or ALLOWED_STATES[humanoidState] == true
+		or (humanoidState == Enum.HumanoidStateType.PlatformStanding and not currentHumanoid.PlatformStand)
+end
+
 -- Tempo-Modifikator (T-014): Faktor auf das Ziel Walk.Speed (nicht auf Impulse). Untergrenze SpeedModifier.MinMultiplier.
 function GroundMovement.SetSpeedMultiplier(multiplier: number)
 	if multiplier ~= multiplier or multiplier == math.huge then

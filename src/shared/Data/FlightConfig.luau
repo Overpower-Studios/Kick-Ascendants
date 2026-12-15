@@ -39,12 +39,15 @@ export type PhysicsConfig = {
 }
 
 export type BoostConfig = {
+	GroundSpeed: number,
+	MomentumBonus: number,
 	Speed: number,
 	Duration: number,
 	Cost: number,
 	MaxEnergy: number,
 	RegenPerSecond: number,
 	RegenDelay: number,
+	AttributeStep: number,
 }
 
 export type BrakeConfig = {
@@ -54,6 +57,7 @@ export type BrakeConfig = {
 export type TurnConfig = {
 	Duration: number,
 	Cooldown: number,
+	ExcessLoss: number,
 }
 
 export type DashConfig = {
@@ -92,6 +96,7 @@ export type DebugConfig = {
 	TestJumpSpeed: number,
 	TestBlendDuration: number,
 	TestMomentumSpeed: number,
+	TestDiveSpeed: number,
 	MomentumLogSeconds: number,
 	MeasureSeconds: number,
 	MeasureArmSeconds: number,
@@ -205,12 +210,15 @@ local config: FlightConfig = {
 	}),
 
 	Boost = table.freeze({
-		Speed = 110, -- Studs/s; Tempo waehrend Schub -- Tuning (R)
+		Speed = 110, -- Studs/s; Flug-Schub: Tempo waehrend Schub ohne Schwung (Schub = max(Speed, Schwung-Tempo + MomentumBonus)) -- Tuning (R)
+		GroundSpeed = 110, -- Studs/s; Boden-/Segelabstieg-Schub: waagrechtes Tempo waehrend Schub (T-004) -- Tuning (P)
+		MomentumBonus = 15, -- Studs/s; Flug-Schub auf Schwung: gehaltenes Tempo + Bonus, Obergrenze MaxDiveSpeed + Bonus = 115 (T-004) -- Tuning (P)
 		Duration = 0.6, -- s; Dauer eines Schub-Stosses -- Tuning (P)
 		Cost = 25, -- Energie; Kosten pro Schub -- Tuning (R)
 		MaxEnergy = 100, -- Energie; Maximum Schubenergie -- Tuning (R)
 		RegenPerSecond = 15, -- Energie/s; Regeneration -- Tuning (R)
 		RegenDelay = 0.8, -- s; Pause nach Schub vor Regeneration -- Tuning (R)
+		AttributeStep = 0.5, -- Energie; Attribut BoostEnergy wird bei der Regeneration erst ab dieser Aenderung neu gesetzt (HUD-Refresh, T-004) -- Tuning (P)
 	}),
 
 	Brake = table.freeze({
@@ -220,6 +228,7 @@ local config: FlightConfig = {
 	Turn = table.freeze({
 		Duration = 0.2, -- s; Dauer der 180-Grad-Drehung -- Tuning (R)
 		Cooldown = 0.5, -- s; Abklingzeit Kehre -- Tuning (P)
+		ExcessLoss = 0.61, -- Anteil des Ueberschusses, den eine ganze Kehre (180 Grad) kostet; = 1 - e^(-TurnExcessLossPerRad * pi), wie eine normale 180-Grad-Kurve -- Tuning (P)
 	}),
 
 	Dash = table.freeze({
@@ -258,6 +267,7 @@ local config: FlightConfig = {
 		TestJumpSpeed = 100, -- Studs/s; Debug-Taste unmarkierter Sprung (nach oben) -- Tuning (P)
 		TestBlendDuration = 1.0, -- s; Debug-Taste Blend-Test -- Tuning (P)
 		TestMomentumSpeed = 85, -- Studs/s; Debug-Tasten Schwung-Impuls (Numpad 6/7) -- Tuning (P)
+		TestDiveSpeed = 100, -- Studs/s; Debug-Taste Schwung-Impuls + sofortiger Schub (Numpad 9, T-004) -- Tuning (P)
 		MomentumLogSeconds = 10, -- s; max. Dauer des Schwung-Logs (Numpad 5), danach automatisch aus -- Tuning (P)
 		MeasureSeconds = 3, -- s; Dauer der Mess-Aufzeichnung (Output) -- Tuning (P)
 		MeasureArmSeconds = 10, -- s; max. Wartezeit auf den Eingabewechsel nach "Messung scharf" -- Tuning (P)
@@ -361,6 +371,37 @@ assert(
 		and config.Walk.BlockedSpeedGap > 0
 		and config.Walk.BlockedTime > 0,
 	"FlightConfig: Walk.MaxForce muss groesser als Walk.OverspeedDecel und die Boden-Raten (Speed/AccelTime, Speed/DecelTime) sein; Walk.BlockedSpeedGap und Walk.BlockedTime muessen > 0 sein"
+)
+
+assert(
+	config.Boost.Speed > 0
+		and config.Boost.GroundSpeed > config.Walk.Speed
+		and config.Boost.MomentumBonus >= 0
+		and config.Boost.Duration > 0
+		and config.Boost.Cost > 0
+		and config.Boost.MaxEnergy >= config.Boost.Cost
+		and config.Boost.RegenPerSecond > 0
+		and config.Boost.RegenDelay >= 0
+		and config.Boost.AttributeStep > 0,
+	"FlightConfig: Boost.Speed, Duration, Cost, RegenPerSecond > 0, MaxEnergy >= Cost, RegenDelay und MomentumBonus >= 0, AttributeStep > 0, GroundSpeed > Walk.Speed erwartet"
+)
+assert(
+	math.max(config.Boost.Speed, config.Momentum.MaxDiveSpeed + config.Boost.MomentumBonus) <= config.Momentum.AbsoluteMaxSpeed
+		and config.Boost.GroundSpeed <= config.Momentum.AbsoluteMaxSpeed,
+	"FlightConfig: Schub-Tempi (Boost.Speed, MaxDiveSpeed + MomentumBonus, GroundSpeed) duerfen Momentum.AbsoluteMaxSpeed nicht uebersteigen"
+)
+assert(
+	config.Debug.TestDiveSpeed > config.Debug.TestMomentumSpeed and config.Debug.TestDiveSpeed <= config.Momentum.MaxDiveSpeed,
+	"FlightConfig: Debug.TestDiveSpeed muss ueber Debug.TestMomentumSpeed und hoechstens bei Momentum.MaxDiveSpeed liegen"
+)
+
+assert(
+	config.Brake.TimeToStop > 0
+		and config.Turn.Duration > 0
+		and config.Turn.Cooldown >= config.Turn.Duration
+		and config.Turn.ExcessLoss >= 0
+		and config.Turn.ExcessLoss < 1,
+	"FlightConfig: Brake.TimeToStop und Turn.Duration muessen > 0, Turn.Cooldown >= Turn.Duration (keine ueberlappenden Kehren), Turn.ExcessLoss in [0, 1) sein"
 )
 
 return table.freeze(config)
