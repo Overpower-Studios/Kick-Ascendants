@@ -105,8 +105,20 @@ function VaultService.getTeamScore(team: Team): number
 	return if vault then getStored(vault) else 0
 end
 
+-- Summe aller eingelagerten Kristalle (fuer die Erhaltungsregel im Feld).
+function VaultService.getTotalStored(): number
+	local sum = 0
+	for _, vault in vaults do
+		sum += getStored(vault)
+	end
+	return sum
+end
+
 -- Legt n Kristalle (ganzzahlig, > 0) in den Hort. Erhoeht Health automatisch um n * 60.
 function VaultService.addCrystals(vault: BasePart, n: number)
+	if n ~= n or math.abs(n) == math.huge then
+		return -- NaN/inf ignorieren
+	end
 	local amount = math.floor(n)
 	if amount <= 0 or vault:GetAttribute(ATTR_TEAM) == nil then
 		return
@@ -116,6 +128,9 @@ end
 
 -- Entnimmt bis zu n Kristalle; gibt die tatsaechlich entnommene Anzahl zurueck (Bestand nie negativ).
 function VaultService.removeCrystals(vault: BasePart, n: number): number
+	if n ~= n or math.abs(n) == math.huge then
+		return 0 -- NaN/inf ignorieren
+	end
 	local stored = getStored(vault)
 	local amount = math.min(math.max(math.floor(n), 0), stored)
 	if amount > 0 then

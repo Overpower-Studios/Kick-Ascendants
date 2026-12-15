@@ -22,6 +22,8 @@ local CrystalMode = {
 	}),
 	DepositHoldTime = 1.5,
 	DepositZoneRadius = 12,
+	DepositDistanceTolerance = 2, -- Studs, Server-Toleranz fuer Ping beim Abstandstest
+	DepositHoldTolerance = 0.3, -- Sekunden, Server-Toleranz fuer Jitter bei der Haltezeit
 
 	-- Hort (K-6, K-7, K-11): HP ergibt sich aus dem Bestand
 	VaultsPerTeam = 1,
