@@ -1,6 +1,6 @@
 # T-036: Punktetafel-Overlay (beide Teams, Spielerwerte)
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-036-scoreboard-overlay
 - **Abhängig von:** T-035 (Stat-Attribute), T-034 (`HudConfig.luau` existiert)
@@ -100,10 +100,41 @@ In `src/shared/Data/InputConfig.luau`:
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien**
+- `src/client/UI/Scoreboard.luau` (neu): ScreenGui `Scoreboard` (DisplayOrder 7), ContextActionService-Bindung
+  (High-Priorität, Sink) für Tab/DPadDown (halten), Toggle über `CrystalHud.ScoresTapped`, Tipp auf Tafel schliesst,
+  Fensterfokusverlust schliesst, Phase `Ended` schliesst/sperrt, Roblox-Spielerliste aus (mit Wiederholungen).
+  Ereignisse setzen nur ein Dirty-Flag; Heartbeat-Schleife läuft nur bei offener Tafel (Neuaufbau bei Dirty, HP/Respawn mit `RefreshRate`).
+- `src/client/UI/PlayerStatsTable.luau` (neu): wiederverwendbare Team-Tabelle (`PlayerStatsTable.new(parent, showCombat)` →
+  `SetTeam/Rebuild/Tick/Destroy`, außerdem `minWidth`, `teamColor`) für T-037.
+- `src/client/UI/CrystalHud.luau`: `CrystalHud.ScoresTapped` (RBXScriptSignal) + unsichtbarer `ScoresButton` in jedem Score-Feld.
+- `src/client/init.client.luau`: `Scoreboard.Start()`.
+- **shared:** `src/shared/Data/InputConfig.luau` (`Keyboard.Scoreboard = Tab`, `Gamepad.Scoreboard = DPadDown`),
+  `src/shared/Data/HudConfig.luau` (Abschnitt `Scoreboard`, Typ `ScoreboardConfig`) – im PR-Text erwähnen.
+
+**Test** (Studio, 1 Spieler, Rojo-Sync, Playtest; Tasten per user_keyboard_input, Server-Werte per Server-execute_luau):
+- [x] Tab halten öffnet (Enabled nach 0,2–0,3 s true), Loslassen schliesst. Roblox-Spielerliste: `GetCoreGuiEnabled(PlayerList) = false`.
+      Tab ist in keinem Flugmodul gebunden (grep), Sink verhindert Weitergabe. NICHT geprüft: Flug während Tab-Halten
+      gezielt beobachtet.
+- [x] Controller: DPadDown per Tasteneingabe (KeyCode-Emulation) hält/schliesst. Kein echtes Pad.
+- [~] Touch: Klick auf Teamscore öffnet, Klick auf Score bei offener Tafel schliesst, Klick auf Tafel schliesst (per Maus im Spiel,
+      weil Maus-Eingabe im Device-Simulator nicht ankam). Joystick/Kamera-Ziehen NICHT geprüft (kein Touch-Eingabewerkzeug).
+- [x] Eigene Zeile: Getragen/Eingelagert/Tode passend zu den Attributen (10/5/2, dann Tod: Getragen 0), Update bei offener Tafel < 0,5 s.
+- [x] Getragen=10 gelb hervorgehoben, 9 weiss (Tod-Test mit 9 gesetzt, danach 0; Farbe bei 10 geprüft, bei 9 über Logik `>=` – nicht separat per Screenshot).
+- [x] `TakeDamage(40)` → Leiste 0,6 (Füllfarbe normal); tot → "Respawn 8" nach 2,2 s (Start 10).
+- [x] Teamkopf-Score = HUD-Score (Blau 7 / HUD 7); eigenes Team zuerst nach Teamwechsel.
+- [x] K.O./Kicks aus; mit `ShowCombatColumns = true` erscheinen Spalten (Wert 0), Stapel-Layout dann automatisch (Teams untereinander).
+- [ ] 2 Clients: von Hand mit 2 Clients zu prüfen (Fremdwerte, Sortierung); nicht geprüft.
+- [x] Layout: 750×381 (Viewport im Test 750×301..359) Teams nebeneinander, 401×778 Teams untereinander, alles im Bild, keine
+      Text-Überläufe; mit `DebugFillRows = 4` (2×4 Zeilen) geprüft, danach 0. Lange Namen werden mit "…" gekürzt; in der engen
+      Querformat-Spalte (Skala 0,7) kürzt Roblox zusätzlich per TextTruncate (z. B. "Fantasie_mond" bei 13 Zeichen). Scrollen nicht ausgereizt.
+- [x] Phase `Ended` (per Server-Attribut gesetzt): Tab öffnet nicht.
+- [x] Console: keine Meldungen von der Tafel. Es gibt bestehende Warnungen "Infinite yield ... PlayerModule" aus MovementState (Patrick, nicht T-036).
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- Wenn `ShowCombatColumns = true`: Namensspalte wird sehr schmal, Tafel stapelt dann auch im Querformat (automatisch); Feintuning im Kampf-Feature.
+- Namensspalte im Querformat nebeneinander ist ~90 virtuelle px breit; evtl. `NameMaxChars` oder Spaltenbreiten anpassen.
+- Tafel deckt bei Touch die Score-Zeile nicht ab (zentriert), Hochformat teilweise schon (Tipp auf Tafel schliesst).
 
 ## Review
 <!-- reviewer -->

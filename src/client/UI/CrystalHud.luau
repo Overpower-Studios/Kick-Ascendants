@@ -126,6 +126,10 @@ local ALERT_COLOR = Color3.fromRGB(190, 40, 40)
 
 local CrystalHud = {}
 
+-- Schnittstelle fuer die Punktetafel (T-036): feuert, wenn der Spieler die Teamscore-Anzeige antippt/anklickt.
+local scoresTappedEvent = Instance.new("BindableEvent")
+CrystalHud.ScoresTapped = scoresTappedEvent.Event :: RBXScriptSignal
+
 -- Abgestimmtes Layout fuer andere Bottom-Center-HUDs (T-005 Schubleiste): Hoehe des Stapels aus
 -- Trage-Anzeige + Einlager-Hinweis (virtuelle Pixel, ab Bildschirmunterkante) und Skalierungsregel.
 CrystalHud.Layout = table.freeze({
@@ -582,6 +586,18 @@ local function buildTop(rootFrame: Frame)
 		label.Size = UDim2.fromScale(1, 1)
 		fitText(label, SCORE_TEXT_SIZE)
 		label.Text = "0"
+		-- Unsichtbarer Knopf ueber dem Score-Feld (Touch: Punktetafel umschalten)
+		local scoresButton = Instance.new("TextButton")
+		scoresButton.Name = "ScoresButton"
+		scoresButton.BackgroundTransparency = 1
+		scoresButton.Text = ""
+		scoresButton.AutoButtonColor = false
+		scoresButton.Size = UDim2.fromScale(1, 1)
+		scoresButton.ZIndex = 2
+		scoresButton.Parent = frame
+		scoresButton.Activated:Connect(function()
+			scoresTappedEvent:Fire()
+		end)
 		scoreBoxes[index] = { frame = frame, label = label, stroke = stroke }
 	end
 

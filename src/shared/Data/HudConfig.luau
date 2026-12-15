@@ -12,8 +12,20 @@ export type HealthConfig = {
 	TextSize: number, -- virtuelle px
 }
 
+export type ScoreboardConfig = {
+	RefreshRate: number, -- Hz, HP-/Respawn-Anzeige bei offener Tafel
+	PanelMaxWidth: number, -- virtuelle px, Gesamtbreite der Tafel im Querformat
+	RowHeight: number, -- virtuelle px
+	HeaderHeight: number, -- virtuelle px, Kopfzeile je Team
+	StackBelowAspect: number, -- Breite/Hoehe des Fensters; darunter stehen die Teams untereinander
+	NameMaxChars: number, -- Zeichen, danach "..."
+	ShowCombatColumns: boolean, -- Spalten K.O. und Kicks (bis zum Kampf-Feature aus)
+	DebugFillRows: number, -- nur Studio: jedes Team mit Platzhalterzeilen auf diese Anzahl auffuellen (0 = aus)
+}
+
 export type HudConfig = {
 	Health: HealthConfig,
+	Scoreboard: ScoreboardConfig,
 }
 
 local config: HudConfig = {
@@ -24,6 +36,17 @@ local config: HudConfig = {
 		TrailDrainTime = 0.3,
 		BarHeight = 18,
 		TextSize = 14,
+	},
+
+	Scoreboard = {
+		RefreshRate = 10,
+		PanelMaxWidth = 720,
+		RowHeight = 26,
+		HeaderHeight = 30,
+		StackBelowAspect = 1.2,
+		NameMaxChars = 16,
+		ShowCombatColumns = false,
+		DebugFillRows = 0,
 	},
 }
 
