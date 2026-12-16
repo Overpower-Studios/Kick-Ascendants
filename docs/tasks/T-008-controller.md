@@ -1,6 +1,6 @@
 # T-008: Controller-Steuerung für den Flug
 
-- **Status:** umgesetzt
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-008-controller
 - **Abhängig von:** T-003, T-004, T-006, T-007, T-103 (Zustände, Doppeltipp-Logik aus T-101, Sturzflug/Anbremsen)
@@ -137,3 +137,49 @@ Vorbereitung: Controller per USB/Bluetooth anschließen, Rojo läuft, Dev-Place 
 
 ## Review
 <!-- reviewer -->
+
+## Review Runde 1 (2026-12-16)
+Urteil: **ÄNDERUNGEN NÖTIG**
+
+Geprüft: `git diff d719768 66580e2` (nur `FlightInput.luau`, `FlightCamera.luau`, Task-Datei; `src/shared/` und `src/server/` unverändert), alle Verbraucher von `GetMove`/`IsActionDown`/`NotifyActionPressed` (FlightController.computeTarget, GroundMovement.inputDirection, Descent.Provider, Dash, Boost, BrakeAndTurn, MovementState), GDD „Steuerung pro Plattform“ (Branch und `origin/main`, inkl. U2/F34/T-036), `rojo build` (fehlerfrei). Kein Studio-MCP, kein Controller: **kein Kriterium ist per Playtest geprüft**, alle Urteile sind statisch.
+
+### Akzeptanzkriterien
+| # | Kriterium | Urteil | Begründung |
+|---|---|---|---|
+| 1 | Boden 16 / Flug 60 / halb 30 | statisch erfüllt | Stick ohne Umskalieren; computeTarget und GroundMovement klemmen die Länge auf 1 und skalieren mit dem Betrag (Walk.Speed 16, BaseSpeed 60). |
+| 2 | Ausgleiten, kein Driften | statisch erfüllt, mit Einschränkung | Unter 0,15 liefert der Stick exakt 0, das Ausgleiten bleibt unverändert. Rauschen über 0,15 wirkt aber auch auf Tastaturspieler (M2). |
+| 3 | Kamera 360° in 2,0 s | statisch erfüllt | 180 °/s × dt über addLook. Nur bei gesperrter Maus (M3). |
+| 4 | A einmal = genau ein Sprung | statisch erfüllt, nicht playtestbar | `humanoid.Jump = IsActionDown("Ascend")` umfasst A. Der Gamepad-Sprung des ControlModule ist per `Disable()` aus, auch beim Wechsel der Geräteklasse (MovementState:418). |
+| 5 | A doppelt = Abheben/Einklappen | statisch erfüllt | A geht über `NotifyActionPressed("Ascend")`, nutzt also dieselbe Doppeltipp-Logik und dasselbe Fenster. Die Ascend-Sperre gilt für die Aktion, also auch für A. |
+| 6 | Ausklinken mit A einmal, dreimal = bleibt | statisch erfüllt | Läuft über dieselben pressHandlers (T-102/T-103), unverändert. |
+| 7 | A/B halten 45 | statisch erfüllt | `actionAxis("Ascend","Descend")`, VerticalSpeed 45. |
+| 8 | Segelabstieg mit Stick | statisch erfüllt | Z hat die Schwelle `Descent.InputThreshold` 0,5 (binär), X ist analog, voller Ausschlag = A/D. |
+| 9 | R2/R1/L2/L1 | statisch erfüllt | Dieselben Rückrufe bzw. `IsActionDown("Brake")`. LT ist binär (Schwelle von Roblox). |
+| 10 | Haken mit Stick nach links | statisch erfüllt für vollen Ausschlag, **nicht erfüllt bei kleinem Ausschlag** | M1 |
+| 11 | Wechsel Maus ↔ Controller | statisch erfüllt | Beide Quellen sind immer aktiv, es gibt keinen Umschalter. |
+| 12 | Keine Errors/Warnings | nicht prüfbar | Der Build ist fehlerfrei. Laufzeit und Typprüfung sind nicht gelaufen. |
+
+Unverändert geblieben (statisch geprüft): A1, W2–W5, K1, T-103, T-105 sowie die Regeln aus T-004/T-006/T-007/T-011. Kein Verbraucher wurde geändert. Für die Tastatur liefert `GetMove`/`IsActionDown` dieselben Werte wie vorher.
+- **K1-Diagonale und Tempo:** Tastatur plus Stick bringen kein Mehrtempo. Jede Achse wird auf [-1, 1] geklemmt, und alle Verbraucher (computeTarget:171, GroundMovement:142, Descent:127, Dash/Boost über `.Unit`) begrenzen die Planarlänge auf 1. W plus Stick nach rechts ergibt (1, 1), normiert also 60. Das liegt nicht über dem Wert, den die Tastatur allein erreicht.
+- **Konventionen:** `--!strict`, Services oben, `task.*`, keine Magic Numbers (alle Werte stehen in InputConfig/CameraConfig), keine Remotes. Die Ownership ist eingehalten (nur Patrick-Bereiche). Kein Scope-Überhang. Kein IP-Problem.
+- **Kollisionen mit Fabian:** keine. DPadUp (Interact), DPadDown (Punktetafel, T-036) und R3 (Lock-on, U2) sind nicht belegt, X/Y bleiben frei. Den Konflikt zwischen dem U2-Flick auf dem rechten Stick und der Kamera hat die Umsetzung korrekt als offenen Punkt notiert.
+- **Totzone ohne Umskalieren:** vertretbar. Das Soll springt zwar auf 9 (Flug) bzw. 2,4 Studs/s (Boden), das Ist folgt aber über die Rampe (AccelTime). Spürbar ist das nur als „toter Bereich“ am Stick, das ist Tuning.
+
+### Mängel
+
+**Wichtig**
+
+1. **M1 – Haken: `pureForward` misst absolut statt relativ zur Auslenkung** – `src/client/Movement/Dash.luau:110` und `:148` (seit T-007 vorhanden, erst mit T-008 analog erreichbar). `math.abs(move.X) < Dash.InputDeadzone and move.Z > 0` gilt auch für eine kleine, überwiegend seitliche Auslenkung, z. B. Stick (0,25 rechts, 0,10 vor): Betrag 0,27, also über der Totzone. Der Haken zählt dann als „nur vorwärts“, und wegen ForwardFactor 0 geht er nach **hinten** statt nach rechts. Mit der Tastatur kann das nicht passieren. **Lösung:** auf die normierte Planareingabe prüfen, z. B. `local planar = Vector2.new(move.X, move.Z); pureForward = move.Z > 0 and math.abs(move.X) < deadzone * planar.Magnitude` (im Flug ebenso für `move.Y`). Für die Tastatur bleibt alles gleich: W gibt X = 0, W+D gibt 0,707 > 0,3. Prüfschritt 16 um „Stick leicht schräg nach rechts-vorn + R1 → Haken nach rechts“ ergänzen.
+2. **M2 – Stick-Drift wirkt auf Tastaturspieler** – `src/client/Movement/FlightInput.luau:121-126` (Bewegung) und `:109-114` (Kamera). Beide Quellen werden immer addiert. Ein angeschlossener, aber ungenutzter Controller mit Ruherauschen über 0,15 (bei abgenutzten Sticks häufig, die Roblox-Standardtotzone liegt bei 0,2) lässt die Figur dauerhaft mit ≥ 9 Studs/s kriechen, verhindert das Ausgleiten/Schweben (T-106) und dreht die Kamera mit ≥ 27 °/s. Der Spieler sieht dafür keine Ursache. Die Umsetzung nennt das Risiko, sichert aber nicht dagegen ab. **Lösung:** eine aktive Quelle mitführen. Gamepad wird aktiv bei einem Gamepad-Button oder einem Stickbetrag über einer Aktivierungsschwelle (neuer Wert in `InputConfig`, z. B. 0,5), Tastatur bei jedem Tastatur-/Maus-InputBegan bzw. jeder Mausbewegung. Die Sticks nur lesen, solange das Gamepad aktiv ist. Kriterium 11 bleibt erfüllt, weil der Wechsel mit der ersten echten Eingabe passiert. Hinweis: `LastInputType` allein reicht nicht, wenn das Rauschen selbst InputChanged auslöst.
+3. **M3 – Kamera-Stick hängt an der Mausfreigabe** – `src/client/Camera/FlightCamera.luau:125-130` (im `else`-Zweig von `isMouseNeededByUi`). Auf diesem Branch tritt das nur bei Menü/Chat auf, und dort liefert `GetCameraStick()` ohnehin 0. Auf `origin/main` erweitert Fabian die Bedingung aber zu `current.freeMouse or isMouseNeededByUi(...)` (Alt-**Toggle**, F-Tabelle: auf dem Controller „–“). Nach dem Merge gilt: Wer einmal Alt gedrückt hat (oder später eine UI freischaltet) und dann zum Controller greift, kann die Kamera nicht drehen, und auf dem Controller gibt es keinen Weg zurück. **Lösung:** den Stick-Block aus dem `else`-Zweig herausnehmen und nur über `GetCameraStick()` (Menü/Chat → 0) steuern. Die Mausdrehung bleibt an die Sperre gebunden.
+
+**Kosmetisch**
+
+4. **K1 – Thumbstick-Ende nicht behandelt** – `src/client/Movement/FlightInput.luau:267-283`. Die Stickwerte kommen nur aus InputChanged. Ein `InputEnded`/Cancel mit veraltetem Wert (das ControlModule behandelt Cancel ausdrücklich) würde den Wert stehen lassen. Nach `WindowFocusReleased` liest ein weiter gehaltener Stick 0, bis er bewegt wird. **Lösung:** zusätzlich bei `InputEnded` für Thumbstick1/2 auf 0 setzen, oder robust pro Abfrage `UserInputService:GetGamepadState(Gamepad1)` lesen statt Ereignisse zu cachen.
+5. **K2 – Gamepad-Eingaben trotz UI-Auswahl** – `src/client/Movement/FlightInput.luau:25-31`. `gameProcessed` wird bewusst ignoriert. Wählt der Spieler mit dem Gamepad einen GUI-Knopf aus (`GuiService.SelectedObject`, z. B. bei späteren Menüs von Fabian), löst A gleichzeitig Klick und Sprung/Doppeltipp aus, B Zurück und Sinken. **Lösung:** `GuiService.SelectedObject ~= nil` in `isTextInputActive` aufnehmen (betrifft nur die Gamepad-Navigation). Spätestens mit dem ersten Gamepad-Menü nötig.
+6. **K3 – Trigger ohne Hysterese** – `FlightInput.luau:236-250` und `:34-37`. R2/L2 (analog) werden über die Roblox-Schwelle zu Flanken bzw. `IsGamepadButtonDown`. Ein Prellen an der Schwelle kann einen zweiten Schub auslösen (Boost hat nach 0,6 s keinen eigenen Cooldown, nur Energiekosten). Haken (1,0 s) und Kehre (0,5 s) sind durch ihren Cooldown geschützt. Nicht prüfbar ohne Controller. **Lösung:** im Playtest einen halb gedrückten R2 testen. Falls es prellt, die Trigger über `InputChanged` (Position.Z) mit Ein-/Aus-Schwelle in `InputConfig` auswerten. LT als Bremse binär ist designkonform.
+7. **K4 – Prüfanleitung unvollständig** – Task-Datei, Tabelle „Manuelle Prüfanleitung“. Sie ist grundsätzlich tauglich (Schritte 1–23 decken alle Kriterien ab, mit klaren Sollwerten). Es fehlen: (a) Tastatur W + Stick voll seitlich → Horizontal ≤ 60 (kein Mehrtempo); (b) Haken mit kleiner Schrägauslenkung (M1); (c) Controller angeschlossen, aber liegend, Spiel nur mit Tastatur → kein Kriechen, keine Kameradrehung (M2); (d) Respawn bei gehaltenem Stick (Wert bleibt, kein Fehler); (e) nach dem Merge mit main: Alt drücken, dann rechter Stick (M3); (f) Schritt 2 „ca. 8“ ohne Toleranz → „8 ±1“.
+8. **K5 – Merge-Hinweis FlightCamera** – `src/client/Camera/FlightCamera.luau:13-16`. `origin/main` verschiebt die `CameraConfig`-Zeile und fügt `InputConfig` hinzu, dieser Branch fügt direkt daneben `FlightInput` hinzu. Dazu kommen die benachbarten Änderungen in `update()`. Mit einem Textkonflikt beim Rebase/Merge rechnen und M3 dabei gleich mitlösen. Im PR-Text erwähnen.
+
+### Für Runde 2
+M1–M3 beheben und K1/K2 nach Ermessen. Danach Playtest mit Controller nach der ergänzten Prüfanleitung, mindestens die Schritte 1, 3, 4, 6, 9, 12, 16 und die neuen Schritte (a)–(c).
