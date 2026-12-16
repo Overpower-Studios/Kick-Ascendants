@@ -13,6 +13,7 @@ local ActiveArena: ArenaLayout.ArenaLayout = require(Shared.Data.Arenas.Active)
 local CrystalMode = require(Shared.Data.CrystalMode)
 local ArenaValidator = require(script.Parent.ArenaValidator)
 local BoundaryVisual = require(script.Parent.BoundaryVisual)
+local RingGeometry = require(script.Parent.RingGeometry)
 
 local ARENA_FOLDER_NAME = "Arena"
 local TAG_CRYSTAL_SPAWN = "CrystalSpawn"
@@ -22,6 +23,7 @@ local ATTR_TEAM = "Team"
 local ATTR_ROW = "Row"
 local ROW_NONE = 0 -- Row-Attribut der Einzelnen
 local MARKER_TRANSPARENCY_HIDDEN = 1
+local BEACON_HEAD_MATERIAL = Enum.Material.Neon -- leuchtet auf Distanz
 local CYLINDER_UPRIGHT = CFrame.Angles(0, 0, math.pi / 2) -- Roblox-Zylinder liegt auf der X-Achse
 
 local ArenaBuilder = {}
@@ -92,6 +94,48 @@ local function buildPillar(
 			markSolid(newPart(platformName, platformCenter, platformSize, colors.Platform, parent))
 		end
 	end
+end
+
+-- Leuchtfeuer: Modell mit Schaft und Kopf (Teamfarbe, Neon), Attribut Team am Modell.
+local function buildBeacon(
+	name: string,
+	base: Vector3,
+	beacon: ArenaLayout.Beacon,
+	team: ArenaLayout.TeamInfo,
+	colors: ArenaLayout.Colors,
+	parent: Instance
+)
+	local model = Instance.new("Model")
+	model.Name = name
+	model:SetAttribute(ATTR_TEAM, team.Name)
+
+	local shaftCenter = base + Vector3.new(0, beacon.ShaftHeight / 2, 0)
+	markSolid(newUprightCylinder("Shaft", shaftCenter, beacon.ShaftHeight, beacon.ShaftDiameter, colors.Geometry, model))
+
+	local headCenter = base + Vector3.new(0, beacon.ShaftHeight + beacon.HeadSize.Y / 2, 0)
+	local head = markSolid(newPart("Head", headCenter, beacon.HeadSize, team.Color, model))
+	head.Material = BEACON_HEAD_MATERIAL
+
+	model.PrimaryPart = head
+	model.Parent = parent
+end
+
+-- Windtor: alle Segmente in einem Modell, neutrale Farbe.
+local function buildRing(name: string, center: Vector3, ring: ArenaLayout.Ring, colors: ArenaLayout.Colors, parent: Instance)
+	local model = Instance.new("Model")
+	model.Name = name
+	for _, segment in RingGeometry.segments(ring, center) do
+		local part = newPart(
+			string.format("Segment_%02d", segment.Index),
+			center,
+			segment.Size,
+			colors.Platform,
+			model
+		)
+		part.CFrame = segment.CFrame
+		markSolid(part)
+	end
+	model.Parent = parent
 end
 
 type CrystalEntry = ArenaValidator.CrystalSpawnInfo
@@ -212,6 +256,21 @@ function ArenaBuilder.build(): Folder
 				colors,
 				geometry
 			)
+		end
+
+		for index, beacon in ActiveArena.Beacons or {} do
+			buildBeacon(
+				string.format("%s_%s_%d", beacon.Name, half.suffix, index),
+				transform(beacon.Position),
+				beacon,
+				team,
+				colors,
+				geometry
+			)
+		end
+
+		for index, ring in ActiveArena.Rings or {} do
+			buildRing(string.format("%s_%s_%d", ring.Name, half.suffix, index), transform(ring.Center), ring, colors, geometry)
 		end
 
 		-- Spawn-Plattform bleibt in Spawns (MatchService sucht dort) und trägt zusätzlich den Tag ArenaSolid.

@@ -32,7 +32,7 @@ local layout: ArenaLayout.ArenaLayout = {
 		{ Start = Vector3.new(-120, 215, 40), Direction = Vector3.new(0.6, -0.8, 0), Count = 5 }, -- Steilreihe
 	},
 	CrystalSingles = {
-		Vector3.new(-120, 190, 110), -- Windtor-Kristall (Windtor selbst: T-043)
+		Vector3.new(-120, 190, 110), -- Windtor-Kristall (Windtor: Rings)
 		Vector3.new(-100, 148, -75), -- Deckungs-Kristall
 		Vector3.new(-60, 240, 0), -- Höhenkristall
 	},
@@ -65,6 +65,28 @@ local layout: ArenaLayout.ArenaLayout = {
 			Diameter = 20,
 			TopPlatformSize = Vector3.new(36, 4, 36),
 			TopPlatformShape = "Cylinder",
+		},
+	},
+
+	-- Landmarken (T-043), Werte (P). Schaft Y 40-240, Kopf Oberkante 250.
+	Beacons = {
+		{
+			Name = "Leuchtfeuer",
+			Position = Vector3.new(-345, 40, 0),
+			ShaftDiameter = 6,
+			ShaftHeight = 200,
+			HeadSize = Vector3.new(10, 10, 10),
+		},
+	},
+
+	Rings = {
+		{
+			Name = "Windtor",
+			Center = Vector3.new(-120, 190, 110),
+			Axis = "X",
+			InnerDiameter = 30,
+			Thickness = 4,
+			Segments = 8,
 		},
 	},
 

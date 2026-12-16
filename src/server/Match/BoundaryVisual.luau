@@ -66,7 +66,9 @@ function BoundaryVisual.build(layout: ArenaLayout.ArenaLayout, arena: Folder): F
 		local disc = Instance.new("Part")
 		disc.Name = "Ceiling"
 		disc.Shape = Enum.PartType.Cylinder
-		disc.Size = Vector3.new(visual.Thickness, innerRadius * 2, innerRadius * 2)
+		-- Durchmesser über die Ecken des Vielecks (Innenradius ist nur der Abstand zur Wandmitte), sonst bleibt oben eine Lücke.
+		local cornerDiameter = 2 * innerRadius / math.cos(math.pi / visual.Segments)
+		disc.Size = Vector3.new(visual.Thickness, cornerDiameter, cornerDiameter)
 		disc.CFrame = CFrame.new(center.X, topY, center.Z) * CYLINDER_UPRIGHT
 		style(disc, visual)
 		disc.Parent = folder

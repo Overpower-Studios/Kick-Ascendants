@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ArenaConfig = require(Shared.Data.ArenaConfig)
 local ArenaLayout = require(Shared.Data.Arenas.ArenaLayout)
+local RingGeometry = require(script.Parent.RingGeometry)
 
 local CENTER_PIECE_TOLERANCE = 0.01 -- Studs; Mittelstück muss so genau auf der Mittelebene stehen
 local SYMMETRY_TOLERANCE = 0.001 -- Studs; Bounds-Symmetrie
@@ -90,6 +91,38 @@ local function collectSolids(layout: ArenaLayout.ArenaLayout): { Box }
 		for _, pillar in layout.Pillars or {} do
 			local name = string.format("Pillar_%s_%s", half.suffix, pillar.Name)
 			addPillarBoxes(boxes, name, half.transform(layout, pillar.Position), pillar, false)
+		end
+		for index, beacon in layout.Beacons or {} do
+			local name = string.format("%s_%s_%d", beacon.Name, half.suffix, index)
+			local base = half.transform(layout, beacon.Position)
+			table.insert(
+				boxes,
+				newBox(
+					name .. "_Shaft",
+					name,
+					base + Vector3.new(0, beacon.ShaftHeight / 2, 0),
+					Vector3.new(beacon.ShaftDiameter, beacon.ShaftHeight, beacon.ShaftDiameter),
+					false
+				)
+			)
+			table.insert(
+				boxes,
+				newBox(
+					name .. "_Head",
+					name,
+					base + Vector3.new(0, beacon.ShaftHeight + beacon.HeadSize.Y / 2, 0),
+					beacon.HeadSize,
+					false
+				)
+			)
+		end
+		-- Windtor: eine Gruppe, jedes Segment ein eigener Quader (Hüllbox des gedrehten Segments).
+		for index, ring in layout.Rings or {} do
+			local name = string.format("%s_%s_%d", ring.Name, half.suffix, index)
+			for _, segment in RingGeometry.segments(ring, half.transform(layout, ring.Center)) do
+				local center, size = RingGeometry.boundingBox(segment)
+				table.insert(boxes, newBox(string.format("%s_Segment_%02d", name, segment.Index), name, center, size, false))
+			end
 		end
 		local spawnName = "Spawn_" .. half.team.Name
 		table.insert(
