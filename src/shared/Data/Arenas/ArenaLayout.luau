@@ -28,6 +28,25 @@ export type Pillar = {
 	TopPlatformShape: ("Block" | "Cylinder")?, -- Standard "Block"
 }
 
+-- Leuchtfeuer (T-043): Schaft (Zylinder) mit Kopf (Quader, Neon in Teamfarbe) obenauf. Wird gespiegelt.
+export type Beacon = {
+	Name: string,
+	Position: Vector3, -- Mitte des Schaft-Fusspunkts
+	ShaftDiameter: number,
+	ShaftHeight: number,
+	HeadSize: Vector3, -- Kopf sitzt direkt auf dem Schaft
+}
+
+-- Windtor (T-043): Ring aus Quader-Segmenten, Ebene senkrecht zur Durchflugachse. Wird gespiegelt.
+export type Ring = {
+	Name: string,
+	Center: Vector3,
+	Axis: "X" | "Z", -- Durchflugrichtung
+	InnerDiameter: number, -- freier Durchmesser
+	Thickness: number, -- radiale Dicke und Tiefe entlang der Achse
+	Segments: number,
+}
+
 export type SafetyFloor = {
 	Enabled: boolean,
 	Y: number, -- Mitte des Bodens
@@ -66,6 +85,8 @@ export type ArenaLayout = {
 	CrystalMarkerSize: Vector3,
 	Pillars: { Pillar }?, -- werden gespiegelt
 	CenterPieces: { Pillar }?, -- liegen auf der Mittelebene, werden nicht gespiegelt
+	Beacons: { Beacon }?, -- werden gespiegelt, Kopf in Teamfarbe
+	Rings: { Ring }?, -- werden gespiegelt, neutral
 	SafetyFloor: SafetyFloor?,
 	Colors: Colors?,
 	BoundaryVisual: BoundaryVisual?, -- fehlt oder Enabled = false: kein Schleier
