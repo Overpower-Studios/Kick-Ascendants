@@ -17,6 +17,7 @@ export type KeyboardBindings = {
 	MoveLeft: Enum.KeyCode,
 	MoveRight: Enum.KeyCode,
 	Interact: Enum.KeyCode,
+	Scoreboard: Enum.KeyCode,
 }
 
 export type GamepadBindings = {
@@ -29,6 +30,7 @@ export type GamepadBindings = {
 	MoveStick: Enum.KeyCode,
 	CameraStick: Enum.KeyCode,
 	Interact: Enum.KeyCode,
+	Scoreboard: Enum.KeyCode,
 }
 
 export type DebugBindings = {
@@ -67,6 +69,7 @@ local config: InputConfig = {
 		Brake = Enum.KeyCode.X, -- Vollbremsung
 		Turn = Enum.KeyCode.R, -- Kehre
 		Interact = Enum.KeyCode.G, -- Halte-Interaktion (Modus, z. B. Einlagern), GDD F34
+		Scoreboard = Enum.KeyCode.Tab, -- Punktetafel, halten (T-036, U4)
 		FreeMouse = Enum.KeyCode.LeftAlt, -- Maus frei/gesperrt umschalten (Toggle, Kamera-Modul; T-003)
 	}),
 
@@ -80,6 +83,7 @@ local config: InputConfig = {
 		Brake = Enum.KeyCode.ButtonL2, -- L2 / LT
 		Turn = Enum.KeyCode.ButtonL1, -- L1 / LB
 		Interact = Enum.KeyCode.DPadUp, -- Steuerkreuz oben; Halte-Interaktion (Modus, z. B. Einlagern), GDD F34
+		Scoreboard = Enum.KeyCode.DPadDown, -- Steuerkreuz unten; Punktetafel, halten (T-036, U4)
 	}),
 
 	-- Nur Debug (Studio): Numpad statt Buchstaben, damit spaetere Skill-/Kampftasten nicht kollidieren; F-Tasten
