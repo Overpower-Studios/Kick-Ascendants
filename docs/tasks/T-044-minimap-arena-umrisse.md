@@ -1,6 +1,6 @@
 # T-044: Minimap zeigt die Umrisse der Karte
 
-- **Status:** geplant
+- **Status:** umgesetzt
 - **Owner:** Fabian
 - **Branch:** feature/T-044-minimap-arena-umrisse
 - **Abhängig von:** T-040 (Layout-Daten, `Active.luau`). Windtor und Leuchtfeuer erscheinen, sobald T-043 gemerged
@@ -69,7 +69,17 @@ In `src/shared/Data/HudConfig.luau`, Abschnitt `Minimap`:
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+### Geänderte Dateien
+- `src/client/UI/Minimap.luau`: Container `ArenaShapes` (ZIndex 0, unter allen Markern) mit statischen Umriss-Frames, einmal in `buildGui` erzeugt (`buildShapes`); Position/Grösse in `placeShapes` (nur bei Resize und wenn `flipped` wechselt, über `toScale`, also mit Randklemmung und 180°-Drehung). Insel/Spawn/Plattform = Rechteck, Pfeiler/Achsturm/Leuchtfeuer = Kreis, Windtor = schmales Rechteck. Achsturm: ein Kreis in Plattformgrösse (Zylinder-Plattform). Transparenz linear nach Oberkante zwischen Bounds.Min.Y und Max.Y. Leuchtfeuer mit `UIStroke` in Teamfarbe.
+- `src/shared/Data/HudConfig.luau` (shared): neuer Abschnitt `Minimap` (ShowArenaShapes, ShapeColor, ShapeTransparencyLow/High, MinShapePx, BeaconStrokePx).
+
+### Test (Studio-Playtest, 1 Client, Rojo-Sync bestätigt)
+- Zählung im PlayerGui (Minimap > Map > ArenaShapes): Island=8, Pillar=8, PillarPlatform(Hochwarte)=2, Spawn=2, CenterPiece(Achsturm)=1, Ring=2, Beacon=2. **erfüllt**
+- Lage: Hortinsel u=0,13 / Achsturm u=0,50 v=0,50 (Kartenmitte); Beacons am linken/rechten Rand (u 0,01/0,99, geklemmt). Hort-Marker und Tiefbahn-Kristalle nutzen dieselbe `toScale`-Umrechnung. Nur numerisch geprüft, kein Screenshot. **teilweise erfüllt**
+- Helligkeit: Hochwarte-Plattform Transparenz 0,40 gegen Hortinsel 0,69 (also heller). **erfüllt (Werte)**
+- Marker über Umrissen: Container ZIndex 0, Marker ZIndex >= 1. Nicht visuell geprüft. **nicht visuell geprüft**
+- Console: keine neuen Errors/Warnings (nur bestehende Hinweise: PlayerModule-Infinite-Yield, ContentId, Assistant-Plugin).
+- **Nicht geprüft:** 2 Clients/Team B (Drehung nur per Code über `toScale`/`flipped`), `ShowArenaShapes=false` (Code überspringt den Container), FPS-Vergleich, Device-Emulator quer/hochkant (Umrisse liegen im `ClipsDescendants`-Kartenrahmen, Grössen mind. MinShapePx).
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->

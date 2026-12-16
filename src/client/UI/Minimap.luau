@@ -13,6 +13,7 @@ local Teams = game:GetService("Teams")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrystalData = require(Shared.Data.CrystalMode)
 local ActiveArena = require(Shared.Data.Arenas.Active)
+local HudConfig = require(Shared.Data.HudConfig)
 
 local TAG_CRYSTAL = "Crystal"
 local TAG_VAULT = "Vault"
@@ -61,7 +62,20 @@ local SIZE_MIN = {
 local EMPTY_VAULT_TRANSPARENCY = 0.45 -- Teamfarbe bleibt erkennbar
 local EMPTY_VAULT_TEXT_TRANSPARENCY = 0.35
 
+local Config = HudConfig.Minimap
+local SHAPES_NAME = "ArenaShapes"
+local SHAPE_ZINDEX = 1
+local SHAPES_CONTAINER_ZINDEX = 0 -- Container liegt unter allen Markern und dem Divider
+
 local Minimap = {}
+
+-- Statischer Umriss: Weltmitte (X/Z) und Weltgroesse (X/Z).
+type Shape = {
+	frame: Frame,
+	center: Vector3,
+	sizeX: number,
+	sizeZ: number,
+}
 
 type Pool = {
 	kind: string, -- Schluessel in SIZE_FRACTION / SIZE_MIN
@@ -94,6 +108,8 @@ local selfMarker: Frame
 local carrierMarker: Frame
 local carrierLabel: TextLabel
 local carrierHolder: Player? = nil
+local shapes: { Shape } = {}
+local shapesFlipped = false -- Drehung, mit der die Umrisse zuletzt platziert wurden
 local vaultList: { BasePart } = {} -- pro Tick einmal gefuellt, wiederverwendet
 
 local function markerSize(kind: string): number
@@ -337,10 +353,156 @@ local function updatePlayers(localPlayer: Player, localTeam: Team?)
 	end
 end
 
+-- Spiegelt eine Position der Hälfte A an der Mittelebene (wie ArenaBuilder).
+local function mirrorPosition(position: Vector3): Vector3
+	if ActiveArena.MirrorPlane == "X" then
+		return Vector3.new(-position.X, position.Y, position.Z)
+	end
+	return Vector3.new(position.X, position.Y, -position.Z)
+end
+
+local function keepPosition(position: Vector3): Vector3
+	return position
+end
+
+local function shapeTransparency(topY: number): number
+	local range = bounds.Max.Y - bounds.Min.Y
+	local t = if range > 0 then math.clamp((topY - bounds.Min.Y) / range, 0, 1) else 0
+	return Config.ShapeTransparencyLow + (Config.ShapeTransparencyHigh - Config.ShapeTransparencyLow) * t
+end
+
+local function addShape(
+	container: Frame,
+	name: string,
+	center: Vector3,
+	sizeX: number,
+	sizeZ: number,
+	topY: number,
+	round: boolean
+): Frame
+	local frame = Instance.new("Frame")
+	frame.Name = name
+	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+	frame.BackgroundColor3 = Config.ShapeColor
+	frame.BackgroundTransparency = shapeTransparency(topY)
+	frame.BorderSizePixel = 0
+	frame.ZIndex = SHAPE_ZINDEX
+	if round then
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0.5, 0)
+		corner.Parent = frame
+	end
+	frame.Parent = container
+	table.insert(shapes, { frame = frame, center = center, sizeX = sizeX, sizeZ = sizeZ })
+	return frame
+end
+
+-- Groesse und Lage aller Umrisse (px). Aufruf bei Groessenaenderung und wenn `flipped` wechselt.
+local function placeShapes()
+	local spanX = maxX - minX
+	local spanZ = maxZ - minZ
+	for _, shape in shapes do
+		local w = math.max(Config.MinShapePx, math.round(shape.sizeX / spanX * mapWidth))
+		local h = math.max(Config.MinShapePx, math.round(shape.sizeZ / spanZ * mapHeight))
+		shape.frame.Size = UDim2.fromOffset(w, h)
+		shape.frame.Position = toScale(shape.center, math.max(w, h))
+	end
+	shapesFlipped = flipped
+end
+
+-- Erzeugt alle Umrisse einmal aus dem Layout (Hälfte A, gespiegelte Hälfte B, Mittelstücke).
+local function buildShapes(container: Frame)
+	table.clear(shapes)
+	local halves = {
+		{ transform = keepPosition, team = ActiveArena.Teams.A },
+		{ transform = mirrorPosition, team = ActiveArena.Teams.B },
+	}
+
+	local function addPillar(name: string, pillar: any, position: Vector3)
+		local platform = pillar.TopPlatformSize :: Vector3?
+		local topY = pillar.Position.Y + pillar.Height
+		if platform and pillar.TopPlatformShape == "Cylinder" then
+			-- ein Kreis in Plattformgroesse (Achsturm)
+			addShape(container, name, position, platform.X, platform.X, topY + platform.Y, true)
+			return
+		end
+		addShape(container, name, position, pillar.Diameter, pillar.Diameter, topY, true)
+		if platform then
+			addShape(container, name .. "Platform", position, platform.X, platform.Z, topY + platform.Y, false)
+		end
+	end
+
+	for _, half in halves do
+		for _, island in ActiveArena.Islands do
+			addShape(
+				container,
+				"Island",
+				half.transform(island.Position),
+				island.Size.X,
+				island.Size.Z,
+				island.Position.Y + island.Size.Y / 2,
+				false
+			)
+		end
+
+		for _, pillar in ActiveArena.Pillars or {} do
+			addPillar("Pillar", pillar, half.transform(pillar.Position))
+		end
+
+		local spawnSize = ActiveArena.SpawnMarkerSize
+		addShape(
+			container,
+			"Spawn",
+			half.transform(ActiveArena.SpawnPosition),
+			spawnSize.X,
+			spawnSize.Z,
+			ActiveArena.SpawnPosition.Y + spawnSize.Y / 2,
+			false
+		)
+
+		for _, ring in ActiveArena.Rings or {} do
+			local outerDiameter = ring.InnerDiameter + 2 * ring.Thickness
+			-- schmal quer zur Durchflugachse: Tiefe entlang der Achse, Aussendurchmesser quer dazu
+			local sizeX = if ring.Axis == "X" then ring.Thickness else outerDiameter
+			local sizeZ = if ring.Axis == "X" then outerDiameter else ring.Thickness
+			addShape(
+				container,
+				"Ring",
+				half.transform(ring.Center),
+				sizeX,
+				sizeZ,
+				ring.Center.Y + outerDiameter / 2,
+				false
+			)
+		end
+
+		for _, beacon in ActiveArena.Beacons or {} do
+			local diameter = math.max(beacon.ShaftDiameter, beacon.HeadSize.X, beacon.HeadSize.Z)
+			local frame = addShape(
+				container,
+				"Beacon",
+				half.transform(beacon.Position),
+				diameter,
+				diameter,
+				beacon.Position.Y + beacon.ShaftHeight + beacon.HeadSize.Y,
+				true
+			)
+			addStroke(frame, half.team.Color, Config.BeaconStrokePx)
+		end
+	end
+
+	for _, piece in ActiveArena.CenterPieces or {} do
+		addPillar("CenterPiece", piece, piece.Position)
+	end
+end
+
 local function update()
 	local localPlayer = Players.LocalPlayer
 	local localTeam = localPlayer.Team
 	updateVaults(localTeam) -- zuerst: setzt `flipped`
+	if flipped ~= shapesFlipped then
+		placeShapes()
+	end
 	updateCrystals()
 	updatePlayers(localPlayer, localTeam)
 end
@@ -374,6 +536,7 @@ local function layout()
 	end
 	setSquare(selfMarker, markerSize("Self"))
 	setSquare(carrierMarker, markerSize("Carrier"))
+	placeShapes()
 end
 
 local function buildGui()
@@ -406,6 +569,17 @@ local function buildGui()
 	divider.BackgroundTransparency = 0.5
 	divider.BorderSizePixel = 0
 	divider.Parent = frame
+
+	if Config.ShowArenaShapes then
+		local container = Instance.new("Frame")
+		container.Name = SHAPES_NAME
+		container.BackgroundTransparency = 1
+		container.BorderSizePixel = 0
+		container.Size = UDim2.fromScale(1, 1)
+		container.ZIndex = SHAPES_CONTAINER_ZINDEX
+		container.Parent = frame
+		buildShapes(container)
+	end
 
 	frame.Parent = screen
 	screen.Parent = playerGui
