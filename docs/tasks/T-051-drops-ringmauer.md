@@ -1,6 +1,6 @@
 # T-051: Kristall-Drops in der Ringmauer (Kreis-Bounds, nicht in Mauern)
 
-- **Status:** umgesetzt
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-051-drops-ringmauer
 - **Abhängig von:** T-046 (`BoundsRadius`, Mauern mit Tag `ArenaSolid`)
@@ -189,3 +189,50 @@ mehreren Toden im selben Frame. `GetPartBoundsInRadius` prüft gedrehte Blöcke 
 ### Notiz für Planner (nicht Teil dieses Tasks)
 - Tod auf dem eigenen Spawnbalkon: Der Respawn sammelt die eigenen Drops sofort wieder ein (8 von 10 im Test).
   Gewollt?
+
+## Review Runde 2 (2026-12-16)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff 38e8f17..HEAD` (Commit 706a546, nur `CrystalDrops.luau` und die Task-Datei). Playtest auf frischen
+Play-Servern, erst `Active` lokal = Ringwall, danach zurück auf Crosswind (Rojo-Sync geprüft, nicht committet).
+Echte Tode über `Health = 0`, echter Chatbefehl `/vaultdmg 1000`, Abstände per eigener Punkt-zu-OBB-Rechnung gegen alle
+`ArenaSolid`- **und** `Vault`-Teile.
+
+### Akzeptanzkriterien
+- [x] **Abstand/Radius/Höhe (Ringwall) – erfüllt.** Gegenprobe der schwierigsten Fälle aus Runde 1 nach dem
+      Umbau auf `OverlapParams`: Kerntor-Laibung + Boden, Fenster (Laibung + Bank), Dreifach-Ecke Innenriegel/Ring/Boden,
+      je 12 Kristalle: kleinster Abstand 3,000 / 3,007 / 3,000, Radius ≤ 205, Y ≥ 103,0.
+- [x] **Einsammelbar (Tode) – erfüllt.** Nach jedem Respawn alle 12 eingesammelt (+12).
+- [x] **Hort-Drops – erfüllt.** Einsammeln ohne Code-Änderung belegt: Kristalle real eingesammelt und eingelagert,
+      Spieler auf Team Blau ausser Reichweite der Abwehr (≈ 83 Studs), `/vaultdmg 1000`, danach Spieler zurück auf
+      Team Rot (eigener Hort → keine Abwehr), dann die Drops eingesammelt.
+      - Ringwall: 12 Drops, kleinster Abstand zum Hort 3,12, alle bei Y ≥ 111,1 (= Standhöhe der Wurzel auf dem Hort,
+        gemessen 111,0), alle im Mittelgang; **12 von 12 eingesammelt**, Wurzel endete auf dem Hort bei Y 111,0.
+      - Kreuzwind: 13 Drops, kleinster Abstand 3,03, alle bei Y ≥ 83,0 (Hort-Oberkante 80 + 3); **13 von 13
+        eingesammelt**.
+- [x] **Erhaltung – erfüllt.** Nach jedem Test Feld + getragen + Hort = 50.
+- [x] **Kreuzwind – erfüllt.** Tod in der Luft (40, 200, 60): 13 Drops, max. 5,74 vom Todesort.
+- [x] **Console – erfüllt.** Keine Errors/Warnings aus `CrystalDrops` (Server-Log: nur Studio-Plugin- und
+      Asset-Meldungen ohne Bezug zum Task).
+
+### Bewertung: Abstandsprüfung jetzt auch auf Kreuzwind
+Der Task sagte „ohne `BoundsRadius` bleibt alles wie bisher“; das ist eine bewusste Abweichung vom Umfang. Sie ist
+**in Ordnung**, weil sie das in Runde 1 gemeldete Hort-Problem auch auf Kreuzwind behebt und das Kreuzwind-Kriterium
+(Luft-Tod, Radius ≤ 6) weiter erfüllt ist. Zusätzlich gegengeprüft:
+- Tod 1,5 über Insel A3: 13 Drops, kleinster Abstand 3,04 (vorher hätten Drops in der Insel landen können).
+- Tod 1,5 neben Pfeiler A-Mitte: kleinster Abstand 3,06.
+- Tod in der Mitte von Windtor A: kleinster Abstand 9,6, max. 5,88 vom Todesort (Windtor-Rahmen sind `ArenaSolid`,
+  die Wind-Zone nicht – Drops bleiben im Tor).
+- `SafetyFloor` (Y 20) ist `ArenaSolid`, liegt aber unter `Bounds.Min.Y` 40 minus 3 → keine Auswirkung.
+Bedingung: Die Verhaltensänderung auf Kreuzwind im PR-Text nennen.
+
+### Mängel
+**klein**
+- `docs/tasks/T-051-drops-ringmauer.md`, Abschnitt „Notizen für Planner“, erster Punkt – sagt noch, die Prüfung sei an
+  `BoundsRadius` gekoppelt; ist seit Runde 2 überholt. Beim Merge oder im PR-Text richtigstellen.
+- `CrystalDrops.luau` `refreshObstacles` – baut die Include-Liste bei jedem `spawnDrops` neu auf (≈ 200 Teile). Für
+  die Ereignis-Rate (Tode, Hort-Schaden) unkritisch; ein Cache über `GetInstanceAdded/RemovedSignal` wäre möglich,
+  ist aber nicht nötig.
+
+Mängel aus Runde 1 (Hort, `OverlapParams`, Kopfkommentar, Leerzeilen, Zylinder-Kommentar): alle behoben.
+Regeln: `--!strict`, keine Magic Numbers, keine neuen Remotes/Connections, nur Fabians Bereich. IP: unauffällig.
