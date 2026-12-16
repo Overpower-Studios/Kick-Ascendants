@@ -57,11 +57,11 @@ Alle Lauf- und Flugfunktionen sind mit einem Gamepad (Xbox-/PlayStation-Layout) 
 ### Geänderte Dateien
 - `src/client/Movement/FlightInput.luau`: Gamepad1 als zweite Quelle neben der Tastatur (Tastatur und Gamepad addiert und je Achse auf [-1, 1] begrenzt; Sticks nur bei aktiver Quelle Gamepad (Runde 1)).
   - `GetMove()`: X/Z = Tastatur + linker Stick (analog, radiale Totzone `InputConfig.StickDeadzone`, **kein** Umskalieren, Länge auf 1 begrenzt); Y = Ascend/Descend (Tastatur oder A/B).
-  - `IsActionDown(action)`: Tastatur-Taste **oder** Gamepad-Button (`IsGamepadButtonDown(Gamepad1, …)`) aus `InputConfig.Gamepad[action]`. Die Ascend-Sperre (`SuppressAscendUntilRelease`) gilt für die Aktion, nicht für eine Taste: sie wirkt auf Leertaste und A gleich.
+  - `IsActionDown(action)`: Tastatur-Taste **oder** Gamepad-Button (`IsGamepadButtonDown(Gamepad1, …)`) aus `InputConfig.Gamepad[action]`; R2/L2 gelten nur als gehalten, wenn die Trigger-Hysterese "gedrückt" meldet **und** `IsGamepadButtonDown` den Trigger als unten meldet. Die Ascend-Sperre (`SuppressAscendUntilRelease`) gilt für die Aktion, nicht für eine Taste: sie wirkt auf Leertaste und A gleich.
   - `Start()`: `InputBegan` meldet Ascend/Boost/Dash/Turn über `NotifyActionPressed`, für Tastatur und für Gamepad1 (A, R2, R1, L1). Doppeltipp (T-101), Ausklinken (T-102/T-103) und Boost/Dash/Turn-Rückrufe laufen dadurch unverändert. `InputChanged` hält die Stickpositionen (Thumbstick1/2); Reset bei `GamepadDisconnected` und `WindowFocusReleased` (kein hängender Stick).
   - Neu: `GetCameraStick(): Vector2` (rechter Stick nach Totzone; Null bei offenem Textfeld/Menü).
 - `src/client/Camera/FlightCamera.luau`: pro Render-Schritt `GetCameraStick() × CameraConfig.GamepadTurnSpeed × dt` auf Yaw/Pitch (gleiche Einspeisung wie `AddRotation`, Stick rechts = nach rechts, Stick oben = Blick nach oben, keine Invertierung). Nur bei gesperrter Maus/ohne Menü, wie die Mausdrehung.
-- `src/shared/Data/*`: **nicht geändert** (`InputConfig.Gamepad` und `CameraConfig.GamepadTurnSpeed` existierten schon). Dadurch keine Merge-Kollision mit Fabians `InputConfig`-Änderungen (Interact, FreeMouse, Scoreboard).
+- `src/shared/Data/InputConfig.luau`: ab Runde 1 neue Werte `StickActivation`, `TriggerPressThreshold`, `TriggerReleaseThreshold` (siehe PR-Hinweise); `CameraConfig` unverändert. `Dash.luau` (Runde 1, M1) ebenfalls geändert.
 
 ### Belegung (Gamepad1)
 | Funktion | Xbox | PlayStation | Wert in `InputConfig.Gamepad` | Wirkung |
@@ -129,6 +129,9 @@ Vorbereitung: Controller per USB/Bluetooth anschließen, Rojo läuft, Dev-Place 
 | 27 | Nach Merge mit main: Alt drücken (Maus frei), dann rechter Stick | Kamera dreht trotzdem (volle Drehung 2,0 ±0,2 s) |
 | 28 | Stick leicht schräg rechts-vorn (ca. 0,25 rechts, 0,10 vor, also > 0,15 Totzone) + R1 | Haken nach rechts, nicht nach hinten |
 | 29 | R2 halb durchdrücken und langsam hin- und herbewegen um den Schwellenbereich | Genau ein Schub je Durchdrücken (kein Prellen); Loslassen unter ca. 40 % erlaubt einen neuen Schub |
+| 30 | Mit Fabians HUD: per Gamepad-Navigation (Select bzw. Taste "\") eine GUI auswählen, dann wieder verlassen | Solange ein GUI-Objekt ausgewählt ist, sind Flug-Eingaben (auch Tastatur) aus; nach dem Verlassen wirken sie sofort wieder, nichts bleibt hängen |
+| 31 | L2/LT im Flug sehr kurz antippen und schnell loslassen (mehrfach), danach R2 und R1 | Die Vollbremsung endet sofort mit dem Loslassen (kein Hängenbleiben); danach sind Schub und Haken wieder möglich. Mit digitalem Controller (falls vorhanden): Schub und Bremse funktionieren ebenfalls |
+| 32 | Flug mit Stick voll vor (>= 0,5) halten, währenddessen kurz eine Maustaste klicken | Flug läuft weiter (Rohwert bleibt gespeichert), kein Anhalten. Bei einem Stick unter 0,5 (z. B. 0,4) bleibt das Tempo dagegen nur, bis die Tastatur/Maus aktiv wird: erwartetes Verhalten, mit dem nächsten Stickereignis oder Button wieder aktiv |
 
 ### Nacharbeit Review Runde 1
 - **M1 (Dash.luau):** `pureForward` prüft relativ zur Auslenkung: `abs(X) < Dash.InputDeadzone × |Planareingabe|` (Bodengang/Segelabstieg) bzw. zusätzlich `abs(Y) < … × |Eingabe|` (Flug). Tastatur unverändert (W: X = 0; W+D: 0,707 > 0,3; W+Leertaste: 1 > 0,42). Stick (0,25 rechts, 0,10 vor): 0,25 > 0,3 × 0,27 → kein "nur vorwärts" → Haken nach rechts.
@@ -141,9 +144,19 @@ Vorbereitung: Controller per USB/Bluetooth anschließen, Rojo läuft, Dev-Place 
 - **K5:** merge-tree-Ergebnis im PR-Abschnitt.
 - Build: `rojo build` fehlerfrei. Weiterhin kein Playtest/Controller, keine Luau-Typprüfung (nicht installiert). Die Trigger-Hysterese und die Quellen-Umschaltung sind nur statisch geprüft; Annahme: Roblox liefert für R2/L2 `InputChanged` mit `Position.Z` (nicht auf Hardware verifiziert, Prüfschritt 15/17 zeigt es).
 
+### Nacharbeit Review Runde 2
+- **R2-W1 (Trigger-Fallback, FlightInput.luau):**
+  - `InputEnded` gibt R2/L2 immer frei (`triggerDown = false`), auch wenn der letzte Analogwert über der Release-Schwelle lag.
+  - `InputBegan` auf einem Trigger zählt als digitaler Druck, wenn `Position.Z >= TriggerPressThreshold` ist **oder** der Trigger noch nie einen Zwischenwert (0 < Z < 1, Merker `hasAnalog`, gesetzt in `InputChanged`) geliefert hat. Digitale Controller/Treiber-Mappings haben damit Schub und Bremse.
+  - `isActionHeld` für Trigger: `triggerDown[code] and IsGamepadButtonDown(Gamepad1, code)`. Die Bremse hängt in keinem Pfad (Ended, Disconnect, Fokusverlust, Roblox meldet "nicht unten").
+- **R2-K1:** Stick-Rohwerte werden immer gespeichert (kein Verwerfen unter der Schwelle, kein Zurücksetzen beim Quellenwechsel). `readStick` wendet die Aktivierungsschwelle beim Lesen an: bei aktiver Tastatur zählt ein Stick erst ab `StickActivation`; ein Stick ab der Schwelle schaltet in `InputChanged` auf Gamepad. Ein Mausklick bei gehaltenem Stick lässt den Flug weiterlaufen.
+- **R2-K2:** Prüfschritt 30 (SelectedObject mit Fabians HUD).
+- **R2-K3:** Beschreibung oben nachgezogen; Prüfschritte 31 (L2 kurz antippen) und 32 (Mausklick bei gehaltenem Stick).
+- Build: `rojo build` fehlerfrei. Kein Playtest/Controller, keine Luau-Typprüfung.
+
 ## Hinweise für den PR-Text
 - **Shared geändert (Runde 1):** `src/shared/Data/InputConfig.luau`: neue Werte `StickActivation` 0,5 (Assert > StickDeadzone, <= 1), `TriggerPressThreshold` 0,6 und `TriggerReleaseThreshold` 0,4 (Assert 0 < Release < Press <= 1), je am Ende von Typ und Tabelle ergänzt. Fabians Einträge (`Interact`, `FreeMouse`, `Scoreboard`) werden nicht berührt; Belegung (DPadUp/DPadDown, R3, X/Y) bleibt frei.
-- **Merge-Prüfung:** `git merge-tree --write-tree origin/main HEAD` läuft konfliktfrei (Stand nach Runde 1; Ausgabe nur der Tree-Hash). Beim Merge von FlightCamera trotzdem auf die `update()`-Umgebung achten (main: `current.freeMouse or isMouseNeededByUi(...)`; der Stick-Block steht hinter dem If/Else, unabhängig davon).
+- **Merge-Prüfung:** `git merge-tree --write-tree origin/main HEAD` läuft konfliktfrei (erneut geprüft nach Runde 2, Exit 0, Tree 15eafadc…; vorher nach Runde 1; Ausgabe nur der Tree-Hash). Beim Merge von FlightCamera trotzdem auf die `update()`-Umgebung achten (main: `current.freeMouse or isMouseNeededByUi(...)`; der Stick-Block steht hinter dem If/Else, unabhängig davon).
 - **Für Fabian:** T-008 belegt keine Steuerkreuz-Tasten und kein X/Y/R3. Offen für Kampf: Zielwechsel per rechtem Stick (U2) kollidiert mit der Kamera-Drehung durch denselben Stick.
 - Gestapelt auf T-011 (inkl. T-101–T-106, T-004, T-006, T-007).
 

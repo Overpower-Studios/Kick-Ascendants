@@ -51,6 +51,7 @@ end
 local moveStick = Vector2.zero
 local cameraStick = Vector2.zero
 local triggerDown: { [Enum.KeyCode]: boolean } = {}
+local hasAnalog: { [Enum.KeyCode]: boolean } = {} -- Trigger hat schon einen Zwischenwert (0 < Z < 1) geliefert
 
 local function isTrigger(code: Enum.KeyCode): boolean
 	return code == Enum.KeyCode.ButtonR2 or code == Enum.KeyCode.ButtonL2
@@ -82,8 +83,6 @@ local function setSource(source: Source)
 		return
 	end
 	activeSource = source
-	-- Kein Stick-Rest aus der alten Quelle (beim Wechsel zur Tastatur zaehlen Sticks ohnehin nicht mehr).
-	resetSticks()
 end
 
 -- Aktion gehalten (Tastatur oder Gamepad), ohne Text-/Menue-Pruefung und ohne Ascend-Sperre.
@@ -93,7 +92,8 @@ local function isActionHeld(action: Action): boolean
 	end
 	local code = InputConfig.Gamepad[action]
 	if isTrigger(code) then
-		return triggerDown[code] == true
+		-- Nur gehalten, solange auch Roblox den Button als unten meldet (die Bremse darf nie haengen bleiben).
+		return triggerDown[code] == true and UserInputService:IsGamepadButtonDown(GAMEPAD, code)
 	end
 	return UserInputService:IsGamepadButtonDown(GAMEPAD, code)
 end
@@ -144,7 +144,11 @@ end
 
 -- Stick nach Totzone, nur bei aktivem Gamepad und ohne offenes Textfeld/Menue.
 local function readStick(raw: Vector2): Vector2
-	if activeSource ~= "Gamepad" or isTextInputActive() then
+	if isTextInputActive() then
+		return Vector2.zero
+	end
+	-- Bei aktiver Tastatur zaehlt ein Stick erst ab der Aktivierungsschwelle (Ruherauschen/Drift).
+	if activeSource ~= "Gamepad" and raw.Magnitude < InputConfig.StickActivation then
 		return Vector2.zero
 	end
 	return applyDeadzone(raw)
@@ -334,8 +338,15 @@ function FlightInput.Start()
 	UserInputService.InputBegan:Connect(function(input: InputObject, _gameProcessed: boolean)
 		local inputType = input.UserInputType
 		if inputType == GAMEPAD then
-			-- Jeder Gamepad-Button macht das Gamepad aktiv (Trigger: ueber die Hysterese in InputChanged).
-			if not isTrigger(input.KeyCode) then
+			-- Jeder Gamepad-Button macht das Gamepad aktiv.
+			if isTrigger(input.KeyCode) then
+				-- Trigger: Analogwerte laufen ueber die Hysterese in InputChanged. Digitaler Druck (Fallback), wenn der Wert
+				-- schon ueber der Press-Schwelle liegt oder dieser Trigger noch nie einen Analogwert geliefert hat
+				-- (digitale Controller/Treiber-Mappings).
+				if input.Position.Z >= InputConfig.TriggerPressThreshold or not hasAnalog[input.KeyCode] then
+					onTriggerChanged(input.KeyCode, 1)
+				end
+			else
 				setSource("Gamepad")
 			end
 		elseif inputType == Enum.UserInputType.Keyboard or string.find(inputType.Name, "^MouseButton") ~= nil then
@@ -355,11 +366,9 @@ function FlightInput.Start()
 		local code = input.KeyCode
 		local pad = InputConfig.Gamepad
 		if code == pad.MoveStick or code == pad.CameraStick then
+			-- Rohwert immer speichern; die Aktivierungsschwelle wirkt erst beim Lesen (readStick).
 			local position = Vector2.new(input.Position.X, input.Position.Y)
-			if activeSource ~= "Gamepad" then
-				if position.Magnitude < InputConfig.StickActivation then
-					return
-				end
+			if activeSource ~= "Gamepad" and position.Magnitude >= InputConfig.StickActivation then
 				setSource("Gamepad")
 			end
 			if code == pad.MoveStick then
@@ -368,7 +377,11 @@ function FlightInput.Start()
 				cameraStick = position
 			end
 		elseif isTrigger(code) then
-			onTriggerChanged(code, input.Position.Z)
+			local value = input.Position.Z
+			if value > 0 and value < 1 then
+				hasAnalog[code] = true -- dieser Trigger liefert Zwischenwerte (nicht digital)
+			end
+			onTriggerChanged(code, value)
 		end
 	end)
 	-- Stick losgelassen/abgebrochen: Wert auf 0 (kein veralteter Wert).
@@ -380,6 +393,8 @@ function FlightInput.Start()
 			moveStick = Vector2.zero
 		elseif input.KeyCode == InputConfig.Gamepad.CameraStick then
 			cameraStick = Vector2.zero
+		elseif isTrigger(input.KeyCode) then
+			triggerDown[input.KeyCode] = false -- Ende gibt den Trigger immer frei (letzter Analogwert kann ueber der Release-Schwelle liegen)
 		end
 	end)
 	-- Kein haengender Stick-/Trigger-Wert nach Controller-Abzug oder Fokusverlust.
