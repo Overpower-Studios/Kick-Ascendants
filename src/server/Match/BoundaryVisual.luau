@@ -50,16 +50,18 @@ function BoundaryVisual.build(layout: ArenaLayout.ArenaLayout, arena: Folder): F
 	local folder = Instance.new("Folder")
 	folder.Name = FOLDER_NAME
 
-	for i = 0, visual.Segments - 1 do
-		local angle = 2 * math.pi * i / visual.Segments
-		local direction = Vector3.new(math.cos(angle), 0, math.sin(angle))
-		local position = Vector3.new(center.X, midY, center.Z) + direction * centerRadius
-		local part = Instance.new("Part")
-		part.Name = string.format("Wall_%02d", i + 1)
-		part.Size = Vector3.new(width, height, visual.Thickness)
-		part.CFrame = CFrame.lookAt(position, Vector3.new(center.X, midY, center.Z))
-		style(part, visual)
-		part.Parent = folder
+	if visual.ShowWalls ~= false then
+		for i = 0, visual.Segments - 1 do
+			local angle = 2 * math.pi * i / visual.Segments
+			local direction = Vector3.new(math.cos(angle), 0, math.sin(angle))
+			local position = Vector3.new(center.X, midY, center.Z) + direction * centerRadius
+			local part = Instance.new("Part")
+			part.Name = string.format("Wall_%02d", i + 1)
+			part.Size = Vector3.new(width, height, visual.Thickness)
+			part.CFrame = CFrame.lookAt(position, Vector3.new(center.X, midY, center.Z))
+			style(part, visual)
+			part.Parent = folder
+		end
 	end
 
 	if visual.ShowCeiling then

@@ -42,6 +42,112 @@ function RingGeometry.segments(ring: ArenaLayout.Ring, center: Vector3): { Segme
 	return result
 end
 
+-- ---------------------------------------------------------------------------------------------
+-- Waagrechte Bögen und Riegel (Ringmauer, T-046). Winkel in Grad, X/Z-Ebene, 0° = +X, 90° = +Z:
+-- Position = Center + (r·cos θ, y, r·sin θ). Segment-Size: X = tangential, Y = Höhe, Z = radial.
+-- ---------------------------------------------------------------------------------------------
+
+export type ArcSpec = {
+	Center: Vector3, -- nur X/Z zählen
+	Radius: number, -- Mittellinie
+	Thickness: number,
+	AngleFrom: number, -- Grad, < AngleTo
+	AngleTo: number,
+	YMin: number,
+	YMax: number,
+	MaxLength: number, -- Bogenlänge pro Segment auf der Mittellinie
+	MaxAngle: number, -- Grad pro Segment
+	CutStart: boolean?, -- Bogenende ist eine Torkante (Innenecke genau auf der radialen Kante), sonst Stoss
+	CutEnd: boolean?,
+}
+
+local ANGLE_EPSILON = 1e-6 -- gegen Rundungsfehler beim Aufrunden (10.000000001 Segmente)
+
+-- Anzahl Segmente eines Bogens: Länge und Winkel begrenzen (grössere Zahl gewinnt).
+function RingGeometry.arcSegmentCount(radius: number, spanDegrees: number, maxLength: number, maxAngle: number): number
+	assert(radius > 0 and spanDegrees > 0 and maxLength > 0 and maxAngle > 0, "arcSegmentCount: ungültige Werte")
+	local byLength = math.ceil(radius * math.rad(spanDegrees) / maxLength - ANGLE_EPSILON)
+	local byAngle = math.ceil(spanDegrees / maxAngle - ANGLE_EPSILON)
+	return math.max(byLength, byAngle, 1)
+end
+
+-- Segmente eines waagrechten Bogens. Stösse zwischen Segmenten (und an der Mittelebene) schliessen
+-- an der Aussenkante ohne Lücke (wie beim Windtor). An Torkanten (CutStart/CutEnd) endet das Segment
+-- mit der Innenecke auf der radialen Kante: die Öffnung ist innen exakt so breit wie gewünscht und
+-- nach aussen nur breiter, nie schmaler.
+function RingGeometry.arcSegments(spec: ArcSpec): { Segment }
+	assert(spec.AngleTo > spec.AngleFrom, "arcSegments: AngleTo muss grösser als AngleFrom sein")
+	assert(spec.YMax > spec.YMin and spec.Thickness > 0 and spec.Radius > spec.Thickness / 2, "arcSegments: ungültige Masse")
+
+	local span = spec.AngleTo - spec.AngleFrom
+	local count = RingGeometry.arcSegmentCount(spec.Radius, span, spec.MaxLength, spec.MaxAngle)
+	local step = span / count
+	local halfStep = math.rad(step / 2)
+	local innerRadius = spec.Radius - spec.Thickness / 2
+	local outerRadius = spec.Radius + spec.Thickness / 2
+	local jointExtent = outerRadius * math.tan(halfStep)
+	local cutExtent = innerRadius * math.tan(halfStep)
+	local height = spec.YMax - spec.YMin
+	local midY = (spec.YMax + spec.YMin) / 2
+
+	local result: { Segment } = {}
+	for i = 0, count - 1 do
+		local midAngle = math.rad(spec.AngleFrom + step * (i + 0.5))
+		local radial = Vector3.new(math.cos(midAngle), 0, math.sin(midAngle))
+		local tangent = Vector3.new(-math.sin(midAngle), 0, math.cos(midAngle)) -- Richtung wachsender Winkel
+		local startExtent = if i == 0 and spec.CutStart then cutExtent else jointExtent
+		local endExtent = if i == count - 1 and spec.CutEnd then cutExtent else jointExtent
+		local position = Vector3.new(spec.Center.X, midY, spec.Center.Z)
+			+ radial * spec.Radius
+			+ tangent * ((endExtent - startExtent) / 2)
+		table.insert(result, {
+			Index = i + 1,
+			CFrame = CFrame.fromMatrix(position, tangent, Vector3.yAxis),
+			Size = Vector3.new(startExtent + endExtent, height, spec.Thickness),
+		})
+	end
+	return result
+end
+
+-- Riegel: gedrehter Quader entlang der radialen Linie bei `angle`, von `radiusFrom` bis `radiusTo`.
+-- Der Aufrufer legt die Überlappung in die Ringe fest (T-046: ±1 Stud).
+function RingGeometry.spokeBox(
+	center: Vector3,
+	angle: number,
+	radiusFrom: number,
+	radiusTo: number,
+	thickness: number,
+	yMin: number,
+	yMax: number
+): Segment
+	assert(radiusTo > radiusFrom and yMax > yMin and thickness > 0, "spokeBox: ungültige Masse")
+	local rad = math.rad(angle)
+	local radial = Vector3.new(math.cos(rad), 0, math.sin(rad))
+	local tangent = Vector3.new(-math.sin(rad), 0, math.cos(rad))
+	local position = Vector3.new(center.X, (yMin + yMax) / 2, center.Z) + radial * ((radiusFrom + radiusTo) / 2)
+	return {
+		Index = 1,
+		CFrame = CFrame.fromMatrix(position, tangent, Vector3.yAxis),
+		Size = Vector3.new(thickness, yMax - yMin, radiusTo - radiusFrom),
+	}
+end
+
+-- Winkelbereich der Hälfte A (Grad) für die Spiegelebene.
+function RingGeometry.halfRange(plane: "X" | "Z"): (number, number)
+	if plane == "X" then
+		return 90, 270
+	end
+	return 180, 360
+end
+
+-- Spiegelt einen Winkel an der Ebene ("X": θ -> 180 - θ, "Z": θ -> -θ).
+function RingGeometry.mirrorAngle(plane: "X" | "Z", angle: number): number
+	if plane == "X" then
+		return 180 - angle
+	end
+	return -angle
+end
+
 -- Achsen-ausgerichtete Hüllbox (Mitte, Grösse) eines gedrehten Segments.
 function RingGeometry.boundingBox(segment: Segment): (Vector3, Vector3)
 	local extent = segment.Size / 2

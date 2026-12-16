@@ -178,11 +178,18 @@ local function checkFlightZone(layout: ArenaLayout.ArenaLayout, solids: { Box },
 	local maxTop = ArenaConfig.MaxHeight - ArenaConfig.SoftZoneWidth
 	local bounds = layout.Bounds
 
-	for _, x in { bounds.Min.X, bounds.Max.X } do
-		for _, z in { bounds.Min.Z, bounds.Max.Z } do
-			local distance = horizontalDistance(Vector3.new(x, 0, z), ArenaConfig.Center)
-			if distance > maxHorizontal then
-				fail("Bounds-Ecke (%.1f, %.1f) liegt %.1f von der Mitte, erlaubt %.1f", x, z, distance, maxHorizontal)
+	if layout.BoundsRadius then
+		-- Kreisförmiger Modus-Bereich (T-046): die Bounds-Box ist nur das umschliessende Quadrat, ihre Ecken zählen nicht.
+		if layout.BoundsRadius > maxHorizontal then
+			fail("BoundsRadius %.1f grösser als erlaubt %.1f", layout.BoundsRadius, maxHorizontal)
+		end
+	else
+		for _, x in { bounds.Min.X, bounds.Max.X } do
+			for _, z in { bounds.Min.Z, bounds.Max.Z } do
+				local distance = horizontalDistance(Vector3.new(x, 0, z), ArenaConfig.Center)
+				if distance > maxHorizontal then
+					fail("Bounds-Ecke (%.1f, %.1f) liegt %.1f von der Mitte, erlaubt %.1f", x, z, distance, maxHorizontal)
+				end
 			end
 		end
 	end
