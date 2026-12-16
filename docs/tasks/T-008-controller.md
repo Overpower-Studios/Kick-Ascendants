@@ -1,6 +1,6 @@
 # T-008: Controller-Steuerung für den Flug
 
-- **Status:** in-arbeit
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-008-controller
 - **Abhängig von:** T-003, T-004, T-006, T-007, T-103 (Zustände, Doppeltipp-Logik aus T-101, Sturzflug/Anbremsen)
@@ -263,3 +263,39 @@ Geprüft: `git diff 6b9ddc8 1a797ff` (FlightInput, FlightCamera, Dash, InputConf
 
 ### Für Runde 3
 R2-W1 beheben. R2-K1 bis R2-K3 nach Ermessen. Danach ist eine Freigabe mit der Auflage Controller-Playtest (Schritte 9, 15, 17, 29 und die neuen Schritte) zu erwarten.
+
+## Review Runde 3 (2026-12-16)
+Urteil: **FREIGEGEBEN, mit Auflage Controller-Playtest**
+
+Geprüft: `git diff 2d1ab2c 3dc3d30` (nur `FlightInput.luau` und die Task-Datei). `rojo build` ist fehlerfrei. Weiterhin kein Playtest und kein Controller, alle Urteile sind statisch.
+
+### Runde-2-Mängel
+| Mangel | Urteil | Begründung |
+|---|---|---|
+| R2-W1 Trigger-Fallback | behoben | `InputEnded` gibt R2/L2 frei (`FlightInput.luau:396-397`). `InputBegan` zählt als digitaler Druck, wenn Z ≥ 0,6 ist oder der Trigger noch keinen Zwischenwert geliefert hat (`:342-349`). `isActionHeld` verlangt zusätzlich `IsGamepadButtonDown` (`:94-96`). |
+| R2-K1 Stick-Rohwerte | behoben | Die Rohwerte werden immer gespeichert, `readStick` wendet `StickActivation` nur bei aktiver Tastatur an (`:146-155`), `setSource` setzt nichts mehr zurück. Drift unter 0,5 bleibt bei Tastaturspielern wirkungslos. Ein Mausklick bei gehaltenem Stick (≥ 0,5) unterbricht den Flug nicht. |
+| R2-K2 SelectedObject | als Prüfschritt 30 übernommen | Das Verhalten ist so gewollt. |
+| R2-K3 Doku/Prüfanleitung | behoben | Die Beschreibung ist nachgezogen, die Schritte 31 und 32 sind ergänzt. |
+
+### Hängen und Doppelauslösung (statisch durchgespielt)
+- **Bremse hängt:** in keinem Pfad. „Gehalten“ verlangt immer auch `IsGamepadButtonDown`. Die Bremse endet bei Ended, Disconnect, Fokusverlust oder wenn Roblox „nicht unten“ meldet.
+- **Schub hängt:** nicht möglich. Der Schub ist flankenbasiert, Boost liest `IsActionDown("Boost")` nicht. Ein stehengebliebenes `triggerDown` würde höchstens die nächste Flanke verzögern. Das ist durch InputEnded abgedeckt, ersatzweise auch durch den nächsten Wert unter 0,4.
+- **InputBegan und InputChanged im selben Frame:**
+  - InputBegan (digitaler Druck) und danach InputChanged mit Z ≥ 0,4: kein zweiter Druck (`wasDown`).
+  - InputChanged mit einem Zwischenwert zuerst: `hasAnalog` ist gesetzt, InputBegan unter 0,6 löst nicht aus.
+  - Digitaler Controller (Z nur 0 oder 1): `hasAnalog` bleibt false, die Hysterese arbeitet mit 0 und 1 korrekt.
+- **Doppelauslösung beim ersten Druck eines analogen Triggers:** einmal pro Sitzung möglich, siehe R3-K1. Folgenlos für den Schub, weil Boost während eines laufenden Schubs (0,6 s) verweigert wird.
+
+**Regressionen:** keine. Doppeltipp, Ausklinken und Ascend-Sperre sind unverändert (A geht weiter über `pressedAction`). Tastaturpfade sind nicht berührt. Keine weiteren Verbraucher geändert. A1, W2–W5, K1, T-103, T-105, T-004, T-006, T-007 und T-011 sind unverändert. Konventionen sind eingehalten, alle neuen Werte stehen in InputConfig mit Assert.
+
+### Mängel (nur Kosmetik)
+1. **R3-K1 – Erster Druck eines analogen Triggers kann früh und doppelt auslösen** – `src/client/Movement/FlightInput.luau:342-349`. Kommt InputBegan vor dem ersten InputChanged mit niedrigem Z (z. B. 0,1), wird der Druck digital gewertet. Der Schub löst also schon bei leichtem Antippen aus. Das folgende InputChanged mit 0,3 gibt den Trigger frei, Z ≥ 0,6 drückt ihn erneut. Für den Schub ist das folgenlos (Boost läuft gerade), die Bremse flackert einen Frame. **Vorschlag:** In InputBegan bei 0 < Z < 1 `hasAnalog[code] = true` setzen und nicht digital werten. Digital werten nur, wenn Z ≥ Press oder (`not hasAnalog` und Z ≤ 0 oder Z ≥ 1).
+2. **R3-K2 – `hasAnalog` überlebt einen Controllerwechsel** – `FlightInput.luau:76-79`. `resetGamepad` leert `triggerDown`, aber nicht `hasAnalog`. Wird in derselben Sitzung ein analoger Controller gegen einen digitalen ohne InputChanged getauscht, gehen dessen R2/L2 nicht. Das ist sehr selten. **Vorschlag:** `table.clear(hasAnalog)` bei `GamepadDisconnected`.
+
+### Auflage (vor dem Merge)
+Controller-Playtest nach der Prüfanleitung, mindestens die Schritte 1, 3, 4, 6, 9, 12, 15, 16, 17 und 24–32. Besonders prüfen:
+- dass Roblox für R2/L2 `Position.Z` liefert,
+- ab welcher Tiefe `IsGamepadButtonDown` „unten“ meldet (sie muss bei ≤ 0,6 liegen, sonst braucht die Bremse tieferes Drücken),
+- Schritt 31 (L2 kurz antippen).
+
+Ergebnisse in der Task-Datei nachtragen. R3-K1 und R3-K2 nach Ermessen beheben, gern zusammen mit Playtest-Befunden.
