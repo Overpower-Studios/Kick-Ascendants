@@ -22,15 +22,18 @@ local ArenaConfig = require(Shared.Data.ArenaConfig)
 local FlightConfig = require(Shared.Data.FlightConfig)
 
 local DIRECTION_EPSILON = 1e-3
+-- Untergrenze fuer ArenaConfig.ReturnSpeed (Studs/s): darunter bleibt man nach dem Loslassen in der Zone haengen (Ausgleiten CoastDecel
+-- frisst die Rueckdrift, Kriterium 7); Review T-011 R2-K2.
+local MIN_RETURN_SPEED = 6
 
 assert(
 	ArenaConfig.SoftZoneWidth > 0
 		and ArenaConfig.SoftZoneWidth < ArenaConfig.Radius
 		and ArenaConfig.PushbackAcceleration > 0
-		and ArenaConfig.ReturnSpeed > 0
+		and ArenaConfig.ReturnSpeed >= MIN_RETURN_SPEED
 		and FlightConfig.Momentum.AbsoluteMaxSpeed ^ 2 <= 2 * ArenaConfig.PushbackAcceleration * ArenaConfig.SoftZoneWidth
 		and ArenaConfig.MaxHeight - ArenaConfig.SoftZoneWidth > ArenaConfig.Center.Y,
-	"ArenaConfig: SoftZoneWidth in (0, Radius), PushbackAcceleration > 0, ReturnSpeed > 0, Randzone oben ueber dem Mittelpunkt und Momentum.AbsoluteMaxSpeed <= sqrt(2 * PushbackAcceleration * SoftZoneWidth) erwartet (sonst haelt der Ausflug-Deckel die Grenze nicht)"
+	"ArenaConfig: SoftZoneWidth in (0, Radius), PushbackAcceleration > 0, ReturnSpeed >= 6, Randzone oben ueber dem Mittelpunkt und Momentum.AbsoluteMaxSpeed <= sqrt(2 * PushbackAcceleration * SoftZoneWidth) erwartet (sonst haelt der Ausflug-Deckel die Grenze nicht)"
 )
 
 local ArenaBounds = {}
@@ -70,7 +73,7 @@ local function depths(position: Vector3): (number, number, Vector3)
 	return side, top, radial
 end
 
--- Rueckdruck-Schritt (Studs/s) einer Achse. `step` = a * Anteil * dt; `sourceInward` = Einwaertsaenderung dieses Frames durch andere
+-- Rueckdruck-Schritt (Studs/s) entlang der Gesamt-Rueckdruckrichtung (R2-K1: auch die Ecke Seite/oben bleibt <= max(Quelle, A*dt)). `step` = a * Anteil * dt; `sourceInward` = Einwaertsaenderung dieses Frames durch andere
 -- Quellen (>= 0 zaehlt, Auslauf/Bremse); `inwardSpeed` = Einwaertskomponente der Geschwindigkeit (negativ = auswaerts).
 local function pushStep(step: number, sourceInward: number, inwardSpeed: number): number
 	local shortened = math.max(0, step - math.max(sourceInward, 0))
@@ -92,12 +95,15 @@ function ArenaBounds.Apply(position: Vector3, velocity: Vector3, previous: Vecto
 	end
 
 	local accel = ArenaConfig.PushbackAcceleration
-	-- Pro Achse (radial, vertikal): Rueckdruck-Schritt a * Anteil * dt, gekuerzt um die Einwaertsaenderung, die der Frame schon
+	-- Gesamt-Rueckdruck (Seite + oben als ein Vektor): Schritt a * Anteil * dt, gekuerzt um die Einwaertsaenderung, die der Frame schon
 	-- hat (Auslauf, Bremse; W1: Summe <= max(Quelle, A * dt), unter dem Sprung-Zaehler-Pruefwert), und begrenzt auf die
 	-- Rueckdrift-Geschwindigkeit ReturnSpeed (W2: gedaempft, kein Pendeln; Auswaerts-Tempo wird immer gebremst).
-	local radialStep = pushStep(accel * sideFraction * dt, -(velocity - previous):Dot(radial), -velocity:Dot(radial))
-	local verticalStep = pushStep(accel * topFraction * dt, -(velocity.Y - previous.Y), -velocity.Y)
-	local inward = -radial * radialStep - Vector3.yAxis * verticalStep
+	local desired = -radial * (accel * sideFraction * dt) - Vector3.yAxis * (accel * topFraction * dt)
+	local inward = Vector3.zero
+	if desired.Magnitude > 0 then
+		local direction = desired.Unit
+		inward = direction * pushStep(desired.Magnitude, (velocity - previous):Dot(direction), velocity:Dot(direction))
+	end
 	stats.pushback = inward.Magnitude / dt
 
 	-- 1. Rueckdruck (Schritt aus pushStep), 2. Schwung-Deckel (kein Tempo-Gewinn ueber max(vorher, Grundtempo)).

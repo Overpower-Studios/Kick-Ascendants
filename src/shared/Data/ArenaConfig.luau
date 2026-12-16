@@ -20,7 +20,7 @@ local config: ArenaConfig = {
 	MaxHeight = 300, -- Studs; obere Grenze (Y) -- Tuning (P)
 	SoftZoneWidth = 40, -- Studs; Breite der Randzone -- Tuning (P)
 	PushbackAcceleration = 360, -- Studs/s^2; Rueckdruck voll am Rand, linear ab Zonenbeginn; faengt sqrt(360 * 40) = 120 Studs/s ab (Schub auf Schwung) -- Tuning (P)
-	ReturnSpeed = 15, -- Studs/s; Rueckdruck wirkt nur, solange die Einwaertskomponente darunter liegt (Daempfung, kein Pendeln; Annahme, Review T-011 W2) -- Tuning (P)
+	ReturnSpeed = 8, -- Studs/s; Rueckdruck wirkt nur, solange die Einwaertskomponente darunter liegt (Daempfung, kein Pendeln; Annahme, Review T-011 W2/R2-K2; im Playtest gegen 15 vergleichen; Untergrenze 6) -- Tuning (P)
 	HardLimitMargin = 60, -- Studs; harte Server-Grenze jenseits der weichen -- Tuning (P)
 }
 
