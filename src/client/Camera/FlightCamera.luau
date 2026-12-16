@@ -129,6 +129,12 @@ local function update(dt: number)
 	if stick ~= Vector2.zero then
 		addLook(current, stick.X * CameraConfig.GamepadTurnSpeed * dt, stick.Y * CameraConfig.GamepadTurnSpeed * dt)
 	end
+	-- Touch-Ziehen (T-009): seit dem letzten Schritt angesammelte Pixel x TouchSensitivity, wie das Mausdelta (rechts = Yaw +,
+	-- Finger nach unten = Blick nach unten). ConsumeTouchLook liefert 0 ohne Touch als Quelle oder bei Menue/Chat.
+	local drag = FlightInput.ConsumeTouchLook()
+	if drag ~= Vector2.zero then
+		addLook(current, drag.X * CameraConfig.TouchSensitivity, -drag.Y * CameraConfig.TouchSensitivity)
+	end
 
 	local rotation = CFrame.fromEulerAnglesYXZ(current.pitch, current.yaw, 0)
 	local origin = current.root.Position
