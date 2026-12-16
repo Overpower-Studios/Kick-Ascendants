@@ -36,11 +36,19 @@ export type RespawnConfig = {
 	MaxHoldAfterRespawn: number, -- s, so lange bleibt die Anzeige nach Ablauf hoechstens, bis CharacterAdded kommt
 }
 
+export type OverheadConfig = {
+	HealthBarWidth: number, -- Billboard-px
+	HealthBarHeight: number, -- Billboard-px
+	HideAtFullHealth: boolean, -- Leiste bei voller HP ausblenden
+	ShowEnemyHealth: boolean, -- Leiste auch ueber Gegnern (Entscheidung beim Kampf-Feature, U6)
+}
+
 export type HudConfig = {
 	Health: HealthConfig,
 	Scoreboard: ScoreboardConfig,
 	Result: ResultConfig,
 	Respawn: RespawnConfig,
+	Overhead: OverheadConfig,
 }
 
 local config: HudConfig = {
@@ -75,6 +83,13 @@ local config: HudConfig = {
 		BarWidth = 280,
 		BarHeight = 10,
 		MaxHoldAfterRespawn = 2,
+	},
+
+	Overhead = {
+		HealthBarWidth = 60,
+		HealthBarHeight = 6,
+		HideAtFullHealth = true,
+		ShowEnemyHealth = false,
 	},
 }
 
