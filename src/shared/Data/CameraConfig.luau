@@ -32,4 +32,9 @@ local config: CameraConfig = {
 	FovTransitionTime = 0.15, -- s; FOV-Uebergang -- Tuning (P)
 }
 
+assert(
+	config.BaseFov > 0 and config.BoostFov > config.BaseFov and config.BoostFov < 180 and config.FovTransitionTime > 0,
+	"CameraConfig: 0 < BaseFov < BoostFov < 180 und FovTransitionTime > 0 erwartet"
+)
+
 return table.freeze(config)
