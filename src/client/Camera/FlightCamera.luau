@@ -122,12 +122,12 @@ local function update(dt: number)
 			-- Mausdelta nach rechts/unten ist positiv; Blick nach unten = negativer Pitch.
 			addLook(current, delta.X * CameraConfig.MouseSensitivity, -delta.Y * CameraConfig.MouseSensitivity)
 		end
-		-- Rechter Stick (T-008): Auslenkung (nach Totzone, Laenge <= 1) x GamepadTurnSpeed x dt; Stick rechts = Yaw +,
-		-- Stick oben = Pitch + (Blick nach oben). Entspricht AddRotation. Gilt auch in settleFrames (kein Zeigersprung).
-		local stick = FlightInput.GetCameraStick()
-		if stick ~= Vector2.zero then
-			addLook(current, stick.X * CameraConfig.GamepadTurnSpeed * dt, stick.Y * CameraConfig.GamepadTurnSpeed * dt)
-		end
+	end
+	-- Rechter Stick (T-008): Auslenkung (nach Totzone, Laenge <= 1) x GamepadTurnSpeed x dt; Stick rechts = Yaw +, oben = Pitch +.
+	-- Unabhaengig von Mausfreigabe/-sperre (auch bei Alt-Toggle der Maus); GetCameraStick liefert bei Menue/Chat 0, ohne Gamepad als Quelle 0.
+	local stick = FlightInput.GetCameraStick()
+	if stick ~= Vector2.zero then
+		addLook(current, stick.X * CameraConfig.GamepadTurnSpeed * dt, stick.Y * CameraConfig.GamepadTurnSpeed * dt)
 	end
 
 	local rotation = CFrame.fromEulerAnglesYXZ(current.pitch, current.yaw, 0)

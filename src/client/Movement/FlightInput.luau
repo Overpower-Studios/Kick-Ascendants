@@ -1,6 +1,10 @@
 --!strict
 -- Eingabe-Modul fuer den Flug. Liefert einen Bewegungsvektor + Aktionen.
--- Quellen: Tastatur und Gamepad1 (T-008), beide immer aktiv und addiert (kein Umschalter beim Geraetewechsel).
+-- Quellen: Tastatur und Gamepad1 (T-008). Es gibt genau EINE aktive Quelle ("Keyboard" oder "Gamepad"):
+-- * Buttons/Tasten beider Quellen loesen immer direkt aus; ein Druck schaltet die aktive Quelle um.
+-- * Die Sticks zaehlen nur, solange das Gamepad aktiv ist. Das Gamepad wird durch einen Button oder einen Stick ueber
+--   InputConfig.StickActivation aktiv, die Tastatur durch jeden Tasten-/Maustasten-Druck. Ein liegender, driftender
+--   Controller bewegt und dreht damit nichts, solange mit der Tastatur gespielt wird.
 -- Folge-Tasks (Touch, T-010, ...) haengen hier an: sie koennen
 -- weitere Quellen in GetMove/IsActionDown ergaenzen, ohne den FlightController anzufassen.
 
@@ -16,24 +20,82 @@ local FlightInput = {}
 local GAMEPAD = Enum.UserInputType.Gamepad1
 
 export type Action = "Ascend" | "Descend" | "Boost" | "Dash" | "Brake" | "Turn"
+type Source = "Keyboard" | "Gamepad"
 
 -- Nach Abheben/Landen wird der noch gehaltene zweite Tipp nicht als Steigen/Sprung gewertet, bis die Taste einmal
 -- losgelassen wurde (GDD "Doppeltipp-Kollision" Punkt 2/3).
 local ascendSuppressed = false
 
--- Texteingabe (Chat/Textfeld) oder Roblox-Menue offen: keine Flug-Eingabe (wie FlightCamera).
+-- Aktive Eingabequelle (siehe Kopf). Startwert: Gamepad nur, wenn zuletzt ein Gamepad benutzt wurde.
+local activeSource: Source = if string.find(UserInputService:GetLastInputType().Name, "^Gamepad") ~= nil
+	then "Gamepad"
+	else "Keyboard"
+
+-- Texteingabe (Chat/Textfeld), Roblox-Menue oder Gamepad-Auswahl einer GUI (GuiService.SelectedObject; A/B bedienen dann
+-- die GUI) offen: keine Flug-Eingabe (wie FlightCamera).
 local function isTextInputActive(): boolean
-	if UserInputService:GetFocusedTextBox() ~= nil or GuiService.MenuIsOpen then
+	if UserInputService:GetFocusedTextBox() ~= nil or GuiService.MenuIsOpen or GuiService.SelectedObject ~= nil then
 		return true
 	end
 	local chatInput = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration")
 	return chatInput ~= nil and chatInput.IsFocused
 end
 
+-- ---------------------------------------------------------------------------
+-- Analogsticks und Trigger (T-008). Stickpositionen kommen aus InputChanged (kein Polling pro GetMove-Aufruf),
+-- InputEnded setzt sie auf 0. Radiale Totzone InputConfig.StickDeadzone: darunter 0, darueber unveraendert (kein
+-- Umskalieren, halbe Auslenkung = halbes Tempo), Laenge auf 1 begrenzt. Y: oben = positiv (wie Roblox liefert).
+-- Trigger (R2/L2) sind analog und werden mit Hysterese (TriggerPressThreshold/TriggerReleaseThreshold) zu "gedrueckt".
+-- ---------------------------------------------------------------------------
+
+local moveStick = Vector2.zero
+local cameraStick = Vector2.zero
+local triggerDown: { [Enum.KeyCode]: boolean } = {}
+
+local function isTrigger(code: Enum.KeyCode): boolean
+	return code == Enum.KeyCode.ButtonR2 or code == Enum.KeyCode.ButtonL2
+end
+
+local function applyDeadzone(raw: Vector2): Vector2
+	local length = raw.Magnitude
+	if length < InputConfig.StickDeadzone then
+		return Vector2.zero
+	end
+	if length > 1 then
+		return raw / length
+	end
+	return raw
+end
+
+local function resetSticks()
+	moveStick = Vector2.zero
+	cameraStick = Vector2.zero
+end
+
+local function resetGamepad()
+	resetSticks()
+	table.clear(triggerDown)
+end
+
+local function setSource(source: Source)
+	if activeSource == source then
+		return
+	end
+	activeSource = source
+	-- Kein Stick-Rest aus der alten Quelle (beim Wechsel zur Tastatur zaehlen Sticks ohnehin nicht mehr).
+	resetSticks()
+end
+
 -- Aktion gehalten (Tastatur oder Gamepad), ohne Text-/Menue-Pruefung und ohne Ascend-Sperre.
 local function isActionHeld(action: Action): boolean
-	return UserInputService:IsKeyDown(InputConfig.Keyboard[action])
-		or UserInputService:IsGamepadButtonDown(GAMEPAD, InputConfig.Gamepad[action])
+	if UserInputService:IsKeyDown(InputConfig.Keyboard[action]) then
+		return true
+	end
+	local code = InputConfig.Gamepad[action]
+	if isTrigger(code) then
+		return triggerDown[code] == true
+	end
+	return UserInputService:IsGamepadButtonDown(GAMEPAD, code)
 end
 
 local function isDown(action: Action): boolean
@@ -80,45 +142,26 @@ local function actionAxis(positive: Action, negative: Action): number
 	return value
 end
 
--- ---------------------------------------------------------------------------
--- Analogsticks (T-008). Position kommt aus InputChanged (kein Polling pro GetMove-Aufruf). Radiale Totzone
--- InputConfig.StickDeadzone: darunter 0, darueber unveraendert (kein Umskalieren, halbe Auslenkung = halbes
--- Tempo), Laenge auf 1 begrenzt. Y: oben = positiv (wie Roblox liefert).
--- ---------------------------------------------------------------------------
-
-local moveStick = Vector2.zero
-local cameraStick = Vector2.zero
-
-local function applyDeadzone(raw: Vector2): Vector2
-	local length = raw.Magnitude
-	if length < InputConfig.StickDeadzone then
+-- Stick nach Totzone, nur bei aktivem Gamepad und ohne offenes Textfeld/Menue.
+local function readStick(raw: Vector2): Vector2
+	if activeSource ~= "Gamepad" or isTextInputActive() then
 		return Vector2.zero
 	end
-	if length > 1 then
-		return raw / length
-	end
-	return raw
+	return applyDeadzone(raw)
 end
 
-local function resetSticks()
-	moveStick = Vector2.zero
-	cameraStick = Vector2.zero
-end
-
--- Kamera-Stick nach Totzone, Laenge <= 1 (X = rechts, Y = hoch). Null bei offenem Textfeld/Menue.
+-- Kamera-Stick nach Totzone, Laenge <= 1 (X = rechts, Y = hoch). Null bei Tastatur als Quelle oder offenem Textfeld/Menue.
 function FlightInput.GetCameraStick(): Vector2
-	if isTextInputActive() then
-		return Vector2.zero
-	end
-	return applyDeadzone(cameraStick)
+	return readStick(cameraStick)
 end
 
 -- Bewegungsvektor in Kamerarichtung: X = rechts(+)/links(-), Y = hoch(+)/runter(-), Z = vorwaerts(+)/rueckwaerts(-).
--- Tastatur (-1/0/1) und linker Stick (analog) werden addiert und je Achse auf [-1, 1] begrenzt; die Laenge der
--- Planarkomponente wird nicht normiert (macht der Aufrufer). Y kommt nur aus den Tasten/Buttons (Ascend/Descend).
+-- Tastatur (-1/0/1) und linker Stick (analog, nur bei aktivem Gamepad) werden addiert und je Achse auf [-1, 1] begrenzt;
+-- die Laenge der Planarkomponente wird nicht normiert (macht der Aufrufer). Y kommt nur aus den Tasten/Buttons
+-- (Ascend/Descend).
 function FlightInput.GetMove(): Vector3
 	local keys = InputConfig.Keyboard
-	local stick = if isTextInputActive() then Vector2.zero else applyDeadzone(moveStick)
+	local stick = readStick(moveStick)
 	return Vector3.new(
 		math.clamp(keyAxis(keys.MoveRight, keys.MoveLeft) + stick.X, -1, 1),
 		actionAxis("Ascend", "Descend"),
@@ -130,7 +173,6 @@ end
 function FlightInput.IsActionDown(action: Action): boolean
 	return isDown(action)
 end
-
 
 -- ---------------------------------------------------------------------------
 -- Doppeltipp (T-101): Erkennung haengt an der AKTION Ascend, nicht an der Taste. Controller-A (T-008) und der
@@ -232,21 +274,53 @@ function FlightInput.OnToggleFlight(callback: () -> ()): () -> ()
 	end
 end
 
--- Aktion, die dieser Tastendruck ausloest (Tastatur oder Gamepad1); nil = nicht belegt/nicht gemeldet.
+-- Aktion, die dieser Druck ausloest (Tastatur oder Gamepad1); nil = nicht belegt/nicht gemeldet. Trigger (R2/L2) laufen
+-- nicht hierueber, sondern ueber die Hysterese in InputChanged.
 local function pressedAction(input: InputObject): Action?
 	local keyboard = InputConfig.Keyboard
 	local pad = InputConfig.Gamepad
 	local code = input.KeyCode
-	if code == keyboard.Ascend or (input.UserInputType == GAMEPAD and code == pad.Ascend) then
+	local isPad = input.UserInputType == GAMEPAD and not isTrigger(code)
+	if code == keyboard.Ascend or (isPad and code == pad.Ascend) then
 		return "Ascend"
-	elseif code == keyboard.Boost or (input.UserInputType == GAMEPAD and code == pad.Boost) then
+	elseif code == keyboard.Boost or (isPad and code == pad.Boost) then
 		return "Boost"
-	elseif code == keyboard.Dash or (input.UserInputType == GAMEPAD and code == pad.Dash) then
+	elseif code == keyboard.Dash or (isPad and code == pad.Dash) then
 		return "Dash"
-	elseif code == keyboard.Turn or (input.UserInputType == GAMEPAD and code == pad.Turn) then
+	elseif code == keyboard.Turn or (isPad and code == pad.Turn) then
 		return "Turn"
 	end
 	return nil
+end
+
+-- Aktion eines Triggers (nach Gamepad-Belegung), nil wenn der Trigger nicht belegt ist.
+local function triggerAction(code: Enum.KeyCode): Action?
+	local pad = InputConfig.Gamepad
+	if code == pad.Boost then
+		return "Boost"
+	elseif code == pad.Dash then
+		return "Dash"
+	elseif code == pad.Turn then
+		return "Turn"
+	elseif code == pad.Ascend then
+		return "Ascend"
+	end
+	return nil
+end
+
+-- Trigger-Wert (Position.Z, 0..1) mit Hysterese auswerten; meldet nur die steigende Flanke.
+local function onTriggerChanged(code: Enum.KeyCode, value: number)
+	local wasDown = triggerDown[code] == true
+	if not wasDown and value >= InputConfig.TriggerPressThreshold then
+		triggerDown[code] = true
+		setSource("Gamepad")
+		local action = triggerAction(code)
+		if action then
+			FlightInput.NotifyActionPressed(action)
+		end
+	elseif wasDown and value <= InputConfig.TriggerReleaseThreshold then
+		triggerDown[code] = false
+	end
 end
 
 -- Verbindet Tastatur und Gamepad (einmalig, laeuft fuer die Lebensdauer des Clients).
@@ -258,29 +332,63 @@ function FlightInput.Start()
 	-- gameProcessed wird bewusst ignoriert: der Standard-Keyboard-Controller (PlayerModule) kann die Leertaste sonst
 	-- als verarbeitet melden und den Doppeltipp still verschlucken. Chat/Menue-Fokus prueft isTextInputActive.
 	UserInputService.InputBegan:Connect(function(input: InputObject, _gameProcessed: boolean)
+		local inputType = input.UserInputType
+		if inputType == GAMEPAD then
+			-- Jeder Gamepad-Button macht das Gamepad aktiv (Trigger: ueber die Hysterese in InputChanged).
+			if not isTrigger(input.KeyCode) then
+				setSource("Gamepad")
+			end
+		elseif inputType == Enum.UserInputType.Keyboard or string.find(inputType.Name, "^MouseButton") ~= nil then
+			setSource("Keyboard")
+		end
 		local action = pressedAction(input)
 		if action then
 			FlightInput.NotifyActionPressed(action)
 		end
 	end)
-	-- Stickpositionen (Gamepad1): Aenderungen kommen als InputChanged mit Position.X/Y in [-1, 1].
+	-- Stick- und Triggerwerte (Gamepad1): Aenderungen kommen als InputChanged, Sticks mit Position.X/Y in [-1, 1].
+	-- Ein Stick wird erst ab InputConfig.StickActivation uebernommen, wenn die Tastatur aktiv ist (Ruherauschen).
 	UserInputService.InputChanged:Connect(function(input: InputObject, _gameProcessed: boolean)
 		if input.UserInputType ~= GAMEPAD then
 			return
 		end
-		if input.KeyCode == InputConfig.Gamepad.MoveStick then
-			moveStick = Vector2.new(input.Position.X, input.Position.Y)
-		elseif input.KeyCode == InputConfig.Gamepad.CameraStick then
-			cameraStick = Vector2.new(input.Position.X, input.Position.Y)
+		local code = input.KeyCode
+		local pad = InputConfig.Gamepad
+		if code == pad.MoveStick or code == pad.CameraStick then
+			local position = Vector2.new(input.Position.X, input.Position.Y)
+			if activeSource ~= "Gamepad" then
+				if position.Magnitude < InputConfig.StickActivation then
+					return
+				end
+				setSource("Gamepad")
+			end
+			if code == pad.MoveStick then
+				moveStick = position
+			else
+				cameraStick = position
+			end
+		elseif isTrigger(code) then
+			onTriggerChanged(code, input.Position.Z)
 		end
 	end)
-	-- Kein haengender Stick-Wert nach Controller-Abzug oder Fokusverlust.
+	-- Stick losgelassen/abgebrochen: Wert auf 0 (kein veralteter Wert).
+	UserInputService.InputEnded:Connect(function(input: InputObject, _gameProcessed: boolean)
+		if input.UserInputType ~= GAMEPAD then
+			return
+		end
+		if input.KeyCode == InputConfig.Gamepad.MoveStick then
+			moveStick = Vector2.zero
+		elseif input.KeyCode == InputConfig.Gamepad.CameraStick then
+			cameraStick = Vector2.zero
+		end
+	end)
+	-- Kein haengender Stick-/Trigger-Wert nach Controller-Abzug oder Fokusverlust.
 	UserInputService.GamepadDisconnected:Connect(function(gamepad: Enum.UserInputType)
 		if gamepad == GAMEPAD then
-			resetSticks()
+			resetGamepad()
 		end
 	end)
-	UserInputService.WindowFocusReleased:Connect(resetSticks)
+	UserInputService.WindowFocusReleased:Connect(resetGamepad)
 end
 
 return FlightInput
