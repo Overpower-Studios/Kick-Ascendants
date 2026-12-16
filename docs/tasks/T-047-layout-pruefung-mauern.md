@@ -1,6 +1,6 @@
 # T-047: Layout-Prüfung für Mauern, Tore und Decke
 
-- **Status:** umgesetzt
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-047-layout-pruefung-mauern
 - **Abhängig von:** T-046
@@ -291,3 +291,53 @@ Kerntor 40,11, Seitentore 40,08, Mittelring θ 180 40,11, Aussenring Heimtor 40,
 - Scope: nichts über den Task hinaus. Die Torbreite als Sehne und die Spiegelachsen-Prüfung kommen aus dem
   T-046-Review und sind begründet.
 - IP: keine Original-Namen oder -Inhalte.
+
+## Review Runde 2 (2026-12-16)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff 98c53a0..HEAD` (Commit 6eb4e50: ArenaValidator, ArenaLayout, Ringwall, GDD M22, Task-Datei).
+Harness am laufenden Play-Server mit dem neuen Stand (Quelltext enthält `HoardWallMinGap`). Danach ein echter Playtest
+mit `Active = Ringwall` (lokal, danach per `git checkout` zurück, nichts committet).
+
+### Akzeptanzkriterien und Fehlerfälle
+- Ringwall, Kreuzwind, Testarena bestehen: **erfüllt.** Im Harness laufen alle drei ohne Fehler (6,3 / 0,6 / 0,2 ms).
+  Im Playtest ist Kreuzwind gebaut. Ringwall gebaut, 194 BaseParts in Geometry,
+  `Layout geprüft in 6.6 ms (197 feste Teile)`, Console nur mit den bekannten Meldungen.
+- **Hort 5 neben Mauer** (`VaultOffset (108, −56, 0)`):
+  `Vault_Rot und Ring_Mittelring/Seg_A_11: Spalt 4.7, nötig ≤ 1.0 (verbunden) oder ≥ 15.0 (HoardWallMinGap)`. **Erfüllt.**
+  Grenzwerte dazu:
+  - Hort 14 neben der Mauer meldet Spalt 13.7.
+  - Hort 15,5 daneben besteht.
+  - Hort berührt die Mauer (0,5) und besteht (Kontakt).
+  - Hort 3 in der Mauer meldet `dringt 2.3 … ein, erlaubt 1.0`.
+- **Insel berührt Ring:** Insel (−137, 152, 0), Grösse 4×4×110, vor dem Kerntor. Sie überlappt die Aussenfläche des
+  Innenrings bei z ≈ ±30 und läuft an den Enden als Keil von ihm weg. Ergebnis:
+  `Island_A_1 und Ring_Innenring/Seg_A_06: Spalt 11.9, nötig ≤ 1.0 (verbunden) oder ≥ 25.0`. **Erfüllt.** In Runde 1
+  hätte `isAttachedTo` diese Insel befreit. Eine Insel, die den Ring ganz durchstösst und keinen Zwischenraum lässt,
+  besteht weiterhin, das ist richtig.
+- Stichproben aus Runde 1 liefern unverändert je eine Meldung: Kerntor 30, Grenzriegel θ 92, Kammerriegel Süd θ 207,
+  Kreuzwind Pfeiler Mitte z −45 (21.2) und Achsturm x 3.
+
+### Bewertung der Änderungen
+- W1 behoben. Hort-gegen-Mauer-Paare werden geprüft, mit eigenem Datenwert und GDD-Eintrag M22. Kein Magic Number:
+  `DefaultHoardWallMinGap` steht in ArenaLayout, Ringwall setzt den Wert ausdrücklich.
+  **Korrektur meiner Runde 1:** Der heutige Abstand Hort↔Mauer ist **23** Studs (Fläche zu Fläche), nicht 18. Hort
+  x −245 bis −235, Mauerflächen bei 212 und 268. Die Notiz des Implementers stimmt.
+- W2 behoben. Die Ausnahme gilt nur noch für Riegel-Gruppen. Dass dabei die ganze Riegel-Gruppe zählt (alle
+  Höhenstücke), ist begründet: Das Stück unter dem Fenster berührt den Ring sonst nicht selbst.
+- K2, K4, K5 behoben. K3 bleibt dokumentiert.
+
+### Mängel (alle klein, kein Grund zur Zurückweisung)
+- `docs/tasks/T-047-layout-pruefung-mauern.md`, Abschnitte „Aus dem T-046-Review“ Punkt 2 und „Test“: Dort steht noch
+  „Segmentzahl ändert sich leicht (Geometry 198 statt 194 Teile)“ bzw. „198 Teile in Geometry“. K1 ist nur in den
+  Planner-Notizen korrigiert. Beim nächsten Anfassen auf 194 BaseParts ändern.
+- `docs/design/GDD.md` M22: „Hortmitte liegt 23 Studs von beiden Mauern“. Richtig ist: Die Hort-Flächen liegen 23 von
+  den Mauern, die Hortmitte 28. Formulierung korrigieren.
+- `src/server/Match/ArenaValidator.luau` `checkObstacleGap`: Hort gegen alte Bauteile (Inseln, Pfeiler) wird in der
+  Spalt-Regel nicht geprüft, nur auf Eindringen. Das ist dokumentiert. Auf Kreuzwind steht der Hort auf der Hortinsel;
+  eine Regel „Kontakt oder ≥ MinObstacleGap“ wäre dort erfüllt. Für spätere Karten als Planner-Punkt merken.
+
+### Regeln
+`--!strict` ohne `any`-Casts im geänderten Teil, keine deprecated APIs, Werte als Daten. Ownership: Match plus Shared
+(`ArenaLayout.luau`, `Ringwall.luau`). Die Shared-Änderungen (`DefaultContactTolerance`, `HoardWallMinGap`) müssen im
+PR-Text stehen. Keine Remotes, keine IP-Funde, Scope eingehalten.
