@@ -49,6 +49,11 @@ export type InputConfig = {
 	StickDeadzone: number,
 	DoubleTapWindow: number,
 	TouchJoystickRadius: number,
+	TouchLeftZoneWidth: number,
+	TouchKnobFraction: number,
+	TouchEdgeMargin: number,
+	TouchDisplayOrder: number,
+	TouchMouseEchoWindow: number,
 	StickActivation: number,
 	TriggerPressThreshold: number,
 	TriggerReleaseThreshold: number,
@@ -97,7 +102,12 @@ local config: InputConfig = {
 
 	StickDeadzone = 0.15, -- Anteil 0..1 des Stick-Ausschlags -- Tuning (P)
 	DoubleTapWindow = 0.3, -- s; max. Abstand zweier Ascend-Tipps fuer den Doppeltipp (Flug an/aus) -- Tuning (P)
-	TouchJoystickRadius = 60, -- Pixel -- Tuning (P)
+	TouchJoystickRadius = 60, -- Pixel (virtuell); Auslenkung = Abstand zum Aufsetzpunkt / Radius -- Tuning (P)
+	TouchLeftZoneWidth = 0.5, -- Anteil 0..1 der Bildschirmbreite; Touches links davon = Joystick, rechts davon = Kamera-Ziehen (T-009) -- Tuning (P)
+	TouchKnobFraction = 0.45, -- Anteil des Joystick-Radius; Radius des Griffs (nur Optik, T-009) -- Tuning (P)
+	TouchEdgeMargin = 12, -- Pixel; Mindestabstand des Joystick-Kreises zum Bildschirmrand (Mittelpunkt wird nach innen geschoben, T-009) -- Tuning (P)
+	TouchDisplayOrder = 2, -- ScreenGui.DisplayOrder des Joysticks; unter allen HUD-Elementen (Lebensleiste 3, Schub 4, Minimap 5, CrystalHud 6), damit er sie nie verdeckt (T-009)
+	TouchMouseEchoWindow = 0.5, -- s; Maus-Button-Druecke bis so lange nach dem letzten Touch-Ereignis gelten als Touch-Echo und schalten nicht auf Tastatur (T-009) -- Tuning (P)
 	StickActivation = 0.5, -- Anteil 0..1; so weit muss ein Stick ausgelenkt sein, damit das Gamepad als aktive Quelle zaehlt (Ruherauschen/Drift ignorieren, T-008); > StickDeadzone -- Tuning (P)
 	TriggerPressThreshold = 0.6, -- Anteil 0..1; Trigger (R2/L2) gilt ab diesem Wert als gedrueckt (T-008) -- Tuning (P)
 	TriggerReleaseThreshold = 0.4, -- Anteil 0..1; Trigger gilt unter diesem Wert wieder als losgelassen (Hysterese gegen Prellen, T-008); < TriggerPressThreshold -- Tuning (P)
@@ -113,5 +123,16 @@ assert(
 		and config.TriggerPressThreshold <= 1,
 	"InputConfig: Trigger-Schwellen muessen 0 < TriggerReleaseThreshold < TriggerPressThreshold <= 1 erfuellen"
 )
+
+assert(
+	config.TouchLeftZoneWidth > 0 and config.TouchLeftZoneWidth < 1,
+	"InputConfig: TouchLeftZoneWidth muss zwischen 0 und 1 liegen"
+)
+assert(
+	config.TouchJoystickRadius > 0 and config.TouchKnobFraction > 0 and config.TouchKnobFraction <= 1,
+	"InputConfig: TouchJoystickRadius muss > 0 und TouchKnobFraction in (0, 1] sein"
+)
+assert(config.TouchEdgeMargin >= 0, "InputConfig: TouchEdgeMargin darf nicht negativ sein")
+assert(config.TouchMouseEchoWindow > 0, "InputConfig: TouchMouseEchoWindow muss groesser als 0 sein")
 
 return table.freeze(config)

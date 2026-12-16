@@ -1,11 +1,15 @@
 --!strict
 -- Eingabe-Modul fuer den Flug. Liefert einen Bewegungsvektor + Aktionen.
--- Quellen: Tastatur und Gamepad1 (T-008). Es gibt genau EINE aktive Quelle ("Keyboard" oder "Gamepad"):
+-- Quellen: Tastatur, Gamepad1 (T-008) und Touch (T-009). Es gibt genau EINE aktive Quelle ("Keyboard", "Gamepad" oder "Touch"):
 -- * Buttons/Tasten beider Quellen loesen immer direkt aus; ein Druck schaltet die aktive Quelle um.
 -- * Die Sticks zaehlen nur, solange das Gamepad aktiv ist. Das Gamepad wird durch einen Button oder einen Stick ueber
 --   InputConfig.StickActivation aktiv, die Tastatur durch jeden Tasten-/Maustasten-Druck. Ein liegender, driftender
 --   Controller bewegt und dreht damit nichts, solange mit der Tastatur gespielt wird.
--- Folge-Tasks (Touch, T-010, ...) haengen hier an: sie koennen
+-- * Touch wird nur durch einen echten Touch-Beginn aktiv (UserInputType.Touch, auch auf einem Button). Joystick (TouchJoystick)
+--   und Kamera-Ziehen zaehlen nur, solange Touch aktiv ist; jede Taste/jeder Button/jeder Stick (ab StickActivation) einer
+--   anderen Quelle schaltet um und leert die Touch-Werte. Touch wird nie zu einem Controller-Stick addiert (Tasten addieren
+--   wie bisher, da jeder Tastendruck die Quelle ohnehin auf Tastatur stellt).
+-- Folge-Tasks (T-010, ...) haengen hier an: sie koennen
 -- weitere Quellen in GetMove/IsActionDown ergaenzen, ohne den FlightController anzufassen.
 
 local GuiService = game:GetService("GuiService")
@@ -20,16 +24,22 @@ local FlightInput = {}
 local GAMEPAD = Enum.UserInputType.Gamepad1
 
 export type Action = "Ascend" | "Descend" | "Boost" | "Dash" | "Brake" | "Turn"
-type Source = "Keyboard" | "Gamepad"
+export type Source = "Keyboard" | "Gamepad" | "Touch"
 
 -- Nach Abheben/Landen wird der noch gehaltene zweite Tipp nicht als Steigen/Sprung gewertet, bis die Taste einmal
 -- losgelassen wurde (GDD "Doppeltipp-Kollision" Punkt 2/3).
 local ascendSuppressed = false
 
 -- Aktive Eingabequelle (siehe Kopf). Startwert: Gamepad nur, wenn zuletzt ein Gamepad benutzt wurde.
-local activeSource: Source = if string.find(UserInputService:GetLastInputType().Name, "^Gamepad") ~= nil
+local lastInputName = UserInputService:GetLastInputType().Name
+local activeSource: Source = if string.find(lastInputName, "^Gamepad") ~= nil
 	then "Gamepad"
+	elseif lastInputName == "Touch" then "Touch"
 	else "Keyboard"
+local sourceListeners: { (Source) -> () } = {}
+-- Touch-Zustand fuer den Maus-Fallback (T-009): aufliegende Finger und Zeit des letzten Touch-Ereignisses.
+local touchesDown = 0
+local lastTouchTime = -math.huge
 
 -- Texteingabe (Chat/Textfeld), Roblox-Menue oder Gamepad-Auswahl einer GUI (GuiService.SelectedObject; A/B bedienen dann
 -- die GUI) offen: keine Flug-Eingabe (wie FlightCamera).
@@ -50,6 +60,8 @@ end
 
 local moveStick = Vector2.zero
 local cameraStick = Vector2.zero
+local touchStick = Vector2.zero -- Joystick (T-009): Auslenkung 0..1 (X rechts, Y oben), vom TouchJoystick gesetzt
+local touchLook = Vector2.zero -- Kamera-Ziehen (T-009): seit dem letzten ConsumeTouchLook angesammelte Pixel
 local triggerDown: { [Enum.KeyCode]: boolean } = {}
 local hasAnalog: { [Enum.KeyCode]: boolean } = {} -- Trigger hat schon einen Zwischenwert (0 < Z < 1) geliefert
 
@@ -83,6 +95,44 @@ local function setSource(source: Source)
 		return
 	end
 	activeSource = source
+	if source ~= "Touch" then
+		-- Quelle verlassen: keine Touch-Werte behalten (der Finger kann noch aufliegen).
+		touchStick = Vector2.zero
+		touchLook = Vector2.zero
+	end
+	for _, listener in table.clone(sourceListeners) do
+		local ok, err = pcall(listener, source)
+		if not ok then
+			warn("FlightInput: Quellen-Rueckruf hat einen Fehler geworfen: " .. tostring(err))
+		end
+	end
+end
+
+-- Aktive Eingabequelle ("Keyboard", "Gamepad" oder "Touch").
+function FlightInput.GetActiveSource(): Source
+	return activeSource
+end
+
+-- Rueckruf bei jedem Wechsel der aktiven Quelle (neue Quelle als Argument). Gibt eine Funktion zurueck, die ihn entfernt.
+function FlightInput.OnSourceChanged(callback: (Source) -> ()): () -> ()
+	table.insert(sourceListeners, callback)
+	return function()
+		local index = table.find(sourceListeners, callback)
+		if index then
+			table.remove(sourceListeners, index)
+		end
+	end
+end
+
+-- Ist ein Maus-Button-Druck nur das Echo eines Touches? Dann darf er Touch nicht verdraengen: Geraet ohne Maus (Handy, Emulator),
+-- Finger liegt noch auf oder das letzte Touch-Ereignis ist hoechstens InputConfig.TouchMouseEchoWindow her.
+local function isTouchEcho(): boolean
+	if activeSource ~= "Touch" then
+		return false
+	end
+	return (UserInputService.TouchEnabled and not UserInputService.MouseEnabled)
+		or touchesDown > 0
+		or os.clock() - lastTouchTime <= InputConfig.TouchMouseEchoWindow
 end
 
 -- Aktion gehalten (Tastatur oder Gamepad), ohne Text-/Menue-Pruefung und ohne Ascend-Sperre.
@@ -154,18 +204,48 @@ local function readStick(raw: Vector2): Vector2
 	return applyDeadzone(raw)
 end
 
+-- Touch-Joystick nach Totzone (gleiche StickDeadzone wie Controller), nur bei aktivem Touch und ohne Textfeld/Menue.
+local function readTouchStick(): Vector2
+	if activeSource ~= "Touch" or isTextInputActive() then
+		return Vector2.zero
+	end
+	return applyDeadzone(touchStick)
+end
+
+-- Der TouchJoystick meldet hier die aktuelle Auslenkung (X rechts, Y oben, Laenge <= 1; Zero = losgelassen).
+function FlightInput.SetTouchStick(value: Vector2)
+	touchStick = value
+end
+
+-- Der TouchJoystick meldet Ziehen in der Kamera-Zone in Pixeln (Delta seit dem letzten Ereignis, Y nach unten positiv).
+function FlightInput.AddTouchLook(pixels: Vector2)
+	touchLook += pixels
+end
+
+-- Holt und leert das angesammelte Kamera-Ziehen (Pixel, Y nach unten positiv). Liefert Zero ohne aktives Touch oder bei
+-- offenem Textfeld/Menue; geleert wird immer (kein Nachholen von Altwerten).
+function FlightInput.ConsumeTouchLook(): Vector2
+	local value = touchLook
+	touchLook = Vector2.zero
+	if activeSource ~= "Touch" or isTextInputActive() then
+		return Vector2.zero
+	end
+	return value
+end
+
 -- Kamera-Stick nach Totzone, Laenge <= 1 (X = rechts, Y = hoch). Null bei Tastatur als Quelle oder offenem Textfeld/Menue.
 function FlightInput.GetCameraStick(): Vector2
 	return readStick(cameraStick)
 end
 
 -- Bewegungsvektor in Kamerarichtung: X = rechts(+)/links(-), Y = hoch(+)/runter(-), Z = vorwaerts(+)/rueckwaerts(-).
--- Tastatur (-1/0/1) und linker Stick (analog, nur bei aktivem Gamepad) werden addiert und je Achse auf [-1, 1] begrenzt;
+-- Tastatur (-1/0/1) und linker Stick bzw. Touch-Joystick (analog, nur bei aktivem Gamepad bzw. Touch) werden addiert und je Achse auf [-1, 1] begrenzt;
 -- die Laenge der Planarkomponente wird nicht normiert (macht der Aufrufer). Y kommt nur aus den Tasten/Buttons
 -- (Ascend/Descend).
 function FlightInput.GetMove(): Vector3
 	local keys = InputConfig.Keyboard
-	local stick = readStick(moveStick)
+	-- Genau eine Stick-Quelle: Touch-Joystick bei aktivem Touch, sonst der Controller-Stick (nur bei aktivem Gamepad).
+	local stick = if activeSource == "Touch" then readTouchStick() else readStick(moveStick)
 	return Vector3.new(
 		math.clamp(keyAxis(keys.MoveRight, keys.MoveLeft) + stick.X, -1, 1),
 		actionAxis("Ascend", "Descend"),
@@ -349,8 +429,18 @@ function FlightInput.Start()
 			else
 				setSource("Gamepad")
 			end
-		elseif inputType == Enum.UserInputType.Keyboard or string.find(inputType.Name, "^MouseButton") ~= nil then
+		elseif inputType == Enum.UserInputType.Keyboard then
 			setSource("Keyboard")
+		elseif string.find(inputType.Name, "^MouseButton") ~= nil then
+			-- Manche Geraete/der Emulator melden zum Touch zusaetzlich MouseButton1: das schaltet nicht von Touch weg (T-009).
+			if not isTouchEcho() then
+				setSource("Keyboard")
+			end
+		elseif inputType == Enum.UserInputType.Touch then
+			touchesDown += 1
+			lastTouchTime = os.clock()
+			-- Nur ein echter Touch-Beginn macht Touch aktiv (auch auf einem Button), nie Bewegung/Beschleunigungssensor.
+			setSource("Touch")
 		end
 		local action = pressedAction(input)
 		if action then
@@ -386,6 +476,11 @@ function FlightInput.Start()
 	end)
 	-- Stick losgelassen/abgebrochen: Wert auf 0 (kein veralteter Wert).
 	UserInputService.InputEnded:Connect(function(input: InputObject, _gameProcessed: boolean)
+		if input.UserInputType == Enum.UserInputType.Touch then
+			touchesDown = math.max(touchesDown - 1, 0)
+			lastTouchTime = os.clock()
+			return
+		end
 		if input.UserInputType ~= GAMEPAD then
 			return
 		end
@@ -404,7 +499,10 @@ function FlightInput.Start()
 			table.clear(hasAnalog) -- naechster Controller kann digitale Trigger haben (Review T-008 R3-K2)
 		end
 	end)
-	UserInputService.WindowFocusReleased:Connect(resetGamepad)
+	UserInputService.WindowFocusReleased:Connect(function()
+		resetGamepad()
+		touchesDown = 0
+	end)
 end
 
 return FlightInput

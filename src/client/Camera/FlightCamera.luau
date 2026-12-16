@@ -64,8 +64,12 @@ local function setMouseFree(free: boolean)
 	end
 end
 
--- Roblox-Menue (Escape) oder Texteingabe (Chat) offen: Zeiger muss frei sein.
+-- Roblox-Menue (Escape) oder Texteingabe (Chat) offen: Zeiger muss frei sein. Ebenso bei Touch als aktiver Quelle (T-009):
+-- Zeiger nicht sperren und kein Mausdelta lesen (sonst sitzt der emulierte Zeiger in der Bildmitte).
 local function isMouseNeededByUi(chatInput: ChatInputBarConfiguration?): boolean
+	if FlightInput.GetActiveSource() == "Touch" then
+		return true
+	end
 	if GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() ~= nil then
 		return true
 	end
@@ -128,6 +132,12 @@ local function update(dt: number)
 	local stick = FlightInput.GetCameraStick()
 	if stick ~= Vector2.zero then
 		addLook(current, stick.X * CameraConfig.GamepadTurnSpeed * dt, stick.Y * CameraConfig.GamepadTurnSpeed * dt)
+	end
+	-- Touch-Ziehen (T-009): seit dem letzten Schritt angesammelte Pixel x TouchSensitivity, wie das Mausdelta (rechts = Yaw +,
+	-- Finger nach unten = Blick nach unten). ConsumeTouchLook liefert 0 ohne Touch als Quelle oder bei Menue/Chat.
+	local drag = FlightInput.ConsumeTouchLook()
+	if drag ~= Vector2.zero then
+		addLook(current, drag.X * CameraConfig.TouchSensitivity, -drag.Y * CameraConfig.TouchSensitivity)
 	end
 
 	local rotation = CFrame.fromEulerAnglesYXZ(current.pitch, current.yaw, 0)
