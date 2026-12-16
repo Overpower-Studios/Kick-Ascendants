@@ -388,7 +388,7 @@ Die Reihenfolge stimmt: `MovementState.setState` ruft `GroundMovement.Enter` **v
 | M1 | behoben | Segelabstieg: `current` ≤ `GetDashHeldSpeed()`, die Basis ist auf `capped` begrenzt. Haken plus Schub ergibt dann 110 waagrecht beim Segeln, im Sturz 115 gesamt. Boden: Bei `carry.fast` gilt `before ≤ carry.limit`, der Schub startet also mit 110. Prüfschritte 19–21 rechnen richtig (≈ 125 bzw. ≈ 164 Studs). |
 | M2 | teilweise | Das Rutschen ist weg, dafür schneidet die Landung das Tempo jetzt hart ab, siehe R2-1. `dashTailUntil` und `carry.fast` sind korrekt gesetzt und werden zurückgesetzt: bei Schub, Landung und Respawn. |
 | M3 | behoben | Die Kraft steigt nur bei `exitRate` und Ist ≥ Soll. Beim Schieben (Soll > Ist) gilt `Walk.MaxForce`. Der Faktor steht als `Walk.ExitForceHeadroom` in der Config, mit Assert. Physisch ist das nicht verifiziert (Prüfschritte 5 und 23). |
-| M4 | behoben, Patrick entscheidet endgültig | Mit `ForwardFactor` = 0 bleibt vom Haken-Spam kein Tempo-Werkzeug. Zu `ForwardFactor` zwischen 0 und 1 siehe R2-2. |
+| M4 | behoben, **von Patrick bestätigt** | Der Haken ist nur ein Ausweichmanöver, `Dash.ForwardFactor` bleibt 0. Damit ist Annahme 11 entschieden. Mit 0 bleibt vom Haken-Spam kein Tempo-Werkzeug. Zu Werten zwischen 0 und 1 siehe R2-2. |
 | K1 | behoben | Prüfschritt 2 rechnet für einen reinen Rechts-Haken: 0,36 s stimmt. Eine Rest-Bedingung steht in R2-4. |
 | K2 | behoben | Prüfschritt 7 und Annahme 12 sind präzisiert. Ob die Gleitbewegung erhalten bleiben soll, entscheidet weiter der Planner. |
 | K3 | behoben | 82,5 / 78 / 74 nachgerechnet und richtig (Q + W + D, Auslauf 0,36 s, Verfall 2,45 pro Zyklus). |
@@ -428,7 +428,7 @@ Die Reihenfolge stimmt: `MovementState.setState` ruft `GroundMovement.Enter` **v
   - `--!strict` ist gesetzt.
   - `MOVING_SPEED` ist eine numerische Schwelle und kein Balancing-Wert. Das ist vertretbar.
   - Es gibt keine Original-Namen.
-- **Scope:** `ForwardFactor` geht über den Task hinaus, ist aber eine Orchestrator-Entscheidung zu M4 und für den PR dokumentiert.
+- **Scope:** `ForwardFactor` geht über den Task hinaus. Patrick hat es zu M4 bestätigt (Wert 0), für den PR ist es dokumentiert.
 
 #### Mängel Runde 2
 
@@ -441,15 +441,16 @@ Die Reihenfolge stimmt: `MovementState.setState` ruft `GroundMovement.Enter` **v
   - Prüfschritt 22 erwartet ≈ 22 Studs und ≤ 0,35 s. Das wäre der weiche Auslauf 140 → 16 mit 450 (0,28 s, ≈ 21 Studs). Der Code liefert dagegen einen Sprung auf 60 und dann 60 → 16 in ≈ 0,1 s mit ≈ 4 Studs. Erwartung und Code passen nicht zusammen.
   - Die Begrenzung ist auch nicht nötig: Das Abheben sichert schon `carry` (Grenze 60 + Schwung, `fast` mit 450). Das Tempo am Boden ist dann wie beim Boden-Haken Haken-Tempo, das mit 450 abgebaut wird.
   - **Lösung:** Beim Landen im Haken nur die Auslauf-Rate setzen, also `GroundMovement.SetExitRate(Dash.EndDecel)`, ohne Betrag und `AssemblyLinearVelocity` zu ändern. Die Kraftanhebung aus M3 greift dann beim Bremsen von selbst. Prüfschritt 22 bleibt so wie er ist.
+
+**Kosmetisch**
 - **R2-2 – `ForwardFactor` zwischen 0 und 1 wirkt nicht monoton. Bei reinem W ergibt jeder Wert > 0 den vollen Vorwärts-Haken.**
+  - Nach Patricks Bestätigung (Wert bleibt 0) als **Kosmetisch** eingestuft. Mit 0 ist das Verhalten korrekt; es betrifft nur späteres Tunen.
   - Ort: `src/client/Movement/Dash.luau:76-87`.
   - Ursache: Die skalierte Richtung wird neu normiert (`scaled.Unit`). Bei Q + W bleibt nur der Vorwärtsanteil übrig, also wieder 140 vorwärts, egal ob der Faktor 0,1 oder 1 ist.
   - Bei Q + W + D und Faktor 0,5 ergibt sich ≈ 63 vorwärts, also **weniger** als bei Q + W allein.
-  - Patrick soll den Wert festlegen. Als Stellschraube taugt er so nur für 0 und 1. Die Config-Beschreibung („Faktor auf den Vorwärtsanteil“) trifft nicht zu.
+  - Als Stellschraube taugt der Wert so nur für 0 und 1. Die Config-Beschreibung („Faktor auf den Vorwärtsanteil“) trifft nicht zu.
   - **Lösung:** Den Vorwärtsanteil der Haken-**Geschwindigkeit** skalieren, ohne neu zu normieren: `velocity = Speed × (dir − ref × fwd × (1 − factor))`. Den Seitenanteil dabei nicht verkleinern. Bei reinem W gilt dann `factor × Speed`, darunter der Rückfall „nach hinten“ wie heute.
-  - Alternative: im Assert nur 0 oder 1 zulassen und den Wert als Schalter beschreiben.
-
-**Kosmetisch**
+  - Einfachste Lösung jetzt: im Assert nur 0 oder 1 zulassen und den Wert als Schalter beschreiben.
 - **R2-3 – `pureForward` funktioniert nur mit Tastatur** (`src/client/Movement/Dash.luau:76-78`, `:110`, `:146`).
   - Ein Analogstick (T-008) liefert bei „W“ fast nie `move.X == 0`. Der kleine Rest quer wird neu normiert und ergibt einen vollen Seiten-Haken in eine zufällige Richtung.
   - Lösung: Den Vergleich mit einer Totzone machen (z. B. `math.abs(move.X) < Descent.InputThreshold` oder ein eigener Wert in `InputConfig`), oder die Lösung aus R2-2 übernehmen. Spätestens mit T-008 erledigen.
@@ -466,7 +467,7 @@ Die Reihenfolge stimmt: `MovementState.setState` ruft `GroundMovement.Enter` **v
   - Das ist unkritisch, sollte aber so im Text stehen.
 
 #### Auflagen für Runde 3
-- R2-1 und R2-2 beheben.
-- R2-3 bis R2-6 sind optional, R2-3 spätestens mit T-008.
-- Patrick entscheidet `ForwardFactor` und K2 (Gleitbewegung im Segelabstieg).
+- R2-1 beheben.
+- R2-2 bis R2-6 sind optional, R2-3 spätestens mit T-008.
+- M4 und Annahme 11 sind entschieden (Patrick: nur Ausweichmanöver, `ForwardFactor` = 0). Offen ist nur noch K2 (Gleitbewegung im Segelabstieg) beim Planner.
 - Vor der Freigabe des PRs ist ein Playtest nötig, mit den Prüfschritten 1–25, besonders 5, 22 und 23 (Bodenkraft).
