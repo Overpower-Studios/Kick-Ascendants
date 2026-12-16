@@ -14,6 +14,7 @@ local CameraConfig = require(game:GetService("ReplicatedStorage").Shared.Data.Ca
 local InputConfig = require(game:GetService("ReplicatedStorage").Shared.Data.InputConfig)
 local Shared = game:GetService("ReplicatedStorage").Shared
 local FlightConfig = require(Shared.Data.FlightConfig)
+local FlightInput = require(script.Parent.Parent.Movement.FlightInput)
 
 local BINDING_NAME = "KickAscendantsFlightCamera"
 -- Numerische Schwelle (kein Balancing-Wert)
@@ -41,6 +42,8 @@ type Session = {
 }
 
 local active: Session? = nil
+-- Aktuelles Sichtfeld in Grad (T-013); bewusst ausserhalb von Session (liegt ueber Respawns, cleanup setzt zurueck)
+local currentFov: number = CameraConfig.BaseFov
 
 local function maxPitch(): number
 	return math.rad(CameraConfig.MaxPitchDegrees)
@@ -65,8 +68,12 @@ local function setMouseFree(free: boolean)
 	end
 end
 
--- Roblox-Menue (Escape) oder Texteingabe (Chat) offen: Zeiger muss frei sein.
+-- Roblox-Menue (Escape) oder Texteingabe (Chat) offen: Zeiger muss frei sein. Ebenso bei Touch als aktiver Quelle (T-009):
+-- Zeiger nicht sperren und kein Mausdelta lesen (sonst sitzt der emulierte Zeiger in der Bildmitte).
 local function isMouseNeededByUi(chatInput: ChatInputBarConfiguration?): boolean
+	if FlightInput.GetActiveSource() == "Touch" then
+		return true
+	end
 	if GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() ~= nil then
 		return true
 	end
@@ -97,7 +104,20 @@ local function setCharacterHidden(current: Session, hidden: boolean)
 	end
 end
 
-local function update(_dt: number)
+-- FOV (T-013): Ziel = BoostFov waehrend LocalPlayer-Attribut IsBoosting, sonst BaseFov; lineare Annaeherung mit der Rate
+-- (BoostFov - BaseFov) / FovTransitionTime, nie ausserhalb [BaseFov, BoostFov]. Unabhaengig von Kollision und Mausfreigabe.
+local function updateFov(camera: Camera, dt: number)
+	local target = if player:GetAttribute(FlightConfig.Attributes.IsBoosting) == true then CameraConfig.BoostFov else CameraConfig.BaseFov
+	local step = (CameraConfig.BoostFov - CameraConfig.BaseFov) / CameraConfig.FovTransitionTime * dt
+	if currentFov < target then
+		currentFov = math.min(currentFov + step, target)
+	else
+		currentFov = math.max(currentFov - step, target)
+	end
+	camera.FieldOfView = currentFov
+end
+
+local function update(dt: number)
 	local current = active
 	local camera = workspace.CurrentCamera
 	if current == nil or camera == nil then
@@ -123,6 +143,18 @@ local function update(_dt: number)
 			-- Mausdelta nach rechts/unten ist positiv; Blick nach unten = negativer Pitch.
 			addLook(current, delta.X * CameraConfig.MouseSensitivity, -delta.Y * CameraConfig.MouseSensitivity)
 		end
+	end
+	-- Rechter Stick (T-008): Auslenkung (nach Totzone, Laenge <= 1) x GamepadTurnSpeed x dt; Stick rechts = Yaw +, oben = Pitch +.
+	-- Unabhaengig von Mausfreigabe/-sperre (auch bei Alt-Toggle der Maus); GetCameraStick liefert bei Menue/Chat 0, ohne Gamepad als Quelle 0.
+	local stick = FlightInput.GetCameraStick()
+	if stick ~= Vector2.zero then
+		addLook(current, stick.X * CameraConfig.GamepadTurnSpeed * dt, stick.Y * CameraConfig.GamepadTurnSpeed * dt)
+	end
+	-- Touch-Ziehen (T-009): seit dem letzten Schritt angesammelte Pixel x TouchSensitivity, wie das Mausdelta (rechts = Yaw +,
+	-- Finger nach unten = Blick nach unten). ConsumeTouchLook liefert 0 ohne Touch als Quelle oder bei Menue/Chat.
+	local drag = FlightInput.ConsumeTouchLook()
+	if drag ~= Vector2.zero then
+		addLook(current, drag.X * CameraConfig.TouchSensitivity, -drag.Y * CameraConfig.TouchSensitivity)
 	end
 
 	local rotation = CFrame.fromEulerAnglesYXZ(current.pitch, current.yaw, 0)
@@ -154,6 +186,7 @@ local function update(_dt: number)
 	end
 
 	camera.CFrame = CFrame.new(position) * rotation
+	updateFov(camera, dt)
 end
 
 local function cleanup()
@@ -171,6 +204,8 @@ local function cleanup()
 	local camera = workspace.CurrentCamera
 	if camera then
 		camera.CameraType = Enum.CameraType.Custom
+		currentFov = CameraConfig.BaseFov
+		camera.FieldOfView = CameraConfig.BaseFov
 	end
 end
 

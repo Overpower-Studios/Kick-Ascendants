@@ -90,8 +90,49 @@ export type AttributesConfig = {
 	IsBoosting: string,
 	IsDashing: string,
 	LastDashTime: string,
+	FxBoosting: string,
+	FxDashAt: string,
 	FlightSpeedMultiplier: string,
 	MovementState: string,
+}
+
+-- Platzhalter-Effekte (T-013). Eine Stelle fuer alle Effekt-Referenzen (Assets) und Parameter; Folge-Tasks (T-107ff) tauschen hier aus.
+export type EffectsNetConfig = {
+	KindBoost: string,
+	KindDash: string,
+	BucketSize: number,
+	RefillPerSecond: number,
+	BoostMaxSeconds: number,
+	WaitTimeout: number,
+}
+
+export type EffectsAssetsConfig = {
+	BoostParticleTexture: string,
+	DashTrailTexture: string,
+}
+
+export type EffectsBoostConfig = {
+	Rate: number,
+	Lifetime: number,
+	Speed: number,
+	Size: number,
+	Transparency: number,
+	Color: Color3,
+}
+
+export type EffectsDashConfig = {
+	TrailLifetime: number,
+	WidthOffset: number,
+	Color: Color3,
+	Transparency: number,
+}
+
+export type EffectsConfig = {
+	Net: EffectsNetConfig,
+	Assets: EffectsAssetsConfig,
+	Boost: EffectsBoostConfig,
+	Dash: EffectsDashConfig,
+	MaxVisibleDashSeconds: number,
 }
 
 export type DebugConfig = {
@@ -175,6 +216,7 @@ export type FlightConfig = {
 	SpeedModifier: SpeedModifierConfig,
 	Validation: ValidationConfig,
 	Attributes: AttributesConfig,
+	Effects: EffectsConfig,
 	Debug: DebugConfig,
 	Blend: BlendConfig,
 	Setup: SetupConfig,
@@ -268,8 +310,40 @@ local config: FlightConfig = {
 		IsBoosting = "IsBoosting", -- Attribut-Name (String)
 		IsDashing = "IsDashing", -- Attribut-Name (String)
 		LastDashTime = "LastDashTime", -- Attribut-Name (String); lokaler Zeitstempel (workspace:GetServerTimeNow()) des letzten Haken-Starts, fuer den Konter-Haken (Kampf-Feature)
+		FxBoosting = "FxBoosting", -- Attribut-Name (String); AM CHARACTER, vom Server gesetzt (T-013): Schub-Zustand fuer alle Clients
+		FxDashAt = "FxDashAt", -- Attribut-Name (String); AM CHARACTER, vom Server gesetzt (T-013): workspace:GetServerTimeNow() des letzten Haken-Starts
 		FlightSpeedMultiplier = "FlightSpeedMultiplier", -- Attribut-Name (String)
 		MovementState = "MovementState", -- Attribut-Name (String); lokales LocalPlayer-Attribut mit der Code-ID des Bewegungszustands
+	}),
+
+	Effects = table.freeze({
+		Net = table.freeze({
+			KindBoost = "Boost", -- Art-Wert im Remote (String-Enum) -- fest
+			KindDash = "Dash", -- Art-Wert im Remote (String-Enum) -- fest
+			BucketSize = 6, -- Meldungen; Burst-Groesse des Rate-Limits pro Spieler -- Tuning (P)
+			RefillPerSecond = 4, -- Meldungen/s; Nachfuellrate des Rate-Limits (Schub an/aus + Haken liegen im Normalbetrieb darunter) -- Tuning (P)
+			BoostMaxSeconds = 2, -- s; Server setzt FxBoosting spaetestens danach zurueck (verlorenes "Aus", Rate-Limit) -- Tuning (P)
+			WaitTimeout = 5, -- s; max. Wartezeit auf HumanoidRootPart eines Charakters -- Tuning (P)
+		}),
+		Assets = table.freeze({
+			BoostParticleTexture = "rbxasset://textures/particles/smoke_main.dds", -- Roblox-Standardtextur; Platzhalter, spaeter Asset A-001 -- Tuning (P)
+			DashTrailTexture = "", -- leer = einfarbiger Trail; spaeter Asset -- Tuning (P)
+		}),
+		Boost = table.freeze({
+			Rate = 40, -- Partikel/s waehrend Schub -- Tuning (P)
+			Lifetime = 0.35, -- s -- Tuning (P)
+			Speed = 30, -- Studs/s; Partikel fliegen vom Charakter weg -- Tuning (P)
+			Size = 1.2, -- Studs; Breite der Linien -- Tuning (P)
+			Transparency = 0.5, -- 0..1 -- Tuning (P)
+			Color = Color3.fromRGB(255, 255, 255), -- Tuning (P)
+		}),
+		Dash = table.freeze({
+			TrailLifetime = 0.08, -- s; Nachleuchten des Trails nach dem Stoss (Stoss 0,2 s + Nachleuchten <= MaxVisibleDashSeconds) -- Tuning (P)
+			WidthOffset = 1.5, -- Studs; Abstand der beiden Trail-Anker links/rechts von der Mitte -- Tuning (P)
+			Color = Color3.fromRGB(255, 255, 255), -- Tuning (P)
+			Transparency = 0.3, -- 0..1 -- Tuning (P)
+		}),
+		MaxVisibleDashSeconds = 0.3, -- s; Obergrenze fuer die sichtbare Haken-Effektdauer (Kriterium) -- Tuning (P)
 	}),
 
 	Debug = table.freeze({
@@ -435,6 +509,24 @@ assert(
 		and config.Dash.EnergyCost >= 0
 		and config.Dash.EnergyCost <= config.Boost.MaxEnergy,
 	"FlightConfig: Dash.Speed/Duration/EndDecel > 0, Dash.GroundSpeed > Walk.Speed, beide Tempi <= Momentum.AbsoluteMaxSpeed, Dash.Cooldown >= Dash.Duration, Dash.EndDecel <= Debug.MaxSmoothAcceleration (sonst zaehlt der Sprung-Zaehler den Auslauf), Dash.ExcessLoss in [0, 1), Dash.ForwardFactor genau 0 oder 1, Dash.InputDeadzone in (0, 1), Walk.ExitForceHeadroom >= 1, Dash.EnergyCost in [0, Boost.MaxEnergy] erwartet"
+)
+
+assert(
+	config.Effects.Net.BucketSize >= 1
+		and config.Effects.Net.RefillPerSecond > 0
+		and config.Effects.Net.BoostMaxSeconds > config.Boost.Duration
+		and config.Effects.Net.WaitTimeout > 0
+		and config.Effects.Net.KindBoost ~= config.Effects.Net.KindDash
+		and config.Effects.Boost.Rate > 0
+		and config.Effects.Boost.Lifetime > 0
+		and config.Effects.Boost.Transparency >= 0
+		and config.Effects.Boost.Transparency <= 1
+		and config.Effects.Dash.Transparency >= 0
+		and config.Effects.Dash.Transparency <= 1
+		and config.Effects.Dash.WidthOffset > 0
+		and config.Effects.Dash.TrailLifetime >= 0
+		and config.Dash.Duration + config.Effects.Dash.TrailLifetime <= config.Effects.MaxVisibleDashSeconds,
+	"FlightConfig: Effects.Net (BucketSize >= 1, RefillPerSecond > 0, BoostMaxSeconds > Boost.Duration), Boost-/Dash-Parameter in Bereich und Dash.Duration + Effects.Dash.TrailLifetime <= Effects.MaxVisibleDashSeconds erwartet"
 )
 
 return table.freeze(config)

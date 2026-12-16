@@ -3,7 +3,8 @@
 -- bei CountsCarriedAtEnd = true zusaetzlich das Getragene der Teammitglieder.
 -- Ungleich -> Sieger, Match endet. Gleich -> Phase SuddenDeath: die erste Score-Aenderung, die einen
 -- Sieger ergibt, beendet das Match sofort; ohne Aenderung bis SuddenDeathMax -> Unentschieden.
--- MatchEnded geht genau einmal pro Match an alle Clients.
+-- MatchEnded geht genau einmal pro Match an alle Clients, mit den Spielerwerten des Abpfiffs (players) und dem
+-- besten Spieler (best, T-037; nur der Server berechnet ihn: MatchStats.pickBest).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Teams = game:GetService("Teams")
@@ -12,6 +13,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrystalData = require(Shared.Data.CrystalMode)
 local Remotes = require(Shared.Remotes)
 local MatchService = require(script.Parent.Parent.Parent.Match.MatchService)
+local MatchStats = require(script.Parent.Parent.Parent.Match.MatchStats)
 local VaultService = require(script.Parent.VaultService)
 
 local ATTR_CARRIED = "CarriedCrystals"
@@ -78,10 +80,14 @@ local function report(winner: Team?, scores: { [string]: number }, reason: strin
 	end
 	reported = true
 	suddenDeathArmed = false
+	local winnerName = if winner then winner.Name else nil
+	local players = MatchStats.snapshot() -- Stand beim Abpfiff (in Ended zaehlt MatchStats nicht mehr)
 	Remotes.MatchEnded:FireAllClients({
-		winner = if winner then winner.Name else nil,
+		winner = winnerName,
 		scores = scores,
 		reason = reason,
+		players = players,
+		best = MatchStats.pickBest(winnerName, players),
 	})
 end
 

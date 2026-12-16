@@ -1,6 +1,6 @@
 --!strict
 -- HUD des Kristall-Modus (T-028): Restzeit, Teamscores, eigene Trage-Menge, Respawn-Countdown,
--- Hort-Warnbanner und Ergebnis-Overlay. Alles per Code, Platzhalter-Optik ohne Texturen.
+-- und Hort-Warnbanner (das Ergebnis-Overlay liegt seit T-037 in ResultScreen). Alles per Code, Platzhalter-Optik ohne Texturen.
 -- Layout: Zeit/Scores oben mittig, aber nur im freien Streifen zwischen Debug-Overlay (oben links) und
 -- Minimap (oben rechts); Trage-Anzeige unten mittig (Mobile-Knoepfe liegen unten links/rechts).
 -- Alle Layout-Masse sind "virtuelle Pixel" und werden ueber ein UIScale an die Bildschirmhoehe angepasst.
@@ -12,6 +12,7 @@ local Teams = game:GetService("Teams")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrystalData = require(Shared.Data.CrystalMode)
+local HudConfig = require(Shared.Data.HudConfig)
 local MatchData = require(Shared.Data.Match)
 local ActiveArena = require(Shared.Data.Arenas.Active)
 local Remotes = require(Shared.Remotes)
@@ -21,6 +22,7 @@ local ATTR_PHASE = "MatchPhase"
 local ATTR_SCORE = "CrystalScore"
 local ATTR_CARRIED = "CarriedCrystals"
 local ATTR_RESPAWN_AT = "RespawnAt"
+local RespawnConfig = HudConfig.Respawn
 
 local PHASE = {
 	Waiting = "Waiting",
@@ -37,20 +39,18 @@ local TEXT = {
 	StatusCountdown = "Match startet",
 	StatusSuddenDeath = "Sudden Death",
 	HeavyHint = "Schwer beladen – einlagern!",
-	Respawn = "Respawn in %d",
+	RespawnTitle = "Ausgeschaltet",
+	Respawn = "Wiedereinstieg in %d",
+	RespawnSoon = "Gleich geht’s weiter",
+	LostOne = "%d Kristall verloren",
+	LostMany = "%d Kristalle verloren",
 	VaultAlertTitle = "Hort wird angegriffen",
 	VaultAlertHealth = "Hort-HP: %d",
-	ResultWin = "Sieg",
-	ResultLoss = "Niederlage",
-	ResultDraw = "Unentschieden",
-	ResultWinnerOther = "%s gewinnt",
-	ResultScoreSeparator = " : ",
-	ResultScoreFormat = "%s %d%s%d %s", -- Team, Score, Trenner, Score, Team
 }
 
 -- Layout (virtuelle Pixel, soweit nicht anders angegeben)
 local GUI_NAME = "CrystalHud"
-local GUI_DISPLAY_ORDER = 6 -- ueber Minimap (5), damit das Ergebnis-Overlay alles abdeckt
+local GUI_DISPLAY_ORDER = 6 -- ueber Minimap (5); das Ergebnis (ResultScreen) liegt darueber
 local REFERENCE_HEIGHT = 720 -- Bildschirmhoehe (px), bei der der Skalierungsfaktor 1 ist
 local MIN_SCALE = 0.7
 local MAX_SCALE = 1.25
@@ -82,10 +82,14 @@ local HEAVY_HINT_HEIGHT = 22
 local HEAVY_HINT_SIZE = 16
 
 local RESPAWN_POSITION_Y = 0.42
-local RESPAWN_TEXT_SIZE = 36
-local RESULT_TITLE_SIZE = 64
-local RESULT_SUB_SIZE = 26
-local RESULT_DIM_TRANSPARENCY = 0.45
+local RESPAWN_TITLE_SIZE = 40
+local RESPAWN_COUNT_SIZE = 28
+local RESPAWN_LOST_SIZE = 20
+local RESPAWN_TITLE_HEIGHT = 48
+local RESPAWN_COUNT_HEIGHT = 34
+local RESPAWN_LOST_HEIGHT = 26
+local RESPAWN_DIM_GUI_NAME = "RespawnDim"
+local RESPAWN_DIM_ORDER = 2 -- eindeutig unter allen HUD-Teilen (Lebensleiste 3, Schubleiste 4, Minimap 5, HUD 6)
 
 local CORNER_RADIUS = 8
 local PANEL_TRANSPARENCY = 0.3
@@ -100,14 +104,7 @@ local CARRY_LABEL_X = 0.36
 local CARRY_LABEL_WIDTH = 0.58
 local HEAVY_HINT_WIDTH_FACTOR = 2.4 -- Vielfaches der Carry-Breite
 local HEAVY_HINT_STROKE = 0.5
-local RESPAWN_WIDTH_FACTOR = 3
 local RESPAWN_STROKE = 0.4
-local RESULT_ZINDEX = 10
-local RESULT_TEXT_ZINDEX = 11
-local RESULT_TITLE_WIDTH = 0.8
-local RESULT_TITLE_HEIGHT = 0.25
-local RESULT_SUB_HEIGHT = 0.12
-local RESULT_CENTER_Y = 0.5
 
 -- Farben
 local PANEL_COLOR = Color3.fromRGB(15, 18, 25)
@@ -118,10 +115,6 @@ local SUDDEN_DEATH_COLOR = Color3.fromRGB(255, 150, 50)
 local STATUS_COLOR = Color3.fromRGB(200, 200, 210)
 local CRYSTAL_COLOR = Color3.fromRGB(150, 235, 255)
 local OWN_TEAM_STROKE = Color3.fromRGB(255, 255, 255)
-local FALLBACK_TEAM_COLOR = Color3.fromRGB(120, 120, 130)
-local WIN_COLOR = Color3.fromRGB(120, 235, 140)
-local LOSS_COLOR = Color3.fromRGB(255, 100, 100)
-local DRAW_COLOR = Color3.fromRGB(230, 230, 240)
 local ALERT_COLOR = Color3.fromRGB(190, 40, 40)
 
 local CrystalHud = {}
@@ -147,12 +140,6 @@ type ScoreBox = {
 	stroke: UIStroke,
 }
 
-type MatchEndedPayload = {
-	winner: string?,
-	scores: { [string]: number }?,
-	reason: string?,
-}
-
 local started = false
 local connections: { RBXScriptConnection } = {}
 local teamConnections: { [Team]: RBXScriptConnection } = {}
@@ -170,10 +157,17 @@ local carryFrame: Frame? = nil
 local carryStroke: UIStroke? = nil
 local carryLabel: TextLabel? = nil
 local heavyHint: TextLabel? = nil
-local respawnLabel: TextLabel? = nil
-local resultFrame: Frame? = nil
-local resultTitle: TextLabel? = nil
-local resultSub: TextLabel? = nil
+local respawnPanel: Frame? = nil
+local respawnCountdown: TextLabel? = nil
+local respawnBarFill: Frame? = nil
+local lostLabel: TextLabel? = nil
+local dimGui: ScreenGui? = nil
+local respawnActive = false
+local respawnHolding = false -- RespawnAt abgelaufen/geloescht, Charakter noch nicht da
+local respawnEndsAt = 0 -- Server-Zeit
+local respawnHoldUntil = 0 -- Server-Zeit
+local deathCharacter: Model? = nil -- Charakter beim Tod; ein anderer Charakter beendet die Anzeige
+local resultProbe: (() -> boolean)? = nil -- ResultScreen.IsVisible (T-037), ueber SetResultProbe gesetzt
 
 local bannerToken = 0
 local layoutAccumulator = 0
@@ -192,14 +186,11 @@ local function teamColor(team: Team): Color3
 	return team.TeamColor.Color
 end
 
-CrystalHud.teamColor = teamColor -- gemeinsame Quelle fuer andere UI (Punktetafel, T-036)
+CrystalHud.teamColor = teamColor -- gemeinsame Quelle fuer andere UI (Punktetafel T-036, Ergebnis T-037)
 
-local function teamColorByName(name: string): Color3
-	local team = Teams:FindFirstChild(name)
-	if team and team:IsA("Team") then
-		return teamColor(team)
-	end
-	return FALLBACK_TEAM_COLOR
+-- Schnittstelle fuer ResultScreen (T-037): solange das Ergebnis sichtbar ist, bleibt der Respawn-Text aus.
+function CrystalHud.SetResultProbe(probe: (() -> boolean)?)
+	resultProbe = probe
 end
 
 local function round(parent: GuiObject)
@@ -359,34 +350,99 @@ local function refreshCarry()
 	hint.Visible = heavy
 end
 
--- Respawn-Countdown
-local function updateRespawnText()
-	local label = respawnLabel
+-- Respawn-Anzeige (T-038): Abdunkelung, Titel, Countdown, Fortschrittsbalken, Kristall-Verlust.
+-- Bleibt bis der eigene neue Charakter da ist (CharacterAdded), hoechstens MaxHoldAfterRespawn nach Ablauf.
+local function setRespawnVisible(show: boolean)
+	local panel, dim = respawnPanel, dimGui
+	if panel then
+		panel.Visible = show
+	end
+	if dim then
+		dim.Enabled = show
+	end
+end
+
+local function hideRespawn()
+	respawnActive = false
+	respawnHolding = false
+	deathCharacter = nil
+	if respawnConnection then
+		respawnConnection:Disconnect()
+		respawnConnection = nil
+	end
+	setRespawnVisible(false)
+end
+
+local function refreshLost()
+	local label = lostLabel
 	if not label then
 		return
 	end
-	local respawnAt = readNumber(localPlayer(), ATTR_RESPAWN_AT)
-	if not respawnAt or (resultFrame and resultFrame.Visible) then
-		label.Visible = false
+	local lost = math.max(0, math.floor(readNumber(localPlayer(), CrystalData.LostOnDeathAttribute) or 0))
+	label.Visible = lost > 0
+	if lost > 0 then
+		label.Text = string.format(if lost == 1 then TEXT.LostOne else TEXT.LostMany, lost)
+	end
+end
+
+local function updateRespawn()
+	local countdown, fill = respawnCountdown, respawnBarFill
+	if not countdown or not fill then
 		return
 	end
-	label.Text = string.format(TEXT.Respawn, math.max(0, math.ceil(respawnAt - workspace:GetServerTimeNow())))
-	label.Visible = true
+	local now = workspace:GetServerTimeNow()
+	if respawnHolding or now >= respawnEndsAt then
+		if not respawnHolding then
+			respawnHolding = true
+			respawnHoldUntil = respawnEndsAt + RespawnConfig.MaxHoldAfterRespawn
+		end
+		if now > respawnHoldUntil then
+			hideRespawn() -- Sicherheitsnetz: Charakter kam nicht
+			return
+		end
+		countdown.Text = TEXT.RespawnSoon
+		fill.Size = UDim2.fromScale(1, 1)
+		return
+	end
+	countdown.Text = string.format(TEXT.Respawn, math.ceil(respawnEndsAt - now))
+	fill.Size = UDim2.fromScale(math.clamp((now - (respawnEndsAt - MatchData.RespawnDelay)) / MatchData.RespawnDelay, 0, 1), 1)
 end
 
 local function refreshRespawn()
 	local respawnAt = readNumber(localPlayer(), ATTR_RESPAWN_AT)
+	if currentPhase() == PHASE.Ended or (resultProbe and resultProbe()) then
+		hideRespawn() -- Ergebnis hat Vorrang, in Ended gibt es keinen Respawn
+		return
+	end
 	if respawnAt then
+		if not respawnActive then
+			respawnActive = true
+			deathCharacter = localPlayer().Character
+			setRespawnVisible(true)
+		end
+		respawnHolding = false
+		respawnEndsAt = respawnAt
+		refreshLost()
 		if not respawnConnection then
-			respawnConnection = RunService.Heartbeat:Connect(updateRespawnText)
+			respawnConnection = RunService.Heartbeat:Connect(updateRespawn)
 		end
-		updateRespawnText()
-	else
-		if respawnConnection then
-			respawnConnection:Disconnect()
-			respawnConnection = nil
+		updateRespawn()
+	elseif respawnActive then
+		-- RespawnAt ist weg: ist der neue Charakter schon da, sofort ausblenden, sonst bis CharacterAdded halten.
+		local character = localPlayer().Character
+		if character and character ~= deathCharacter and character.Parent ~= nil then
+			hideRespawn()
+		elseif not respawnHolding then
+			respawnHolding = true
+			respawnHoldUntil = workspace:GetServerTimeNow() + RespawnConfig.MaxHoldAfterRespawn
+			updateRespawn()
 		end
-		updateRespawnText()
+	end
+end
+
+local function onCharacterAdded(character: Model)
+	if respawnActive and character ~= deathCharacter then
+		hideRespawn()
 	end
 end
 
@@ -415,73 +471,9 @@ local function showBanner(health: any)
 	end)
 end
 
--- Ergebnis-Overlay
-local function hideResult()
-	if resultFrame then
-		resultFrame.Visible = false
-	end
-end
-
-local function showResult(payload: MatchEndedPayload)
-	local frame, title, sub = resultFrame, resultTitle, resultSub
-	if not frame or not title or not sub then
-		return
-	end
-	local mine = ownTeam()
-	local winner = payload.winner
-	local scores = payload.scores or {}
-
-	if winner == nil then
-		title.Text = TEXT.ResultDraw
-		title.TextColor3 = DRAW_COLOR
-	elseif mine and mine.Name == winner then
-		title.Text = TEXT.ResultWin
-		title.TextColor3 = WIN_COLOR
-	elseif mine then
-		title.Text = TEXT.ResultLoss
-		title.TextColor3 = LOSS_COLOR
-	else
-		title.Text = string.format(TEXT.ResultWinnerOther, winner)
-		title.TextColor3 = DRAW_COLOR
-	end
-
-	-- Endstand: eigenes Team zuerst, sonst alphabetisch
-	local names: { string } = {}
-	for name in scores do
-		table.insert(names, name)
-	end
-	table.sort(names, function(a: string, b: string)
-		if mine then
-			if a == mine.Name then
-				return b ~= mine.Name
-			elseif b == mine.Name then
-				return false
-			end
-		end
-		return a < b
-	end)
-	if #names >= 2 then
-		local first, second = names[1], names[2]
-		sub.Text = string.format(
-			TEXT.ResultScoreFormat,
-			first,
-			math.floor(scores[first]),
-			TEXT.ResultScoreSeparator,
-			math.floor(scores[second]),
-			second
-		)
-	else
-		sub.Text = ""
-	end
-	frame.Visible = true
-end
-
 local function onPhaseChanged()
+	refreshRespawn()
 	refreshTimer()
-	local phase = currentPhase()
-	if phase == PHASE.Countdown or phase == PHASE.Waiting then
-		hideResult()
-	end
 end
 
 -- Platz fuer die Top-Anzeige: zwischen Debug-Overlay (links) und Minimap (rechts), in Bildschirm-px.
@@ -674,42 +666,77 @@ local function buildCarry(rootFrame: Frame)
 	heavyHint = hint
 end
 
-local function buildCenter(rootFrame: Frame)
-	local respawn = newLabel("Respawn", rootFrame, RESPAWN_TEXT_SIZE)
-	respawn.AnchorPoint = Vector2.new(0.5, 0.5)
-	respawn.Position = UDim2.fromScale(0.5, RESPAWN_POSITION_Y)
-	respawn.Size = UDim2.fromOffset(CARRY_SIZE.X * RESPAWN_WIDTH_FACTOR, RESPAWN_TEXT_SIZE + STACK_PADDING * 2)
-	respawn.TextStrokeTransparency = RESPAWN_STROKE
-	fitText(respawn, RESPAWN_TEXT_SIZE)
-	respawn.Visible = false
-	respawnLabel = respawn
+local function buildCenter(rootFrame: Frame, playerGui: PlayerGui)
+	-- Abdunkelung in eigenem ScreenGui (ueber die ganze Flaeche inkl. Topbar); Active = false, schluckt keine Klicks.
+	local dim = Instance.new("ScreenGui")
+	dim.Name = RESPAWN_DIM_GUI_NAME
+	dim.ResetOnSpawn = false
+	dim.IgnoreGuiInset = true
+	dim.DisplayOrder = RESPAWN_DIM_ORDER
+	dim.Enabled = false
+	local shade = Instance.new("Frame")
+	shade.Name = "Shade"
+	shade.BackgroundColor3 = Color3.new(0, 0, 0)
+	shade.BackgroundTransparency = RespawnConfig.DimTransparency
+	shade.BorderSizePixel = 0
+	shade.Active = false
+	shade.Size = UDim2.fromScale(1, 1)
+	shade.Parent = dim
+	dim.Parent = playerGui
+	dimGui = dim
 
-	local result = Instance.new("Frame")
-	result.Name = "Result"
-	result.BackgroundColor3 = PANEL_COLOR
-	result.BackgroundTransparency = RESULT_DIM_TRANSPARENCY
-	result.BorderSizePixel = 0
-	result.Size = UDim2.fromScale(1, 1)
-	result.ZIndex = RESULT_ZINDEX
-	result.Visible = false
-	result.Parent = rootFrame
-	resultFrame = result
+	local panel = Instance.new("Frame")
+	panel.Name = "Respawn"
+	panel.BackgroundTransparency = 1
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Position = UDim2.fromScale(0.5, RESPAWN_POSITION_Y)
+	panel.AutomaticSize = Enum.AutomaticSize.Y
+	panel.Size = UDim2.fromOffset(RespawnConfig.BarWidth, 0)
+	panel.Visible = false
+	panel.Parent = rootFrame
+	respawnPanel = panel
+	local list = Instance.new("UIListLayout")
+	list.FillDirection = Enum.FillDirection.Vertical
+	list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Padding = UDim.new(0, STACK_PADDING)
+	list.Parent = panel
 
-	local title = newLabel("Title", result, RESULT_TITLE_SIZE)
-	title.AnchorPoint = Vector2.new(0.5, 1)
-	title.Position = UDim2.fromScale(0.5, RESULT_CENTER_Y)
-	title.Size = UDim2.fromScale(RESULT_TITLE_WIDTH, RESULT_TITLE_HEIGHT)
-	title.ZIndex = RESULT_TEXT_ZINDEX
-	fitText(title, RESULT_TITLE_SIZE)
-	resultTitle = title
+	local title = newLabel("Title", panel, RESPAWN_TITLE_SIZE)
+	title.LayoutOrder = 1
+	title.Size = UDim2.new(1, 0, 0, RESPAWN_TITLE_HEIGHT)
+	title.TextStrokeTransparency = RESPAWN_STROKE
+	fitText(title, RESPAWN_TITLE_SIZE)
+	title.Text = TEXT.RespawnTitle
 
-	local sub = newLabel("Score", result, RESULT_SUB_SIZE)
-	sub.AnchorPoint = Vector2.new(0.5, 0)
-	sub.Position = UDim2.fromScale(0.5, RESULT_CENTER_Y)
-	sub.Size = UDim2.fromScale(RESULT_TITLE_WIDTH, RESULT_SUB_HEIGHT)
-	sub.ZIndex = RESULT_TEXT_ZINDEX
-	fitText(sub, RESULT_SUB_SIZE)
-	resultSub = sub
+	local countdown = newLabel("Countdown", panel, RESPAWN_COUNT_SIZE)
+	countdown.LayoutOrder = 2
+	countdown.Size = UDim2.new(1, 0, 0, RESPAWN_COUNT_HEIGHT)
+	countdown.TextStrokeTransparency = RESPAWN_STROKE
+	fitText(countdown, RESPAWN_COUNT_SIZE)
+	respawnCountdown = countdown
+
+	local track = newFrame("BarTrack", panel)
+	track.LayoutOrder = 3
+	track.Size = UDim2.new(1, 0, 0, RespawnConfig.BarHeight)
+	round(track)
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.BackgroundColor3 = CRYSTAL_COLOR
+	fill.BorderSizePixel = 0
+	fill.Size = UDim2.fromScale(0, 1)
+	fill.Parent = track
+	round(fill)
+	respawnBarFill = fill
+
+	local lost = newLabel("Lost", panel, RESPAWN_LOST_SIZE)
+	lost.LayoutOrder = 4
+	lost.Size = UDim2.new(1, 0, 0, RESPAWN_LOST_HEIGHT)
+	lost.TextColor3 = WARN_COLOR
+	lost.TextStrokeTransparency = RESPAWN_STROKE
+	fitText(lost, RESPAWN_LOST_SIZE)
+	lost.Visible = false
+	lostLabel = lost
 end
 
 local function build()
@@ -730,12 +757,20 @@ local function build()
 
 	buildTop(rootFrame)
 	buildCarry(rootFrame)
-	buildCenter(rootFrame)
+	buildCenter(rootFrame, playerGui)
 
 	screen.Parent = playerGui
 	gui = screen
 	root = rootFrame
 	uiScale = scale
+end
+
+-- Respawn-Text neu bewerten (ResultScreen ruft dies beim Ein-/Ausblenden).
+function CrystalHud.RefreshRespawn()
+	if not started then
+		return -- nach Stop keine neue Heartbeat-Verbindung auf zerstoerten Labels
+	end
+	refreshRespawn()
 end
 
 function CrystalHud.Start()
@@ -762,6 +797,8 @@ function CrystalHud.Start()
 	table.insert(connections, ReplicatedStorage:GetAttributeChangedSignal(ATTR_PHASE):Connect(onPhaseChanged))
 	table.insert(connections, player:GetAttributeChangedSignal(ATTR_CARRIED):Connect(refreshCarry))
 	table.insert(connections, player:GetAttributeChangedSignal(ATTR_RESPAWN_AT):Connect(refreshRespawn))
+	table.insert(connections, player:GetAttributeChangedSignal(CrystalData.LostOnDeathAttribute):Connect(refreshLost))
+	table.insert(connections, player.CharacterAdded:Connect(onCharacterAdded))
 	table.insert(connections, player:GetPropertyChangedSignal("Team"):Connect(refreshScores))
 	table.insert(
 		connections,
@@ -786,12 +823,6 @@ function CrystalHud.Start()
 		end)
 	)
 	table.insert(connections, Remotes.VaultAlert.OnClientEvent:Connect(showBanner))
-	table.insert(
-		connections,
-		Remotes.MatchEnded.OnClientEvent:Connect(function(payload: MatchEndedPayload)
-			showResult(payload)
-		end)
-	)
 
 	for _, child in Teams:GetChildren() do
 		if child:IsA("Team") then
@@ -814,9 +845,16 @@ function CrystalHud.Stop()
 		connection:Disconnect()
 	end
 	table.clear(teamConnections)
+	respawnActive = false
+	respawnHolding = false
+	deathCharacter = nil
 	if respawnConnection then
 		respawnConnection:Disconnect()
 		respawnConnection = nil
+	end
+	if dimGui then
+		dimGui:Destroy()
+		dimGui = nil
 	end
 	if gui then
 		gui:Destroy()
