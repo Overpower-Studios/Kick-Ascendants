@@ -1,6 +1,6 @@
 # T-009: Touch – dynamischer Joystick und Kamera-Ziehen
 
-- **Status:** umgesetzt
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-009-touch-joystick
 - **Abhängig von:** T-003, T-101 (Bodengang; Standard-Controls dort bereits deaktiviert)
@@ -128,3 +128,122 @@ Alle Kriterien sind **nicht per Playtest geprüft** (kein Studio-MCP, kein Gerä
 
 ## Review
 <!-- reviewer -->
+
+### Review Runde 1 (2026-12-16)
+Urteil: **ÄNDERUNGEN NÖTIG**
+
+Geprüft: `git diff 095d622 ce2df7f` (alle 6 Dateien), `rojo build` (erfolgreich), GDD auf Branch und `origin/main`
+(Kamera/Steuerung pro Plattform, Game-UI im Match, U1–U4), HUD-Module auf `origin/main` (DisplayOrder, `Active`).
+Ohne Studio-MCP und ohne Gerät: **kein Kriterium per Playtest geprüft**. `git merge-tree` fällt unter die
+git-merge-Sperre und wurde nicht ausgeführt. Der Merge wurde statisch aus den drei Dateiständen eingeschätzt.
+
+#### Akzeptanzkriterien
+| Kriterium | Ergebnis | Begründung |
+|---|---|---|
+| Standard-Thumbstick/-Sprungbutton unsichtbar | nicht prüfbar (statisch ok) | `MovementState.disableDefaultControls` läuft beim Start und bei jedem Wechsel der Geräteklasse, Touch eingeschlossen (`deviceClass`). Unverändert seit T-101 |
+| Joystick zentriert am Aufsetzpunkt, voll oben = 16 ±1 | **nicht erfüllt am Rand**, sonst statisch ok | In der Bildmitte ok. Im 72-px-Randstreifen links und unten wird der Mittelpunkt verschoben und der Stick sofort ausgelenkt, siehe M1 |
+| Flug voll oben = 60 ±2 | nicht prüfbar (statisch ok) | Gleicher `GetMove`-Pfad wie beim Controller-Stick. Auslenkung auf 1 begrenzt |
+| Loslassen: verschwindet, gleitet aus wie Tastatur | nicht prüfbar (statisch ok) | `onInputEnded` setzt Zero und blendet aus. Die Verbraucher sind unverändert |
+| Kamera-Ziehen, 360° in 2–3 Zügen | nicht prüfbar (rechnerisch ok) | 0,4 °/px, 360° = 900 px. Bei 844 px Breite (iPhone quer) sind das ca. 1,1 Züge über die volle Breite bzw. ca. 2,1 über die rechte Hälfte. Vorzeichen wie bei der Maus |
+| Joystick und Kamera gleichzeitig | nicht prüfbar (statisch ok) | Zuordnung über die InputObject-Identität, je Rolle ein Touch |
+| Touch links → rechts bleibt Joystick | nicht prüfbar (statisch ok) | Rolle wird nur in `onInputBegan` vergeben |
+| PC ohne Touch: kein Joystick | nicht prüfbar (statisch ok) | GUI entsteht erst in `beginJoystick`. Ohne Touch läuft kein Code |
+| Keine Errors/Warnings | nicht prüfbar | Keine Luau-Analyse verfügbar. Kein offensichtlicher Typfehler gefunden (`FlightInput.Source` ist exportiert) |
+
+#### Unverändert geblieben (geprüft)
+A1, W2–W5, K1, T-103, T-105 sowie die Regeln aus T-004/T-006/T-007/T-011: Der Diff berührt weder FlightController
+noch MovementState, Boost, Dash, BrakeAndTurn, Descent oder FlightConfig. Die Tastatur- und Gamepad-Pfade aus T-008 sind
+unverändert. `GetMove` nimmt bei Nicht-Touch weiterhin `readStick(moveStick)`, Trigger/Stick-Aktivierung/`hasAnalog`
+sind unangetastet. Neu ist nur, dass `setSource` die Touch-Werte leert und die Listener ruft.
+Ownership ok (Movement/Camera = Patrick). `src/shared/Data/InputConfig.luau` ist im PR-Hinweis erwähnt.
+`--!strict`, Services via `GetService` und keine deprecated APIs eingehalten. Balancing-Werte stehen in `InputConfig`.
+Die Optik-Konstanten in TouchJoystick sind als benannte Konstanten akzeptabel. Kein Remote, also keine Server-Angriffsfläche.
+IP: keine Original-Namen oder -Inhalte.
+
+#### Schwerpunkte
+- **Touch als dritte Quelle:** Die Umschaltung ist korrekt: Touch-Beginn → Touch, Taste/Maustaste → Tastatur,
+  Button/Stick ab `StickActivation`/Trigger → Gamepad. Beim Verlassen von Touch wird geleert. Bewegung und
+  Beschleunigungssensor schalten nicht um. Ein Touch auf einem Button macht Touch zwar aktiv, verschluckt aber nichts.
+  Tasten addieren sich unter Touch weiter. **MouseButton1 zusätzlich zum Touch:** Dann setzt `FlightInput` auf
+  Tastatur, und `OnSourceChanged` verwirft den Joystick sofort. Das ist reihenfolgeunabhängig, weil es in beiden
+  Connection-Reihenfolgen passiert. Einen Plan B gibt es nicht, nur eine Annahme (Zeile 78), siehe M2.
+- **Zonen und Rollen:** In Ordnung. Feste Zuordnung beim Aufsetzen, dritter Finger wird ignoriert (und übernimmt auch später
+  keine frei werdende Rolle, das ist akzeptabel). `gameProcessed` wird nur beim Beginn ausgewertet, Changed/Ended laufen
+  weiter (richtig: ein Joystick-Finger über einem Button bleibt Joystick).
+- **Koordinatenraum:** Die Annahme „InputObject.Position = Raum von `IgnoreGuiInset = false`“ ist plausibel, und
+  `clampOrigin` zieht `inset.Y` konsequent ab. Offen bleibt der seitliche bzw. untere Safe-Area-Inset (Notch,
+  Home-Indikator): Bei `IgnoreGuiInset = false` gilt `ScreenInsets = CoreUISafeInsets`, und das kann den GUI-Ursprung quer
+  verschieben, siehe M6. Prüfschritt 3 deckt das ab.
+- **Aufräumen:** Bei Quellenwechsel, Menü, Fokusverlust und `Stop()` vollständig (Connections, Listener, GUI). Respawn
+  wird erst bei `CharacterRemoving` aufgeräumt, nicht beim Tod, siehe M4. Kein Leak gefunden.
+- **Kamera:** `ConsumeTouchLook` leert pro Render-Schritt, ist frameratenunabhängig und liefert bei Menü/Chat und ohne
+  Touch-Quelle 0. Zwischen Tod und Respawn ist FlightCamera nicht gebunden. Was sich in der Zeit ansammelt, leert
+  `releaseAll` bei `CharacterRemoving`, deshalb dreht die Kamera nach dem Respawn nicht nach. Der Mauspfad
+  (LockCenter/GetMouseDelta) läuft unter Touch aber unverändert weiter, siehe M3.
+- **Fabians HUD:** Die DisplayOrder-Angaben stimmen mit `origin/main` überein (HealthBar 3, BoostEnergyBar 4, Minimap 5,
+  CrystalHud 6). Der Joystick mit 2 liegt darunter. Kein HUD-Modul auf main setzt `Active` oder nutzt Buttons, deshalb
+  dreht Ziehen über der Minimap die Kamera, wie im GDD vorgesehen („ausserhalb von Buttons“). Die Teamscore-Tipps aus
+  U4/T-036 müssen ein Button werden. Das steht in den Annahmen, sollte aber auch in den Planner-Notizen für T-036 stehen,
+  siehe M8.
+- **Doppeltipp/Sprung:** Sauber abgegrenzt. `pressedAction` kennt kein Touch, und T-009 löst keine Aktion aus. Ohne T-010
+  kann ein Touch-Spieler weder springen noch abheben. Das ist so im Task angekündigt (Flugprüfung per `StartState`).
+- **Merge mit main:** Bei `FlightCamera.luau` statisch voraussichtlich konfliktfrei. Die Hunks von main (Requires
+  Zeile 13–14, `freeMouse` ab Zeile 111, Offset ab Zeile 128) sind jeweils durch unveränderte Zeilen von den Branch-Hunks
+  getrennt. Semantisch passt das: Alt-Toggle und Touch-Ziehen sind unabhängig. Bei `init.client.luau` gibt es einen
+  **sicheren Konflikt**, siehe M5.
+- **Prüfanleitung:** Gut gegliedert, mit Erwartungswerten. Es fehlen der Eck-/Randfall aus M1 und die Prüfung des
+  Mauspfads (M3), und Schritt 14 erwartet ein falsches Ergebnis (M4).
+
+#### Mängel
+**Wichtig**
+- **M1** – `src/client/Movement/TouchJoystick.luau:109-131` – Im Randstreifen (Radius + `TouchEdgeMargin` = 72 px links
+  und unten, also da, wo der Daumen typischerweise liegt) wird der Mittelpunkt nach innen geschoben, die Auslenkung aber
+  relativ zum geschobenen Mittelpunkt gerechnet. Ein Daumen bei (30, H−30) ergibt schon beim Aufsetzen
+  `offset ≈ (−0,7, +0,7)`, also fast volle Auslenkung. Der Charakter läuft bzw. fliegt sofort rückwärts-links, ohne dass
+  gezogen wurde. Alles über 9 px (Totzone) wirkt bereits. Das verletzt auch das Kriterium „Joystick erscheint zentriert am
+  Aufsetzpunkt“. **Lösung:** Die Auslenkung immer relativ zum echten Aufsetzpunkt rechnen (neutral beim Aufsetzen) und nur
+  die Optik in den Bildbereich klemmen (Kreis am geklemmten Punkt, Griff = Kreismitte + Auslenkung × Radius). Alternativ
+  ganz auf das Verschieben verzichten. Prüfschritt 3 um „Aufsetzen in der Ecke unten links: keine Bewegung, bis gezogen
+  wird“ ergänzen.
+- **M2** – `src/client/Movement/FlightInput.luau:418` – Es gibt keinen Plan B, falls der Emulator oder ein Gerät zum Touch
+  auch `MouseButton1` meldet. Dann würde jeder Tipp die Quelle auf Tastatur stellen, und `OnSourceChanged` verwirft den
+  Joystick sofort: Touch wäre komplett unbenutzbar. Die Annahme (Taskdatei Zeile 78) wird nur dokumentiert, nicht
+  abgesichert. **Lösung:** `MouseButton*` schaltet **nicht** von Touch weg, solange
+  `UserInputService.TouchEnabled and not UserInputService.MouseEnabled` gilt (Handy/Emulator) oder ein Touch-Finger aufliegt.
+  Alternativ nur innerhalb eines kurzen Fensters nach dem letzten Touch-Beginn ignorieren (neuer Wert in `InputConfig`).
+  Echte Tastatur-Tasten schalten weiter um. Der Tastaturpfad aus T-008 bleibt unberührt.
+- **M3** – `src/client/Camera/FlightCamera.luau:116-121` – Unter Touch setzt FlightCamera weiter `MouseBehavior =
+  LockCenter` und addiert `GetMouseDelta()`. Auf echten Geräten ist das vermutlich wirkungslos. Im Studio-Emulator ist
+  unklar, ob der emulierte Zeiger dann in der Bildmitte festsitzt. Falls ja, lägen alle Tipps bei X = 0,5 × Breite und
+  damit in der Kamera-Zone, der Joystick erschiene nie, und Mausbewegung dreht zusätzlich mit 0,3 °/px. Statisch nicht
+  entscheidbar, aber das AC verlangt den Emulator. **Lösung:** Bei `FlightInput.GetActiveSource() == "Touch"` (oder
+  `not UserInputService.MouseEnabled`) den Zeiger nicht sperren und `GetMouseDelta` nicht lesen. Das ändert den Tastatur-
+  und Gamepad-Pfad nicht. Mindestens einen Prüfschritt ergänzen: „Emulator: Zeiger frei beweglich, Mausbewegung ohne
+  Klick dreht die Kamera nicht“.
+- **M5** – `src/client/init.client.luau:12` / Taskdatei Zeile 108 – Mit `origin/main` gibt es einen sicheren Textkonflikt.
+  Branch (`local TouchJoystick = …`) und main (Leerzeile + `local DepositPromptVisibility = …`) fügen beide direkt nach
+  `local MovementState = …` ein. Die Angabe „merge-tree konfliktfrei“ stammt laut Text von **vor** dem Commit und galt
+  damit nur für den T-008-Stand, für T-009 sagt sie nichts. **Lösung:** Vor dem PR main einarbeiten bzw. rebasen und den
+  Konflikt auflösen (beide Zeilen behalten). `TouchJoystick.Start()` kommt ans Ende nach den UI-Starts. Die Statuszeile in
+  der Taskdatei korrigieren.
+
+**Kosmetisch**
+- **M4** – `src/client/Movement/TouchJoystick.luau:226` und Prüfschritt 14 (Taskdatei Zeile 97) – `releaseAll` läuft erst
+  bei `CharacterRemoving`, also nach `RespawnDelay` (5 s, laut main-GDD 10 s) beim `LoadCharacter`. Bis dahin bleibt der
+  Joystick nach dem Tod sichtbar und kann neu gestartet werden. Schritt 14 erwartet aber „Joystick verschwindet“ bei
+  Health = 0 und schlägt deshalb fehl. **Lösung:** Zusätzlich `Humanoid.Died` des aktuellen Charakters verbinden (bei
+  `CharacterAdded` neu, alte Verbindung trennen) und `releaseAll` rufen. Oder Schritt 14 auf „verschwindet spätestens beim
+  Respawn“ ändern.
+- **M6** – `src/client/Movement/TouchJoystick.luau:74,109-115` – Seitlicher und unterer Safe-Area-Inset (Notch quer,
+  Home-Indikator) werden nicht berücksichtigt. Bei `IgnoreGuiInset = false` (`ScreenInsets = CoreUISafeInsets`) kann der
+  Kreis um die Notch-Breite neben dem Finger erscheinen. Das ist nur optisch, weil die Auslenkung in einem einzigen
+  Koordinatenraum gerechnet wird. **Lösung:** Im Emulator „iPhone 14 quer“ (Schritt 3) bestätigen. Bei Versatz die
+  Touch-Position über `gui.AbsolutePosition` in den GUI-Raum umrechnen oder `ScreenInsets = None` verwenden und den
+  Inset explizit addieren.
+- **M7** – `src/client/Movement/TouchJoystick.luau:122,126-132` – In `beginJoystick` wird der Griff doppelt gesetzt, und die
+  Auslenkungsrechnung ist ein Duplikat von `updateJoystick`. Zeilen 78 und 132 sind über 120 Zeichen lang. **Lösung:**
+  In `beginJoystick` nach dem Anlegen `updateJoystick(joystick, position)` aufrufen. Das erledigt sich mit M1 ohnehin.
+- **M8** – `src/client/Movement/FlightInput.luau:12` und Planner-Notizen – Der Kopfkommentar „Folge-Tasks (Touch, T-010, …)“
+  ist veraltet. In den Planner-Notizen fehlt der Hinweis für Fabian (T-036, U4), dass „Tipp auf Teamscores“ ein
+  `TextButton`/`Active` sein muss, sonst startet der Tipp auf der linken Hälfte der Teamscores einen Joystick und auf der
+  rechten ein Kamera-Ziehen. **Lösung:** Kommentar auf „T-010, …“ kürzen und die Notiz ergänzen.
