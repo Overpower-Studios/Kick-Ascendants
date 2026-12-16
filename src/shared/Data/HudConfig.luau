@@ -30,6 +30,10 @@ export type MinimapConfig = {
 	ShapeTransparencyHigh: number, -- Transparenz auf Hoehe Bounds.Max.Y (hell)
 	MinShapePx: number, -- Mindestgroesse eines Umrisses in px
 	BeaconStrokePx: number, -- Randstaerke der Leuchtfeuer in Teamfarbe
+	WallColor: Color3, -- Mauern der Ringmauer (T-049), Platzhalter, finale Farbe nach M5
+	WallTransparency: number, -- Mauern, nicht nach Hoehe abgestuft (reichen bis zur Decke)
+	WindowTransparency: number, -- Fensterstuecke: heller, damit "oben offen" erkennbar ist
+	OpeningTransparency: number, -- Riegel mit Durchlass
 }
 
 export type ResultConfig = {
@@ -89,6 +93,10 @@ local config: HudConfig = {
 		ShapeTransparencyHigh = 0.35,
 		MinShapePx = 3,
 		BeaconStrokePx = 1,
+		WallColor = Color3.fromRGB(200, 200, 205),
+		WallTransparency = 0.2,
+		WindowTransparency = 0.6,
+		OpeningTransparency = 0.6,
 	},
 
 	Result = {

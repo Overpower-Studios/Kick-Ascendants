@@ -14,7 +14,7 @@ local ActiveArena: ArenaLayout.ArenaLayout = require(Shared.Data.Arenas.Active)
 local CrystalMode = require(Shared.Data.CrystalMode)
 local ArenaValidator = require(script.Parent.ArenaValidator)
 local BoundaryVisual = require(script.Parent.BoundaryVisual)
-local RingGeometry = require(script.Parent.RingGeometry)
+local RingGeometry = require(Shared.Arena.RingGeometry)
 
 local ARENA_FOLDER_NAME = "Arena"
 local TAG_CRYSTAL_SPAWN = "CrystalSpawn"
@@ -191,30 +191,16 @@ local function buildRingWall(ring: ArenaLayout.RingWall, colors: ArenaLayout.Col
 	model.Name = "Ring_" .. ring.Name
 
 	local index = 0
-	for _, arc in RingGeometry.planRingArcs(ring, ActiveArena.MirrorPlane, bottomY, topY) do
-		local segments = RingGeometry.arcSegments({
-			Center = ArenaConfig.Center,
-			Radius = ring.Radius,
-			Thickness = ring.Thickness,
-			AngleFrom = arc.From,
-			AngleTo = arc.To,
-			YMin = arc.YMin,
-			YMax = arc.YMax,
-			MaxLength = maxLength,
-			MaxAngle = maxAngle,
-			CutStart = arc.CutStart,
-			CutEnd = arc.CutEnd,
-		})
-		for _, segment in segments do
-			index += 1
-			newSolidBox(string.format("Seg_A_%02d", index), segment, color, model)
-			newSolidBox(
-				string.format("Seg_B_%02d", index),
-				{ Index = segment.Index, CFrame = mirrorCFrame(segment.CFrame), Size = segment.Size },
-				color,
-				model
-			)
-		end
+	for _, piece in RingGeometry.ringWallPieces(ring, ActiveArena.MirrorPlane, ArenaConfig.Center, bottomY, topY, maxLength, maxAngle) do
+		local segment = piece.Segment
+		index += 1
+		newSolidBox(string.format("Seg_A_%02d", index), segment, color, model)
+		newSolidBox(
+			string.format("Seg_B_%02d", index),
+			{ Index = segment.Index, CFrame = mirrorCFrame(segment.CFrame), Size = segment.Size },
+			color,
+			model
+		)
 	end
 	model.Parent = parent
 end

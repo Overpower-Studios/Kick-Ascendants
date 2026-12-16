@@ -1,6 +1,6 @@
 # T-049: Minimap zeigt Ringe, Tore und Riegel
 
-- **Status:** geplant
+- **Status:** umgesetzt
 - **Owner:** Fabian
 - **Branch:** feature/T-049-minimap-ringmauer
 - **Abhängig von:** T-046 (Datentypen, `RingGeometry.arcSegments`). Kann parallel zu T-047 laufen.
@@ -74,9 +74,24 @@ In `src/shared/Data/HudConfig.luau`, Abschnitt `Minimap`:
 ---
 ## Umsetzung
 <!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien**
+- `src/shared/Arena/RingGeometry.luau` (verschoben aus `src/server/Match/`, **shared**): neu `Arc.IsWindowPiece`, `ringWallPieces` (Wandteile eines Rings der Hälfte A inkl. `Stack` = Teile über derselben Stelle).
+- `src/server/Match/ArenaBuilder.luau`: `require` angepasst; Ring-Bau nutzt `ringWallPieces` (gleiche Teile/Namen wie vorher). `ArenaValidator.luau`: nur `require`.
+- `src/shared/Data/HudConfig.luau` (shared): `WallColor`, `WallTransparency` 0,2, `WindowTransparency` 0,6, `OpeningTransparency` 0,6.
+- `src/client/UI/Minimap.luau`: Mauer-Frames (`Wall`, `WallWindow`, `Spoke`, `SpokeGate`) als gedrehte Rechtecke, Hälfte B per Spiegelung (Position und Richtung), Center-Riegel einmal. Gestapelte Teile (Fenster unten+oben, Riegel mit Durchlass) bekommen `t^(1/n)`, damit die Gesamtdeckkraft der Config entspricht. T-044-Punkte: `SHAPE_ZINDEX = 0`, Randklemmung je Achse (`toScale(pos, sizeX, sizeY)`), `addPillar` mit `ArenaLayout.Pillar`.
+
+**Test** (Play-Server, Active lokal auf Ringwall, danach zurückgesetzt; Screenshots im Play):
+- Frame-Zählung: 190 Mauer-Frames = 190 Teile (`Seg_*`, `Spoke_*`, `CenterSpoke_*`) in `Geometry`. (24 Fensterstücke, 12 Riegel-Durchlassstücke.) Erfüllt.
+- Screenshot: Ringe, Tore als Lücken, Riegel als Striche, Kernsäule, Hort/Spawn-Marker sichtbar. Fenster/Durchlässe nur im Screenshot bei 247 px grob beurteilt, die 18 Lücken nicht einzeln abgezählt. Teilweise geprüft.
+- Team-Wechsel zur Laufzeit (Rot -> Blau): Wandposition spiegelt (v 0,683 -> 0,317), Rotation bleibt, eigener Hort liegt links. Erfüllt.
+- Lage-Plausibilität Kerntor-Durchflug: **nicht geprüft** (kein Flug per MCP).
+- Device-Emulator 130 px: **nicht geprüft**. Rechnerisch: 16 Studs * 130/720 = 2,9 px -> `MinShapePx` 3 greift, Gang 56 Studs ≈ 10 px.
+- FPS an/aus: **nicht gemessen**. Umrisse sind statisch (einmal gebaut/platziert, nur bei Resize/Flip neu gesetzt).
+- Crosswind: 25 Umrisse wie vorher, alle ZIndex 0 (Marker/Divider >= 1). Test mit `ZIndexBehavior.Global` und rotem Umriss nicht separat durchgeführt.
+- Console: keine neuen Errors/Warnings (nur bekannte Assistant-/ContentId-/PlayerModule-Meldungen, nicht von diesem Task). Validator: 197 Teile, ok.
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+Ungeprüft für Review: Phone-Emulator, FPS-Vergleich, Kerntor-Durchflug, Global-ZIndex-Test.
 
 ## Review
 <!-- reviewer -->
