@@ -270,6 +270,11 @@ function Dash.IsDashing(): boolean
 	return dashing
 end
 
+-- Verbleibende Abklingzeit in Sekunden (0 = bereit). Nur zur Anzeige (Touch-Button, T-010).
+function Dash.GetCooldownLeft(): number
+	return math.max(FlightConfig.Dash.Cooldown - (os.clock() - lastDashAt), 0)
+end
+
 -- IsDashing endet mit der Dauer, einem Zustandswechsel oder - in allen Zustaenden - sobald der Stoss vorzeitig weg ist (Kehre, Bremse,
 -- Schub, Landen; am Boden: Sitzen/Ragdoll verwerfen den Impuls).
 local function step()
