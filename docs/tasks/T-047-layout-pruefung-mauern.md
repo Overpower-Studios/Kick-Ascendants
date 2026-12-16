@@ -1,6 +1,6 @@
 # T-047: Layout-Prüfung für Mauern, Tore und Decke
 
-- **Status:** umgesetzt
+- **Status:** in-arbeit
 - **Owner:** Fabian
 - **Branch:** feature/T-047-layout-pruefung-mauern
 - **Abhängig von:** T-046
@@ -157,3 +157,104 @@ gleiche Fundort-Sammlung wie der Builder) plus echte Playtests (Ringmauer, Kernt
 
 ## Review
 <!-- reviewer -->
+## Review (2026-12-16)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft: `git diff feature/T-046-ringmauer-blockout...HEAD` (5 Dateien), echte Playtests mit Crosswind, TestArena und
+Ringwall (Active nur lokal umgestellt, danach per `git checkout` zurück, nichts committet), dazu ein Harness am laufenden
+Server (`ArenaValidator.validate` mit tief kopierten, veränderten Tabellen) und eine Messung der Ausnahme-Pfade.
+Für die Messung lief eine instrumentierte Kopie des Validators nur im Play-DataModel; sie wurde danach gelöscht.
+
+### Akzeptanzkriterien
+- Ringmauer, Kreuzwind, Testarena starten ohne Error, Karte gebaut: **erfüllt.** Playtest Crosswind: 44 feste Teile,
+  `Workspace.Arena` gebaut. TestArena: 16 feste Teile, gebaut (12 Kinder in Geometry). Ringwall: 197 feste Teile,
+  gebaut (194 BaseParts in Geometry).
+- Prüfdauer Ringmauer ≤ 250 ms: **erfüllt.** Console: `Layout geprüft in 6.2 ms (197 feste Teile)`, bei weiteren
+  Läufen 5,7 bis 8,2 ms.
+- 11 absichtliche Fehler, je genau eine Meldung mit Objektname und Messwert: **erfüllt** (alle 11 selbst im Harness, beim
+  Hort beide Varianten). Die Meldungen stimmen wörtlich mit der Umsetzung überein (Kerntor 30.0, Riegel überlappt um
+  1.02 Grad, Ringfläche 11.0 entfernt, Fensterhöhe 15.0, Mauer 6.7, Lid, Kristall 2.1, Kernsäule 1.3, Winkel 92.00,
+  364.6, dringt 4.0 ein / Abstand 3.0). Dass `Workspace.Arena` nicht entsteht, folgt aus `ArenaBuilder.build`:
+  `validate` läuft vor allem anderen. Im Playtest habe ich das nicht noch einmal per Datei nachgestellt; der
+  Implementer hat es für den Kerntor-Fall gemacht.
+- Gegenprobe ohne falschen Alarm: **erfüllt.** Die unveränderte Ringmauer läuft durch. Die Messung zeigt 48 Paare im
+  Spalt-Band (1 < d < 25). Alle werden nur durch die beiden Ausnahmen freigestellt, siehe unten.
+- Kreuzwind, 3 Stichproben aus T-041: **erfüllt.** Pfeiler Mitte z −45 → `Island_A_4 und Pillar_A_Mitte: Abstand 21.2`
+  (jetzt genau gerechnet, früher mit der Hüllbox 18.4). Tiefbahn Y 90 → `Row3_1 … 5.4`. Achsturm x 3 → `Mittelpunkt 3.00`.
+  Zusätzlich Bounds 330 und Insel x −5: je eine Meldung.
+- Keine Errors/Warnings ausser den absichtlichen: **erfüllt.** Nur die bekannten Meldungen (PlayerModule Infinite Yield
+  aus MovementState, ContentId 203785492, Assistant-Plugin).
+
+### Bewertung der Ausnahmen der Spalt-Regel (Frage der Hauptsession)
+Gemessen an der unveränderten Ringmauer:
+- **`isAttachedTo`** stellt 40 Paare frei. Gemeint sind ein Riegel und ein Segment desselben Rings, an dem er hängt,
+  bei d = 1,81 / 9,22 / 16,03 / 16,06 / 23,41. Das sind keine Schlitze. Der Riegel trifft unter 90° auf die Ringwand,
+  und die paarweise Abstandsrechnung misst die offene Innenecke zwischen Riegelseite und einem weiter entfernten
+  Segment. Die Ringwand selbst ist zusammenhängend. Die Ausnahme ist also **berechtigt**. Gefährliche Fälle direkt
+  neben einer Torkante deckt `checkSpokes` getrennt über die Daten ab (Fehlerfall θ 207 schlägt an).
+  Die Umsetzung ist aber breiter als die Begründung, siehe W2.
+- **`isBridged`** stellt 8 Paare allein frei: Kammerriegel gegen Innenriegel, d = 14,00. Die Mitte zwischen beiden liegt
+  im Mittelring, ein offener Spalt existiert nicht. Diese Ausnahme ist **sauber**: Die Paare A–C und C–B werden weiter
+  einzeln geprüft, ein echter Spalt neben dem Füllteil würde dort auffallen. Kontrolle im Harness: Eine Insel 10 über
+  dem Boden und eine Insel 13,4 vor dem Aussenring melden beide einen Spalt.
+- **Horte ganz aus der Spalt-Regel genommen**: Das **versteckt ein echtes Problem**, siehe W1.
+
+### Hat das Verschieben der Helfer die Geometrie verändert?
+Ich habe die Funktionstexte normalisiert und verglichen (alt `ArenaBuilder.planRingArcs`/`spokeHeightPieces` gegen neu
+`RingGeometry.*`). Sie sind gleich bis auf drei Punkte: (a) die Formel für den halben Winkel, `asin` statt Bogenmass,
+(b) `MirrorPlane` kommt jetzt als Parameter, (c) die Prüfung der Torbreite wurde in `buildRingWall` vorgezogen.
+`SpokeRingOverlap = 1` und `AngleTolerance = 1e-6` sind unverändert. **Ausser den Torkanten (um ca. 0,1° nach aussen)
+ändert sich nichts.** Die Segmentzahl ist **gleich geblieben**: 32/48/40/56 Ringsegmente und 194 BaseParts in
+Geometry, genau wie im T-046-Review. Die Angabe „198 statt 194 Teile“ in der Umsetzung stimmt nicht. 198 sind alle
+Nachfahren von Geometry inklusive der 4 Ring-Models (siehe K1).
+Torbreite am **gebauten** Teil nachgemessen (kleinster Eckabstand der beiden Kantensegmente im Grundriss): Innenring
+Kerntor 40,11, Seitentore 40,08, Mittelring θ 180 40,11, Aussenring Heimtor 40,09 und Flanke 40,09. Alle ≥ 40.
+
+### Mängel
+**kritisch**
+- keine
+
+**wichtig**
+- W1 `src/server/Match/ArenaValidator.luau:842` (`a.Kind ~= "Vault" and b.Kind ~= "Vault"`). Horte sind komplett aus
+  der Spalt-Regel genommen. Umfang 2 verlangt die Regel aber für jedes Paar, in dem eines der Teile ein Mauer-Bauteil
+  ist. Hort gegen Ringsegment ist so ein Paar. Der Hort ist ein kollidierender Quader (`newPart`, CanCollide true).
+  **Gegenprobe:** Mit `VaultOffset = (108, −56, 0)` steht der Hort 5 Studs neben dem Mittelring, ein klassischer
+  Klemm-Spalt auf Bodenhöhe (Tieftore Y 100–140 sind Fluglinie). Ergebnis: **kein Fehler.**
+  Im heutigen Layout liegen 18 Studs Luft zwischen Hort und beiden Mauern (Hort 10 breit, Gang 56). Das ist ein
+  Konflikt, den die Prüfung aufdecken sollte. Laut Task heisst das: Wert korrigieren, begründen und dokumentieren,
+  oder an den Planner geben. Die Regel stillschweigend aufzuweichen ist keine Lösung. Die Entscheidung steht nur unter
+  „Entscheidungen“, nicht in den Planner-Notizen.
+  **Vorschlag:** Hort-gegen-Mauer-Paare (Kind "Wall") wieder in die Spalt-Regel nehmen. Hort gegen den Boden bleibt
+  über `ContactTolerance` erlaubt, Hort gegen alte Bauteile ≥ `MinObstacleGap`. Den 18-Studs-Fall entscheidet der
+  Planner im GDD, z. B. Hort-Masse oder Lage ändern oder einen eigenen Datenwert festlegen (etwa einen Mindestabstand
+  Hort↔Mauer in `Ringwall.luau`). Die Prüfung nutzt dann diesen Wert, statt den Hort auszunehmen. Danach einen
+  Fehlerfall „Hort 5 neben Mauer“ in die Testanleitung aufnehmen.
+- W2 `src/server/Match/ArenaValidator.luau:504-513, 848-849` (`isAttachedTo`). Die Begründung lautet „Riegel gegen den
+  Ring, an dem er hängt“. Die Umsetzung gilt aber für **jedes** feste Teil: Ein alter Pfeiler oder eine Insel, die
+  einen Ring an einer Stelle berührt, ist damit gegen alle Segmente dieses Rings von der Spalt-Regel befreit.
+  Ein Beispiel ist ein Teil, das die Wand neben einem Fenster berührt und 10 Studs unter dem Fenstersturz endet.
+  **Vorschlag:** Die Ausnahme auf Teile mit `Kind == "Wall"` aus Riegel-Gruppen (`Spoke_`/`CenterSpoke_`) beschränken.
+  Ausserdem die gemessenen Zahlen (Innenecke 90°, 1,8 bis 23,4) im Kommentar festhalten.
+
+**klein**
+- K1 Umsetzung/Planner-Notizen: „Geometry 198 statt 194 Teile“ und „Segmentzahl ändert sich leicht“ sind falsch
+  (siehe oben). Die Zahlen korrigieren: 194 BaseParts wie in T-046, 198 nur mit den Models gezählt.
+- K2 `src/server/Match/ArenaValidator.luau:888-893`: „Hort liegt in den Bounds“ prüft nur die Hort-Mitte. Besser alle
+  Ecken des Hort-Quaders gegen `BoundsRadius` bzw. die Box prüfen, oder die Abweichung im Task festhalten.
+- K3 `src/server/Match/ArenaValidator.luau:334-341`: Windtor-Segmente laufen weiter als Hüllbox. Umfang 1 verlangt
+  „dieselbe Rechnung“ auch fürs Windtor. Das ist konservativ, also eher ein falscher Alarm als ein übersehener Fehler,
+  und dokumentiert. Für T-048/T-050 im Blick behalten.
+- K4 `src/server/Match/ArenaValidator.luau:20` `PLANE_JOINT_TOLERANCE = 2`: Gemessen sind ca. 1,4. Der Wert ist besser
+  aus Dicke und Segmentwinkel herzuleiten oder enger zu setzen (z. B. 1,5), damit echte Überstände nicht durchrutschen.
+- K5 `src/server/Match/ArenaValidator.luau:531, 534` `(… :: any)[axisIndex]`: Das umgeht `--!strict`. Besser
+  `if layout.MirrorPlane == "X" then v.X else v.Y` ohne `any`.
+
+### Regeln, Sicherheit, Robustheit, Scope, IP
+- `--!strict` ist gesetzt, keine deprecated APIs, Konstanten benannt, Services oben. Ownership eingehalten: nur
+  `src/server/Match/` und eine Zeile in `src/shared/Data/Arenas/ArenaLayout.luau`. Die Shared-Änderung
+  (`DefaultContactTolerance`) muss im PR-Text stehen. Patricks Bereiche sind unberührt.
+- Keine Remotes, keine Client-Eingaben: Für die Sicherheit nicht relevant. Die Prüfung läuft einmal beim Bauen, ohne
+  Connections und ohne Schleifen ohne Ende. Robustheit gegen Spieler-Ereignisse spielt hier keine Rolle.
+- Scope: nichts über den Task hinaus. Die Torbreite als Sehne und die Spiegelachsen-Prüfung kommen aus dem
+  T-046-Review und sind begründet.
+- IP: keine Original-Namen oder -Inhalte.
