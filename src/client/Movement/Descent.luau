@@ -132,6 +132,12 @@ function Descent.Provider(dt: number, _inputTarget: Vector3, _inputMaxRate: numb
 	local sailSpeed = Vector2.new(config.HorizontalSpeed, config.SinkSpeed).Magnitude
 	local velocity = FlightController.GetVelocity()
 	local speed = velocity.Magnitude
+	-- Haken (T-007): Waehrend eines Hakens und seines Auslaufs zaehlt nur das Tempo ohne Haken (Grundtempo + gehaltener Schwung),
+	-- sonst waere das Haken-Tempo der Ausgangswert fuer den Sturzflug (Momentum.DiveSpeed) und der Haken wuerde Sturz-Tempo erzeugen.
+	local dashHeldSpeed = FlightController.GetDashHeldSpeed()
+	if dashHeldSpeed ~= nil then
+		speed = math.min(speed, dashHeldSpeed)
+	end
 	local aboveSail = speed > sailSpeed + SPEED_EPSILON
 	local diving = move.Z >= config.InputThreshold
 	local braking = move.Z <= -config.InputThreshold

@@ -37,7 +37,11 @@ local FlightController = {}
 export type State = string
 
 -- Schwung, auf den ein Override-Auslauf zurueckkehrt (T-004 Schub): Ueberschuss ueber Move.BaseSpeed in `direction`.
-type ExitHold = { direction: Vector3, excess: number }
+-- keepRate (Haken, T-007): Der Auslauf behaelt seine eigene Rate auch bei einem Zustandswechsel (RetargetBoostExit) und der Schwung
+-- wird dort nicht neu auf die aktuelle Richtung bezogen (er ist schon um Dash.ExcessLoss gemindert und zeigt in die Schwung-Richtung).
+type ExitHold = { direction: Vector3, excess: number, keepRate: boolean?, heldSpeed: number? }
+-- Optionen fuer das Ende eines Overrides mit gemerktem Schwung (SetSpeedOverride, T-007).
+export type EndOptions = { direction: Vector3?, keepRate: boolean?, heldSpeed: number? }
 
 -- Vorgabe eines Zustands-Moduls pro Frame (siehe SetTargetProvider).
 export type TargetSpec = {
@@ -556,14 +560,19 @@ end
 -- Parameter das Eingabeziel. Zustands-Ziele (Segelabstieg) haben Vorrang; dort gilt endExcess nicht.
 -- K5-VERTRAG (T-106): Ohne `endRate` laeuft ein Override ueber das Ueberschuss-Regime aus (110 -> 85 in 1 s, danach bis zu
 -- 5 s Schwung bis 60). Manoever, die keinen Schwung aufbauen duerfen (Schub, Haken), MUESSEN `endRate` uebergeben.
+-- `endOptions` (nur mit `endExcess`, T-007 Haken): `direction` = Richtung des gemerkten Schwungs fuer den Auslauf (Standard: die
+-- Override-Richtung; der Haken kehrt so in die vorherige Schwung-Richtung zurueck, nicht in die Haken-Richtung); `keepRate` = der
+-- Auslauf behaelt `endRate` auch bei einem Zustandswechsel, und der Segelabstieg deckelt waehrenddessen sein Sturz-Ziel auf den
+-- gehaltenen Schwung (GetDashHeldSpeed); `heldSpeed` = Tempo (Studs/s) ohne Haken fuer diesen Deckel (Standard: Grundtempo + endExcess).
 -- Ein neuer Aufruf ersetzt einen laufenden Override. Gibt false zurueck, wenn kein Charakter aktiv ist oder ein
--- Argument ungueltig ist (NaN/unendlich, speed < 0, duration <= 0, endRate <= 0, endExcess < 0 oder ohne endRate).
+-- Argument ungueltig ist (NaN/unendlich, speed < 0, duration <= 0, endRate <= 0, endExcess < 0, ohne endRate oder endOptions ohne endExcess).
 function FlightController.SetSpeedOverride(
 	speed: number,
 	duration: number,
 	direction: Vector3?,
 	endRate: number?,
-	endExcess: number?
+	endExcess: number?,
+	endOptions: EndOptions?
 ): boolean
 	local current = session
 	if current == nil or not current.active then
@@ -582,6 +591,18 @@ function FlightController.SetSpeedOverride(
 		return false
 	end
 
+	if endOptions ~= nil then
+		local optionDirection = endOptions.direction
+		local optionSpeed = endOptions.heldSpeed
+		if
+			endExcess == nil
+			or (optionDirection ~= nil and not isFiniteVector(optionDirection))
+			or (optionSpeed ~= nil and not (isFinite(optionSpeed) and optionSpeed >= 0))
+		then
+			return false
+		end
+	end
+
 	local dir: Vector3
 	if direction and direction.Magnitude > DIRECTION_EPSILON then
 		dir = direction.Unit
@@ -591,7 +612,18 @@ function FlightController.SetSpeedOverride(
 		local camera = workspace.CurrentCamera
 		dir = if camera then camera.CFrame.LookVector else current.facing
 	end
-	local hold: ExitHold? = if endExcess ~= nil then { direction = dir, excess = endExcess } else nil
+	local holdDirection = dir
+	if endOptions ~= nil and endOptions.direction ~= nil and endOptions.direction.Magnitude > DIRECTION_EPSILON then
+		holdDirection = endOptions.direction.Unit
+	end
+	local hold: ExitHold? = if endExcess ~= nil
+		then {
+			direction = holdDirection,
+			excess = endExcess,
+			keepRate = endOptions ~= nil and endOptions.keepRate == true,
+			heldSpeed = if endOptions ~= nil then endOptions.heldSpeed else nil,
+		}
+		else nil
 	current.override = { velocity = dir * speed, expiresAt = os.clock() + duration, endRate = endRate, hold = hold, fresh = true }
 	current.exitRate = nil
 	return true
@@ -630,7 +662,8 @@ function FlightController.RetargetBoostExit(endRate: number): boolean
 	-- Schwungs ab, kostet das Ueberschuss wie eine Kurve (Momentum.TurnExcessLossPerRad), nicht mehr gratis alte Richtung.
 	local function retarget(hold: ExitHold): ExitHold
 		local velocity = current.currentVelocity
-		if hold.excess <= 0 or velocity.Magnitude < DIRECTION_EPSILON then
+		-- Haken (keepRate): Der Schwung zeigt schon in die Schwung-Richtung und ist gemindert; die Haken-Richtung zaehlt nicht.
+		if hold.keepRate or hold.excess <= 0 or velocity.Magnitude < DIRECTION_EPSILON then
 			return hold
 		end
 		local direction = velocity.Unit
@@ -641,13 +674,15 @@ function FlightController.RetargetBoostExit(endRate: number): boolean
 	if override and override.hold then
 		current.override = nil
 		current.exitHold = retarget(override.hold)
-		current.exitRate = endRate
+		current.exitRate = if override.hold.keepRate then override.endRate or endRate else endRate
 		return true
 	end
 	local exitHold = current.exitHold
 	if current.exitRate ~= nil and exitHold ~= nil then
 		current.exitHold = retarget(exitHold)
-		current.exitRate = endRate
+		if not exitHold.keepRate then
+			current.exitRate = endRate
+		end
 		return true
 	end
 	return false
@@ -698,6 +733,28 @@ function FlightController.GetHeldMomentum(): (number, Vector3)
 	local velocity = if pending then pending.velocity else current.currentVelocity
 	local direction = if velocity.Magnitude > DIRECTION_EPSILON then velocity.Unit else Vector3.zero
 	return Momentum.GetExcess(velocity), direction
+end
+
+-- true, solange ein Tempo-Override laeuft (Schub, Haken, Debug). Ohne Charakter false. Der Haken (T-007) prueft damit, ob sein Stoss
+-- noch laeuft (Kehre, Schub oder Bremse koennen ihn vorzeitig beenden).
+function FlightController.IsSpeedOverrideActive(): boolean
+	return session ~= nil and session.override ~= nil
+end
+
+-- Haken (T-007): Solange ein Haken-Override oder sein Auslauf (keepRate) laeuft, das Tempo, das ohne den Haken galt:
+-- Move.BaseSpeed + gehaltener Schwung. Sonst nil. Der Segelabstieg deckelt damit sein Sturz-Ziel (sonst waere das Haken-Tempo im
+-- Sturzflug der Ausgangswert fuer Momentum.DiveSpeed und der Haken wuerde Sturz-Tempo erzeugen).
+function FlightController.GetDashHeldSpeed(): number?
+	local current = session
+	if current == nil then
+		return nil
+	end
+	local override = current.override
+	local hold = if override then override.hold elseif current.exitRate ~= nil then current.exitHold else nil
+	if hold and hold.keepRate then
+		return hold.heldSpeed or (FlightConfig.Move.BaseSpeed + hold.excess)
+	end
+	return nil
 end
 
 -- Normierte Richtung der aktuellen Bewegungseingabe (kamerarelativ, 3D wie im Flug); Nullvektor ohne Eingabe.
@@ -828,7 +885,7 @@ function FlightController.TurnVelocity(angle: number, excessFactor: number): (bo
 	end
 	local rotation = CFrame.Angles(0, -angle, 0)
 	local function turnedHold(hold: ExitHold): ExitHold
-		return { direction = rotation:VectorToWorldSpace(hold.direction), excess = hold.excess * excessFactor }
+		return { direction = rotation:VectorToWorldSpace(hold.direction), excess = hold.excess * excessFactor, keepRate = hold.keepRate, heldSpeed = hold.heldSpeed }
 	end
 	local override = current.override
 	local boostEnded = false
@@ -946,7 +1003,7 @@ function FlightController.SetActive(active: boolean, label: string, initialVeloc
 		current.pendingInstant = nil
 		current.override = nil
 		current.exitRate = nil
-		current.exitHold = nil
+		current.exitHold = nil -- kein Rest-Schwung ueber den Zustandswechsel (Review K-R2-2, T-004)
 		current.brakeRate = nil
 		current.blend = nil
 		current.accel = 0

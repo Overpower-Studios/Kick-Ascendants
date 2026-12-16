@@ -131,6 +131,11 @@ local function onSession(active: boolean, humanoid: Humanoid?, root: BasePart?)
 	lastTurnAt = -math.huge
 end
 
+-- true, solange die Kehre dreht (der Haken, T-007, startet waehrend einer Kehre nicht: die Kehre wuerde ihn sofort beenden).
+function BrakeAndTurn.IsTurning(): boolean
+	return turn ~= nil
+end
+
 -- Einmal starten (init.client, nach Boost.Start und vor FlightController.Start, damit der Session-Rueckruf die erste Session sieht).
 function BrakeAndTurn.Start()
 	if started then

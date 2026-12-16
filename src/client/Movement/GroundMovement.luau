@@ -210,7 +210,18 @@ local function step(dt: number)
 	end
 	constraint.Enabled = true
 	-- Kraftgrenze pro Masse (Walk.MaxForce): die Constraint drueckt nie haerter als noetig gegen Waende/Gegner.
-	constraint.MaxForce = currentRoot.AssemblyMass * FlightConfig.Walk.MaxForce
+	-- Ein Auslauf mit hoher Rate (Haken: Dash.EndDecel 450 > Walk.MaxForce) braucht mehr Kraft zum BREMSEN, sonst hinkt das Ist dem
+	-- Soll hinterher, die Blockade-Erkennung greift und der Auslauf dauert mehrfach so lang. Die Anhebung gilt nur dann: waehrend
+	-- eines Auslaufs UND solange das Ist in Bewegungsrichtung mindestens so schnell ist wie das Soll. Liegt das Soll ueber dem Ist
+	-- (Gegner, Teil, Wand im Weg), gilt Walk.MaxForce, die Constraint schiebt nie haerter als sonst.
+	local forcePerMass = FlightConfig.Walk.MaxForce
+	if exitRate ~= nil and velocity.Magnitude > SPEED_EPSILON then
+		local along = actualHorizontal(currentRoot):Dot(velocity.Unit)
+		if along >= velocity.Magnitude then
+			forcePerMass = math.max(forcePerMass, exitRate * FlightConfig.Walk.ExitForceHeadroom)
+		end
+	end
+	constraint.MaxForce = currentRoot.AssemblyMass * forcePerMass
 
 	local config = FlightConfig.Walk
 	local walk = config.Speed * speedMultiplier
@@ -401,6 +412,23 @@ function GroundMovement.SetImpulse(speed: number, direction: Vector3?, duration:
 	override = { velocity = clamped, expiresAt = os.clock() + duration, endRate = endRate, fresh = true }
 	exitRate = nil
 	return true
+end
+
+-- Setzt die Auslauf-Rate fuer den Abbau des waagrechten Tempos ueber Walk.Speed (Haken, T-007): Landen waehrend eines Luft-Hakens.
+-- Das Tempo selbst bleibt unveraendert (kein Sprung, GDD F22); es laeuft ab hier stetig mit `endRate` auf Walk.Speed aus. Gibt false
+-- ausserhalb von Ground oder bei ungueltiger Rate zurueck.
+function GroundMovement.SetExitRate(endRate: number): boolean
+	if not active or not (endRate == endRate and endRate > 0 and endRate < math.huge) then
+		return false
+	end
+	exitRate = endRate
+	return true
+end
+
+-- true, solange ein Impuls mit Dauer (SetImpulse) haelt. Der Haken (T-007) prueft damit, ob sein Stoss noch laeuft (Sitzen, Ragdoll
+-- verwerfen den Impuls).
+function GroundMovement.IsImpulseActive(): boolean
+	return active and override ~= nil
 end
 
 -- true, wenn ein Impuls jetzt wirken wuerde (Ground aktiv, Humanoid nicht sitzend/kletternd/ragdoll; gleiche Bedingung wie in
