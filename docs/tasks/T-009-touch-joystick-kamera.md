@@ -1,6 +1,6 @@
 # T-009: Touch – dynamischer Joystick und Kamera-Ziehen
 
-- **Status:** in-arbeit
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-009-touch-joystick
 - **Abhängig von:** T-003, T-101 (Bodengang; Standard-Controls dort bereits deaktiviert)
@@ -252,3 +252,61 @@ IP: keine Original-Namen oder -Inhalte.
   ist veraltet. In den Planner-Notizen fehlt der Hinweis für Fabian (T-036, U4), dass „Tipp auf Teamscores“ ein
   `TextButton`/`Active` sein muss, sonst startet der Tipp auf der linken Hälfte der Teamscores einen Joystick und auf der
   rechten ein Kamera-Ziehen. **Lösung:** Kommentar auf „T-010, …“ kürzen und die Notiz ergänzen.
+
+### Review Runde 2 (2026-12-16)
+Urteil: **FREIGEGEBEN mit Auflagen** (Playtest im Emulator und am Gerät steht aus, siehe Auflagen)
+
+Geprüft: `git diff ce2df7f 5168581` (alle 5 Dateien) und `rojo build` (erfolgreich). `git merge-tree --write-tree origin/main HEAD`
+(origin/main = 0f8dcad) ergibt rc=0, Tree 817eeac. Das Merge-Ergebnis von `init.client.luau` und `FlightCamera.luau` habe ich
+mir angesehen. Weiterhin kein Playtest möglich (kein Studio-MCP, kein Gerät).
+
+#### Mängel aus Runde 1
+| Mangel | Ergebnis | Begründung |
+|---|---|---|
+| M1 Rand-Auslenkung | behoben | Die Auslenkung wird jetzt gegen `touchOrigin` (echter Aufsetzpunkt) gerechnet. Nur `visualOrigin` wird geklemmt, der Griff liegt bei `visualOrigin + offset × radius`. Beim Aufsetzen ist die Auslenkung 0. Die doppelte Rechnung ist entfallen, `beginJoystick` ruft `updateJoystick`. Prüfschritt 3b ist ergänzt |
+| M2 Maus-Echo | behoben | `MouseButton*` schaltet nur dann nicht von Touch weg, wenn Touch schon aktiv ist und außerdem gilt: Gerät ohne Maus, oder ein Finger liegt auf, oder das letzte Touch-Ereignis ist höchstens `TouchMouseEchoWindow` (0,5 s, in InputConfig, mit Assert) her. Bei Quelle Tastatur oder Gamepad liefert `isTouchEcho` false, der T-008-Pfad ist also unverändert. Echte Tasten schalten immer um. `touchesDown` wird in Began und Ended gezählt, unabhängig von `gameProcessed` und damit symmetrisch, und bei Fokusverlust zurückgesetzt. Prüfschritt 3d ist ergänzt |
+| M3 Zeiger unter Touch | behoben | `isMouseNeededByUi` gibt bei Touch true zurück. Dadurch bleibt der Zeiger frei, es wird kein `GetMouseDelta` gelesen und `settleFrames` wird zurückgesetzt, also kein Sprung beim Wechsel zurück zur Tastatur. **Nach dem Merge mit main:** `update` prüft `current.freeMouse or isMouseNeededByUi(...)`. Der Touch-Zweig greift damit unabhängig von `freeMouse` (ODER-Verknüpfung), und Alt-Toggle und Touch stören sich nicht. Im Merge-Ergebnis steckt der Touch-Zweig unverändert in `isMouseNeededByUi` (Zeile 71). Die Requires (CameraConfig, InputConfig, FlightConfig, FlightInput) sind vollständig und nicht doppelt. Prüfschritt 3c ist ergänzt |
+| M4 Tod | behoben | `watchDeath` verbindet bei `CharacterAdded` (und einmal für den aktuellen Charakter) `Humanoid.Died` mit `releaseAll`. Die alte Verbindung wird getrennt, `Stop()` trennt ebenfalls. Der Guard `started and player.Character == character` greift nach dem Warten. Prüfschritt 14 ist korrigiert |
+| M5 Merge-Konflikt | **meine Fehleinschätzung, zurückgezogen** | `git merge-tree` meldet rc=0. Im Merge-Ergebnis von `init.client.luau` stehen alle Requires und Starts beider Seiten, `TouchJoystick.Start()` als letzte Zeile. Meine statische Einschätzung aus Runde 1 war falsch |
+| M6 Safe-Area | dokumentiert | Steht im Modulkopf und in Prüfschritt 3. Die Auslenkung ist davon nicht betroffen, nur die Optik |
+| M7 Doppelung/Zeilenlänge | behoben | Der Code ist entdoppelt. Zwei Kommentarzeilen sind noch über 120 Zeichen lang (siehe N4) |
+| M8 Kommentar/Planner-Notiz | behoben | Der Kopfkommentar ist gekürzt, die Notiz zu T-036/U4 steht in den Planner-Notizen |
+
+#### Bewertung Echo-Fenster auf dem Touch-Laptop (M2)
+Auf einem Gerät mit Touch und Maus gilt `TouchEnabled and not MouseEnabled` nicht, dort entscheiden nur der Fingerzähler und
+das Fenster. Blockiert wird lediglich der **Quellenwechsel** durch einen Mausklick in den ersten 0,5 s nach dem letzten Touch
+oder während ein Finger aufliegt. Der Klick selbst geht nicht verloren (`pressedAction` läuft weiter, die Maustasten sind ohnehin
+für den Kampf reserviert). Mausbewegung schaltet die Quelle nie um. Bis zum nächsten Klick nach Ablauf des Fensters oder bis
+zum ersten Tastendruck bleibt der Zeiger deshalb frei und die Maus dreht die Kamera nicht. Wer vom Touchscreen zur Maus
+greift, braucht dafür kaum weniger als 0,5 s. Im schlimmsten Fall ist ein zweiter Klick nötig. Das ist **vertretbar und nur
+kosmetisch**. Ein echtes Risiko entstünde nur, wenn ein `InputEnded` für einen Touch ausbliebe, dann bliebe `touchesDown` > 0. Das fängt
+nur der Fokusverlust ab. Tastatur und Gamepad schalten trotzdem um, deshalb gibt es kein Festsitzen.
+
+#### Regressionen
+Keine gefunden. Die Tastatur- und Gamepad-Pfade aus T-008 sind unverändert: `Keyboard` schaltet direkt um,
+`MouseButton` schaltet von Tastatur und Gamepad aus wie bisher um, Trigger und Sticks sind unangetastet. Das neue
+`InputEnded`-Early-Return gilt nur für `Touch`. FlightCamera ändert sich bei Quelle Tastatur oder Gamepad nicht. A1, W2–W5,
+K1, T-103, T-105 und die Regeln aus T-004/T-006/T-007/T-011 sind nicht berührt (keine Änderung an FlightController,
+MovementState, Boost, Dash, BrakeAndTurn, Descent, FlightConfig. Es wird nur `FlightConfig.Setup.CharacterWaitTimeout` gelesen,
+und das existiert). `--!strict`, keine Magic Numbers, Ownership und IP sind in Ordnung.
+
+#### Offene Punkte (nur kosmetisch)
+- **N1** – `src/client/Movement/FlightInput.luau:127-136` – Touch-Laptop: Ein Mausklick innerhalb von 0,5 s nach einem Touch
+  schaltet nicht auf Tastatur um (siehe Bewertung oben). Optional `TouchMouseEchoWindow` nach dem Gerätetest senken.
+- **N2** – `src/client/Movement/TouchJoystick.luau:198-208,247-250` – Theoretischer Wettlauf: Laufen der erste `watchDeath`
+  (per `task.spawn`) und der von `CharacterAdded` für denselben Charakter gleichzeitig durch das Warten, entstehen zwei
+  Died-Verbindungen, von denen nur eine in `diedConnection` steht. Die zweite ruft nur zusätzlich das idempotente `releaseAll`
+  auf und verschwindet mit dem Humanoid. Harmlos. Optional nach dem Warten noch einmal `diedConnection` trennen.
+- **N3** – `src/client/Movement/TouchJoystick.luau:152` – Zwischen Tod und Respawn kann ein neuer Touch wieder einen Joystick
+  einblenden, und Kamera-Ziehen sammelt sich an, wird aber bei `CharacterRemoving` geleert. Optional `onInputBegan` bei
+  totem Humanoid ignorieren.
+- **N4** – `src/client/Movement/TouchJoystick.luau:12,197` – Zwei Kommentarzeilen über 120 Zeichen.
+- **N5** – `src/client/Camera/FlightCamera.luau:71` – Der Name `isMouseNeededByUi` passt für den Touch-Fall nicht mehr ganz.
+  Optional in `isMouseFreeNeeded` umbenennen.
+
+#### Auflagen
+1. Vor dem Merge (oder als erste Prüfung danach) die Prüfanleitung im Studio-Emulator durchgehen, vor allem 3, 3b, 3c, 3d, 7, 12
+   und 14. Auch die Grundannahmen klären: Koordinatenraum, MouseButton-Echo, Zeigersperre im Emulator.
+2. Am echten Gerät Schritt 18 und 19 prüfen (Multitouch, Notch, Hintergrund, dritter Finger) und den Befund zur
+   Empfindlichkeit von 0,4 °/px als Tuning-Notiz festhalten.
+3. Im PR-Text die shared-Änderung an `InputConfig.luau` nennen, inklusive des neuen `TouchMouseEchoWindow`.
