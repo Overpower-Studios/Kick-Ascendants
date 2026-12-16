@@ -23,6 +23,15 @@ export type ScoreboardConfig = {
 	DebugFillRows: number, -- nur Studio: jedes Team mit Platzhalterzeilen auf diese Anzahl auffuellen (0 = aus)
 }
 
+export type MinimapConfig = {
+	ShowArenaShapes: boolean, -- Umrisse der Karte (T-044) unter den Markern
+	ShapeColor: Color3, -- Platzhalter, finale Farbe nach M5
+	ShapeTransparencyLow: number, -- Transparenz auf Hoehe Bounds.Min.Y (dunkel)
+	ShapeTransparencyHigh: number, -- Transparenz auf Hoehe Bounds.Max.Y (hell)
+	MinShapePx: number, -- Mindestgroesse eines Umrisses in px
+	BeaconStrokePx: number, -- Randstaerke der Leuchtfeuer in Teamfarbe
+}
+
 export type ResultConfig = {
 	TableMaxWidth: number, -- virtuelle px, Gesamtbreite der Tabellen im Ergebnis-Bildschirm im Querformat
 	BestRowStroke: number, -- virtuelle px, Rahmen der Zeile des besten Spielers
@@ -46,6 +55,7 @@ export type OverheadConfig = {
 export type HudConfig = {
 	Health: HealthConfig,
 	Scoreboard: ScoreboardConfig,
+	Minimap: MinimapConfig,
 	Result: ResultConfig,
 	Respawn: RespawnConfig,
 	Overhead: OverheadConfig,
@@ -70,6 +80,15 @@ local config: HudConfig = {
 		NameMaxChars = 16,
 		ShowCombatColumns = false,
 		DebugFillRows = 0,
+	},
+
+	Minimap = {
+		ShowArenaShapes = true,
+		ShapeColor = Color3.fromRGB(190, 190, 195),
+		ShapeTransparencyLow = 0.75,
+		ShapeTransparencyHigh = 0.35,
+		MinShapePx = 3,
+		BeaconStrokePx = 1,
 	},
 
 	Result = {

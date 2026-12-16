@@ -1,6 +1,6 @@
 # T-044: Minimap zeigt die Umrisse der Karte
 
-- **Status:** geplant
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-044-minimap-arena-umrisse
 - **Abhängig von:** T-040 (Layout-Daten, `Active.luau`). Windtor und Leuchtfeuer erscheinen, sobald T-043 gemerged
@@ -69,10 +69,65 @@ In `src/shared/Data/HudConfig.luau`, Abschnitt `Minimap`:
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+### Geänderte Dateien
+- `src/client/UI/Minimap.luau`: Container `ArenaShapes` (ZIndex 0, unter allen Markern) mit statischen Umriss-Frames, einmal in `buildGui` erzeugt (`buildShapes`); Position/Grösse in `placeShapes` (nur bei Resize und wenn `flipped` wechselt, über `toScale`, also mit Randklemmung und 180°-Drehung). Insel/Spawn/Plattform = Rechteck, Pfeiler/Achsturm/Leuchtfeuer = Kreis, Windtor = schmales Rechteck. Achsturm: ein Kreis in Plattformgrösse (Zylinder-Plattform). Transparenz linear nach Oberkante zwischen Bounds.Min.Y und Max.Y. Leuchtfeuer mit `UIStroke` in Teamfarbe.
+- `src/shared/Data/HudConfig.luau` (shared): neuer Abschnitt `Minimap` (ShowArenaShapes, ShapeColor, ShapeTransparencyLow/High, MinShapePx, BeaconStrokePx).
+
+### Test (Studio-Playtest, 1 Client, Rojo-Sync bestätigt)
+- Zählung im PlayerGui (Minimap > Map > ArenaShapes): Island=8, Pillar=8, PillarPlatform(Hochwarte)=2, Spawn=2, CenterPiece(Achsturm)=1, Ring=2, Beacon=2. **erfüllt**
+- Lage: Hortinsel u=0,13 / Achsturm u=0,50 v=0,50 (Kartenmitte); Beacons am linken/rechten Rand (u 0,01/0,99, geklemmt). Hort-Marker und Tiefbahn-Kristalle nutzen dieselbe `toScale`-Umrechnung. Nur numerisch geprüft, kein Screenshot. **teilweise erfüllt**
+- Helligkeit: Hochwarte-Plattform Transparenz 0,40 gegen Hortinsel 0,69 (also heller). **erfüllt (Werte)**
+- Marker über Umrissen: Container ZIndex 0, Marker ZIndex >= 1. Nicht visuell geprüft. **nicht visuell geprüft**
+- Console: keine neuen Errors/Warnings (nur bestehende Hinweise: PlayerModule-Infinite-Yield, ContentId, Assistant-Plugin).
+- **Nicht geprüft:** 2 Clients/Team B (Drehung nur per Code über `toScale`/`flipped`), `ShowArenaShapes=false` (Code überspringt den Container), FPS-Vergleich, Device-Emulator quer/hochkant (Umrisse liegen im `ClipsDescendants`-Kartenrahmen, Grössen mind. MinShapePx).
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->
 
 ## Review
 <!-- reviewer -->
+
+## Review (2026-12-16)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff feature/T-043-landmarken-windtor...HEAD` (Minimap.luau, HudConfig.luau, Task-Datei), Playtest in Studio
+(1 Client, Rojo-Sync per Source-Vergleich bestätigt), Teamwechsel zur Laufzeit (Rot -> Blau) für die Drehung.
+
+### Akzeptanzkriterien
+- Anzahl Umrisse: **erfüllt.** PlayerGui > Minimap > Map > ArenaShapes: Island 8, Pillar 8, PillarPlatform 2, Spawn 2,
+  CenterPiece 1, Ring 2, Beacon 2.
+- Lage: **erfüllt.** Hort-Marker u=0,132/v=0,5 liegt genau auf der Hortinsel (u=0,132), Achsturm u=v=0,5. Tiefbahn-Kristalle
+  liegen über der Tiefbahn-Insel; der erste Kristall der Reihe (x -170) liegt laut Daten 5 Studs neben der Inselkante
+  (x -165), das ist eine Eigenschaft des Layouts, nicht des Codes.
+- Helligkeit: **erfüllt.** Hochwarte-Plattform Transparenz 0,40, Hortinsel 0,69. Im Screenshot sichtbar.
+- Team A/B: **erfüllt** (Laufzeit-Teamwechsel statt 2 Clients). Nach Wechsel auf Blau liegt der blaue Hort-Marker
+  (u=0,132) auf der gespiegelten Hortinsel, blaues Leuchtfeuer links, Windtor v 0,824 -> 0,176. Screenshot bestätigt.
+- Marker über Umrissen: **erfüllt (mit Vorbehalt, siehe Mangel 1).** Test mit allen Umrissen deckend rot: Kristall-,
+  Hort- und Spieler-Marker bleiben sichtbar darüber.
+- `ShowArenaShapes = false`: **erfüllt per Code-Lesung**, nicht im Playtest umgeschaltet (Container wird nicht gebaut,
+  `shapes` bleibt leer, `placeShapes` ist dann ein No-op).
+- FPS: **erfüllt.** RenderStepped-Messung je 2 x 3 s mit Container sichtbar/unsichtbar: 60,0 / 60,0 FPS (am Cap, kein Unterschied).
+- Device-Emulator Phone quer: **nicht prüfbar** über MCP. Indizien: alle 27 Frames liegen bei 254x127 px vollständig im
+  Rahmen, Karte hat `ClipsDescendants`, `toScale` klemmt mit Rand. Bitte vor Merge einmal manuell im Emulator ansehen.
+- Console: **erfüllt.** Nur bekannte Altmeldungen (PlayerModule-Infinite-Yield, ContentId, Assistant-Plugin).
+
+### Regeln (CLAUDE.md)
+Ownership ok (UI = Fabian, HudConfig shared, im Task genannt). `--!strict`, keine deprecated APIs, keine neuen Remotes,
+keine neuen Connections (kein Leak; Stop zerstört die GUI, Neustart baut `shapes` neu). Werte in HudConfig. Scope eingehalten.
+Keine IP-Probleme (Platzhalter-Formen, eigene Namen).
+
+### Mängel
+**kritisch:** keine
+**wichtig:** keine
+**klein:**
+- src/client/UI/Minimap.luau:67-68 – Die ScreenGui läuft mit `ZIndexBehavior.Global` (im Playtest gelesen). Dort zählt
+  der ZIndex des Containers (0) nicht, die Umrisse (ZIndex 1) haben denselben ZIndex wie Kristall-Marker (Default 1) und
+  der Divider. Dass Kristalle oben liegen, hängt nur an der Baum-Reihenfolge; der Kommentar „Container liegt unter allen
+  Markern und dem Divider“ stimmt nicht (der Achsturm-Kreis überdeckt den Divider). – `SHAPE_ZINDEX = 0` setzen (oder
+  `screen.ZIndexBehavior = Sibling` explizit) und Kommentar anpassen.
+- src/client/UI/Minimap.luau:409 (`placeShapes`) – Randklemmung nutzt `math.max(w, h)` für beide Achsen. Bei aktuellen
+  Daten folgenlos; ein langes Teil nahe dem Rand würde aber auch auf der kurzen Achse nach innen verschoben. – Marge pro
+  Achse getrennt (w für u, h für v) rechnen.
+- src/client/UI/Minimap.luau:422 (`addPillar`) – Parameter `pillar: any` umgeht `--!strict`. – `ArenaLayout.Pillar` verwenden.
+- Farbe der Leuchtfeuer-Ränder kommt aus `ActiveArena.Teams.X.Color` (200,60,60), Hort-Marker aus `TeamColor` (205,84,75):
+  leicht unterschiedliche Rottöne. Optisch unkritisch, bei finaler Optik (A-005) vereinheitlichen.
