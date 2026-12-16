@@ -40,6 +40,8 @@ type Session = {
 }
 
 local active: Session? = nil
+-- Aktuelles Sichtfeld in Grad (T-013); bewusst ausserhalb von Session (liegt ueber Respawns, cleanup setzt zurueck)
+local currentFov: number = CameraConfig.BaseFov
 
 local function maxPitch(): number
 	return math.rad(CameraConfig.MaxPitchDegrees)
@@ -98,6 +100,19 @@ local function setCharacterHidden(current: Session, hidden: boolean)
 		end
 		current.hiddenParts = nil
 	end
+end
+
+-- FOV (T-013): Ziel = BoostFov waehrend LocalPlayer-Attribut IsBoosting, sonst BaseFov; lineare Annaeherung mit der Rate
+-- (BoostFov - BaseFov) / FovTransitionTime, nie ausserhalb [BaseFov, BoostFov]. Unabhaengig von Kollision und Mausfreigabe.
+local function updateFov(camera: Camera, dt: number)
+	local target = if player:GetAttribute(FlightConfig.Attributes.IsBoosting) == true then CameraConfig.BoostFov else CameraConfig.BaseFov
+	local step = (CameraConfig.BoostFov - CameraConfig.BaseFov) / CameraConfig.FovTransitionTime * dt
+	if currentFov < target then
+		currentFov = math.min(currentFov + step, target)
+	else
+		currentFov = math.max(currentFov - step, target)
+	end
+	camera.FieldOfView = currentFov
 end
 
 local function update(dt: number)
@@ -169,6 +184,7 @@ local function update(dt: number)
 	end
 
 	camera.CFrame = CFrame.new(position) * rotation
+	updateFov(camera, dt)
 end
 
 local function cleanup()
@@ -186,6 +202,8 @@ local function cleanup()
 	local camera = workspace.CurrentCamera
 	if camera then
 		camera.CameraType = Enum.CameraType.Custom
+		currentFov = CameraConfig.BaseFov
+		camera.FieldOfView = CameraConfig.BaseFov
 	end
 end
 
