@@ -401,6 +401,7 @@ function FlightInput.Start()
 	UserInputService.GamepadDisconnected:Connect(function(gamepad: Enum.UserInputType)
 		if gamepad == GAMEPAD then
 			resetGamepad()
+			table.clear(hasAnalog) -- naechster Controller kann digitale Trigger haben (Review T-008 R3-K2)
 		end
 	end)
 	UserInputService.WindowFocusReleased:Connect(resetGamepad)
