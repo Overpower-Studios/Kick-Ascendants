@@ -1,6 +1,6 @@
 # T-049: Minimap zeigt Ringe, Tore und Riegel
 
-- **Status:** umgesetzt
+- **Status:** in-arbeit
 - **Owner:** Fabian
 - **Branch:** feature/T-049-minimap-ringmauer
 - **Abhängig von:** T-046 (Datentypen, `RingGeometry.arcSegments`). Kann parallel zu T-047 laufen.
@@ -95,3 +95,63 @@ Ungeprüft für Review: Phone-Emulator, FPS-Vergleich, Kerntor-Durchflug, Global
 
 ## Review
 <!-- reviewer -->
+
+## Review (2026-12-16)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft: Diff `feature/T-047-layout-pruefung-mauern...3219bda`, frischer Play-Server mit `Active` lokal auf Ringwall (danach
+zurückgesetzt, nicht committet), anschliessend frischer Play-Server mit Crosswind.
+
+**Builder-Umbau (gezielt geprüft):** gleiche Geometrie wie vorher. (1) Im Edit-Kontext den alten Bau-Loop aus T-047
+(`planRingArcs` + `arcSegments`) gegen `ringWallPieces` laufen lassen: 88 Teile (Hälfte A), 0 Abweichungen in CFrame/Size/
+Reihenfolge. (2) Im Play-Server jedes `Ring_*/Seg_A_%02d` gegen den alten Loop: 88 geprüft, 0 Abweichungen, je Modell genau
+2 × Index Teile. `Geometry` = 194 Teile (176 `Seg_*`, 12 `Spoke_*`, 2 `CenterSpoke_*`, Rest Boden/Deckel/Kern), alle
+`Seg_B_*` exakt gespiegelt (0 Fehler). Validator: 197 feste Teile, ok.
+
+### Akzeptanzkriterien
+- [x] **Frame-Zählung** – erfüllt. `ArenaShapes`: Wall 152 + WallWindow 24 + SpokeGate 12 + Spoke 2 = 190 = 176 + 12 + 2 Teile.
+- [ ] **Screenshot 18 Tore / 6 Fenster / 10 Riegel / Spawn / Hort** – teilweise erfüllt. Per Abtastung der Frames im Kreis
+      auf jedem Ringradius (1°-Schritte, Kartenpixel): Innenring 6 Lücken (θ 0/70/110/180/250/290), Mittelring 6 Lücken
+      (20/90/160/200/270/340) + 6 hellere Fensterbereiche, Aussenring 6 Lücken = **18 Tore, 6 Fenster** korrekt. 10 Riegel als
+      Striche sichtbar (Screenshot, Karte zum Test auf 600 px vergrössert), Hort im Mittelgang hinter dem Heimtor, Spawn am
+      Aussenmauer-Gang. **Aber:** Die Aussenmauer hat zusätzlich 4 falsche Lücken bei θ ≈ 0° und 180° – die Mauerstücke
+      dort sind nach innen versetzt (siehe Mangel 2). Genau dort liegen Spawn-Balkon und Heimgang.
+- [x] **Lage-Plausibilität Kerntor** – erfüllt (Teleport statt Flug): Charakter bei (-132, 150, 0) → Self-Marker bei
+      Bildschirmwinkel 180,0°, Abstand 45,3 px = Innenring-Radius 45,3 px, mitten in der Kerntor-Lücke (171°–189°).
+- [x] **Team A/B** – erfüllt. Teamwechsel Rot → Blau zur Laufzeit: eigener (blauer) Hort links (u 0,167), Wand-Frames
+      gespiegelt (v 0,683 → 0,317), Rotation ±180° = gleiche Linie. Screenshot plausibel.
+- [ ] **Phone quer 130 px** – nicht prüfbar (kein Device-Emulator per MCP). Rechnerisch Dicke 3 px (`MinShapePx`). Der
+      Randversatz aus Mangel 2 wird bei 130 px grösser (Stücklänge ≈ 11 px → Klemmrand ≈ 5,5 px statt ≈ 2 px).
+- [ ] **FPS ±2 %** – nicht prüfbar per MCP; 190 statische Frames, nur bei Resize/Flip neu gesetzt – plausibel unkritisch.
+- [ ] **Crosswind wie nach T-044 + Marker über Umrissen** – **nicht erfüllt.** Marker liegen zwar über den Umrissen, aber die
+      Umrisse liegen jetzt auch **unter dem Hintergrund des Kartenpanels** und sind auf Kreuzwind kaum noch sichtbar
+      (Screenshot-Vergleich: `SHAPE_ZINDEX` 0 vs. zur Laufzeit 1 – mit 0 fast unsichtbar, mit 1 wie T-044). Siehe Mangel 1.
+- [x] **Console** – erfüllt: keine Errors/Warnings aus Minimap/Builder/Validator (nur bekannte Assistant-/ContentId-/
+      PlayerModule-Meldungen).
+
+### Mängel (nach Schwere: kritisch / wichtig / klein)
+**Wichtig**
+1. `src/client/UI/Minimap.luau:70` – `SHAPE_ZINDEX = 0` liegt bei `ZIndexBehavior.Global` unter dem Panel-Hintergrund von
+   `Map` (ZIndex 1, `PANEL_TRANSPARENCY` 0,35 → 65 % deckend). Alle Umrisse (Kreuzwind und Ringmauer) werden stark
+   abgedunkelt; Kreuzwind-Umrisse sind praktisch weg (Regression gegenüber T-044, Kriterium verfehlt). Auch die Ringmauer-
+   Wände erscheinen deutlich dunkler als `WallTransparency` 0,2. – Lösung: Umrisse auf die Ebene des Panels legen und die
+   Marker darüber heben: `SHAPE_ZINDEX = 1` (gleich `Map.ZIndex`; als Nachfahre wird er nach dem Panel gezeichnet), Container
+   ebenso 1, und alle Marker/Divider strikt > 1 – heute haben Kristall-Marker (`makeFrame("Crystal", …)`) und der Divider
+   noch ZIndex 1. Z. B. Konstante `MARKER_MIN_ZINDEX = 2` für Kristalle/Divider. Danach den T-044-Rot-Test wiederholen.
+2. `src/client/UI/Minimap.luau:522` (`placeShapes` → `toScale(shape.center, w, h)`) – die Randklemmung nutzt die
+   **ungedrehte** Frame-Grösse. Bei Mauerstücken mit Rotation ≈ ±90° ist `w` die Stücklänge und landet auf der falschen
+   Achse: Die 6 Aussenmauer-Stücke je Seite bei θ ≈ 0°/180° werden um bis zu ≈ 8 Studs (bei 247 px) nach innen geschoben
+   (gemessen: u 0,0283 statt 0,0174, Radius 340,2/344,6 statt 348). Sichtbar als eingeknickte, unterbrochene Aussenmauer
+   am Spawn. – Lösung: für gedrehte Frames die achsenparallele Hülle klemmen:
+   `bw = |w·cos r| + |h·sin r|`, `bh = |w·sin r| + |h·cos r|`, dann `toScale(center, bw, bh)`. (Alternativ Mauern gar
+   nicht klemmen – `MAP_PADDING` hält sie ohnehin in der Karte.)
+
+**Klein**
+3. `src/server/Match/ArenaBuilder.luau:194` – Zeile mit ~140 Zeichen (`for _, piece in RingGeometry.ringWallPieces(...)`);
+   wie in `Minimap.addRingWalls` umbrechen.
+4. Task-Datei, Abschnitt Umsetzung: Die Prüfung „18 Tore einzeln“ und der ZIndex-Rot-Test hätten Mangel 1 und 2 gezeigt –
+   bitte nach dem Fix beide mit Screenshot bei Originalgrösse (247 px) belegen, Phone-Emulator manuell durch einen Menschen.
+
+Kein Sicherheitsthema (rein clientseitige Anzeige, keine Remotes). `--!strict` vorhanden, keine deprecated APIs, Werte in
+`HudConfig`, keine Connections neu. Scope eingehalten (keine Vollbild-Karte/Zoom/Torzeichen). Ownership: nur Fabian-Bereich
+und `src/shared/` (im PR erwähnen). IP: keine Original-Namen oder -Inhalte.
