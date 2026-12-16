@@ -1,6 +1,6 @@
 # T-051: Kristall-Drops in der Ringmauer (Kreis-Bounds, nicht in Mauern)
 
-- **Status:** in-arbeit
+- **Status:** umgesetzt
 - **Owner:** Fabian
 - **Branch:** feature/T-051-drops-ringmauer
 - **Abhängig von:** T-046 (`BoundsRadius`, Mauern mit Tag `ArenaSolid`)
@@ -83,6 +83,23 @@ direkt auf (kein Spieler-Flug/keine Debug-Kills). Abstand je Drop unabhängig pe
 - Kriterium 4 (Erhaltung): 10 getragen + 40 im Feld, Tod an der Wand: danach 50 im Feld. OK.
 - Kriterium 5 (Kreuzwind): Drop bei (0,150,0): 10 Drops, max. Abstand 5,7 (≤ 6). OK.
 - Kriterium 6 (Console): keine Errors/Warnings durch diese Änderung; nur bekannte "Infinite yield ... PlayerModule" (Movement).
+
+
+### Runde 2 (Implementer)
+Änderungen in `CrystalDrops.luau`: Hindernisse sind jetzt Teile mit Tag `ArenaSolid` **und** `Vault` (`OBSTACLE_TAGS`);
+`GetPartBoundsInRadius` nutzt `OverlapParams` (Include, Liste einmal pro `spawnDrops` neu aufgebaut); Kopfkommentar
+aktualisiert; doppelte Leerzeilen entfernt; Kommentar zu Zylindern (zählen als Box, konservativ). Die Abstandsprüfung
+(Mitte verschieben, Drops zurückziehen) läuft jetzt auf **allen** Karten, damit der Hort auch auf Kreuzwind frei bleibt;
+nur die Kreis-Klemmung hängt weiter an `BoundsRadius`. Ohne Hindernis in Reichweite (Luft-Tod) ändert sich nichts.
+Test: frischer Play-Server, Kampfphase (Running), Hort-Bestand per Attribut gesetzt (Kristalle vorher real eingesammelt),
+dann echter Chatbefehl `/vaultdmg 1000` über TextChatService vom Client; Abstand je Drop zu allen `ArenaSolid`- und
+`Vault`-Teilen per Punkt-zu-OBB-Rechnung.
+- Ringwall: Lauf 1: 13 Drops, kleinster Abstand 3,02; Lauf 2: 9 Drops, 3,07; Erhaltung 50 im Feld nach dem Schaden.
+- Kreuzwind: 14 Drops, kleinster Abstand 3,01, Erhaltung 50.
+- Einsammeln per Spieler: nicht belegt. Der Spieler wird bei Teleport an die Drops von der Hort-Verteidigung
+  (VaultDefense, Reichweite 25) getötet, bevor er alle eingesammelt hat (carried blieb 0). Erreichbarkeit nur indirekt:
+  Abstand ≥ 3 < Pickup-Radius 4, der Hort-Körper selbst ist jetzt Hindernis.
+- Active nach den Tests zurück auf Crosswind (nicht im Commit).
 
 ## Notizen für Planner
 - Die Geometrie-Prüfung ist an `BoundsRadius` gekoppelt (Ringwall). Soll sie auch auf Kreuzwind (Pfeiler)? Bisher bewusst nicht.
