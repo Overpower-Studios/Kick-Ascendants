@@ -12,6 +12,7 @@ local ArenaLayout = require(Shared.Data.Arenas.ArenaLayout)
 local ActiveArena: ArenaLayout.ArenaLayout = require(Shared.Data.Arenas.Active)
 local CrystalMode = require(Shared.Data.CrystalMode)
 local ArenaValidator = require(script.Parent.ArenaValidator)
+local BoundaryVisual = require(script.Parent.BoundaryVisual)
 
 local ARENA_FOLDER_NAME = "Arena"
 local TAG_CRYSTAL_SPAWN = "CrystalSpawn"
@@ -259,6 +260,8 @@ function ArenaBuilder.build(): Folder
 		local floorPosition = Vector3.new((bounds.Min.X + bounds.Max.X) / 2, floor.Y, (bounds.Min.Z + bounds.Max.Z) / 2)
 		markSolid(newPart("SafetyFloor", floorPosition, floor.Size, colors.SafetyFloor, geometry))
 	end
+
+	BoundaryVisual.build(ActiveArena, arena)
 
 	arena.Parent = Workspace
 	return arena
