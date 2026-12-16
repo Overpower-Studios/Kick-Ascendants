@@ -1,6 +1,6 @@
 # T-010: Touch – Aktions-Buttons für Laufen und Flug
 
-- **Status:** in-arbeit
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-010-touch-buttons
 - **Abhängig von:** T-009, T-004, T-006, T-007, T-103
@@ -215,3 +215,37 @@ Geprüft: `git diff 294bce9 6848bf0` (alle 7 Dateien). Statisch geprüft, weil e
 
 ### Für Runde 2
 M1 beheben, empfohlen Variante (a): Doku plus Prüfanleitung. M2–M8 sind optional, wenig Aufwand. Danach ist eine Freigabe mit der Auflage möglich, den Emulator- und Gerätetest nach der Prüfanleitung nachzuholen.
+
+## Review Runde 2 (2026-12-16)
+Urteil: **FREIGEGEBEN mit Auflagen**
+
+Geprüft: `git diff 562bfd9 2393f99` (5 Dateien).
+- `rojo build` läuft fehlerfrei. Im gebauten Place steht `StarterGui.ScreenOrientation` als Token 2, das ist `Enum.ScreenOrientation.LandscapeSensor`.
+- `git merge-tree --write-tree origin/main HEAD` läuft ohne Konflikt (Tree `c39450e`). Im Merge-Ergebnis stehen der neue `StarterGui`-Block und Fabians `StarterCharacterScripts`-Eintrag von `origin/main` nebeneinander.
+
+### Mängel aus Runde 1
+| # | Ergebnis | Nachweis |
+|---|---|---|
+| M1 Hochformat | behoben | `default.project.json:18-22` setzt `StarterGui.ScreenOrientation = "LandscapeSensor"` mit gültigem Enum-Namen. Auch der Ort stimmt: `$properties` auf dem Service, und der Wert wird beim Beitritt in `PlayerGui` übernommen. Die Hochformat-Schritte A und B3 sind gestrichen oder ersetzt. Die falsche Aussage in Z. 87 ist korrigiert. Die Kommentare in `TouchButtons.luau` sind angepasst. Die Entscheidung steht im PR-Hinweis. |
+| M2 iPad / Einlager-Hinweis | behoben | `TouchButtonMaxSize = 72`. Nachgerechnet für iPad quer: Die Bremse beginnt bei x ≈ 693, der Hinweis endet bei ≈ 678. Für iPad Pro quer (1366 × ~966, UIScale 1,25): Der Hinweis endet bei ≈ 893, der Cluster beginnt bei ≈ 1035. Beide frei. A2 prüft jetzt das Tablet mit sichtbarem Hinweis. |
+| M3 Reserve-Plätze | behoben | Die Notiz für den Planner nennt jetzt zwei Plätze und einen offenen dritten für den Lock-Button (U2). |
+| M4 Prüfanleitung | behoben | A1 lässt beide Ergebnisse zu und notiert dazu den `print`-Befehl. A8 verweist ohnehin aufs Handy. B nennt den privaten Testplace. B3 ist ersetzt. |
+| M5 Magic Number | behoben | `InputConfig.TouchButtonTextFraction = 0.4` mit Assert (0, 1]. |
+| M6 Kommentar | behoben | `FlightInput.luau:140`. |
+| M7 optisch gedrückt | behoben | `TouchButtons.luau:335-338`: Bei `source ~= "Touch"` läuft `releaseAll()`, danach `refresh()`. Wird die GUI abgebaut, läuft `releaseAll` noch ein zweites Mal. Das ist idempotent und harmlos. |
+| M8 Safe-Area | behoben | Die Annahme ist präzisiert und an B1 geknüpft (Kopf in TouchButtons und Annahmen). |
+
+### Regressionen
+Keine gefunden.
+- In der Logik ändert sich nur der Quellen-Rückruf. `releaseAll` läuft innerhalb von `pcall` in `setSource`, ruft nur `ClearTouchActions` auf und gibt die Buttons optisch frei. Es entsteht keine Rekursion und kein neuer Quellenwechsel.
+- Die Asserts in InputConfig bestehen weiterhin.
+- Keine fremden Dateien geändert. Die Änderung an `default.project.json` (Projektwurzel, betrifft das ganze Spiel) ist im PR-Hinweis erwähnt.
+
+### Mängel Runde 2
+1. **R2-1, Kosmetisch:** Die Assert-Meldung in `src/shared/Data/InputConfig.luau:183` nennt die neue Bedingung `TouchButtonTextFraction in (0, 1]` nicht. Lösung: den Meldungstext ergänzen.
+2. **R2-2, Kosmetisch:** Die Querformat-Entscheidung steht nur in Task-Datei und PR-Text, nicht im GDD (`docs/design/GDD.md`, Abschnitt „Steuerung pro Plattform“). Das GDD ist die Single Source of Truth fürs Design. Lösung: Beim Merge oder durch den Planner eine Zeile „Mobil nur Querformat (LandscapeSensor), Entscheidung Orchestrator 2026-12-16“ ergänzen. Fabian sollte im PR davon erfahren, weil es sein HUD betrifft.
+
+### Auflagen für die Freigabe
+- Den Emulator- und Gerätetest nach der Prüfanleitung (A1–A11, B1–B3) durch einen Menschen nachholen und die Ergebnisse pro Kriterium eintragen.
+- Auf dem Gerät ist das Haupt-Risiko echtes Multitouch (A8). Ausserdem prüfen: Nach Menü, Tod und Hintergrund-App hängt kein Button (A9), und die Safe-Area ist korrekt (B1).
+- Fabian im PR auf das Querformat und auf `default.project.json` hinweisen.
