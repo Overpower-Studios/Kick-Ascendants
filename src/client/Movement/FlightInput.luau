@@ -9,7 +9,7 @@
 --   und Kamera-Ziehen zaehlen nur, solange Touch aktiv ist; jede Taste/jeder Button/jeder Stick (ab StickActivation) einer
 --   anderen Quelle schaltet um und leert die Touch-Werte. Touch wird nie zu einem Controller-Stick addiert (Tasten addieren
 --   wie bisher, da jeder Tastendruck die Quelle ohnehin auf Tastatur stellt).
--- Folge-Tasks (Touch, T-010, ...) haengen hier an: sie koennen
+-- Folge-Tasks (T-010, ...) haengen hier an: sie koennen
 -- weitere Quellen in GetMove/IsActionDown ergaenzen, ohne den FlightController anzufassen.
 
 local GuiService = game:GetService("GuiService")
@@ -37,6 +37,9 @@ local activeSource: Source = if string.find(lastInputName, "^Gamepad") ~= nil
 	elseif lastInputName == "Touch" then "Touch"
 	else "Keyboard"
 local sourceListeners: { (Source) -> () } = {}
+-- Touch-Zustand fuer den Maus-Fallback (T-009): aufliegende Finger und Zeit des letzten Touch-Ereignisses.
+local touchesDown = 0
+local lastTouchTime = -math.huge
 
 -- Texteingabe (Chat/Textfeld), Roblox-Menue oder Gamepad-Auswahl einer GUI (GuiService.SelectedObject; A/B bedienen dann
 -- die GUI) offen: keine Flug-Eingabe (wie FlightCamera).
@@ -119,6 +122,17 @@ function FlightInput.OnSourceChanged(callback: (Source) -> ()): () -> ()
 			table.remove(sourceListeners, index)
 		end
 	end
+end
+
+-- Ist ein Maus-Button-Druck nur das Echo eines Touches? Dann darf er Touch nicht verdraengen: Geraet ohne Maus (Handy, Emulator),
+-- Finger liegt noch auf oder das letzte Touch-Ereignis ist hoechstens InputConfig.TouchMouseEchoWindow her.
+local function isTouchEcho(): boolean
+	if activeSource ~= "Touch" then
+		return false
+	end
+	return (UserInputService.TouchEnabled and not UserInputService.MouseEnabled)
+		or touchesDown > 0
+		or os.clock() - lastTouchTime <= InputConfig.TouchMouseEchoWindow
 end
 
 -- Aktion gehalten (Tastatur oder Gamepad), ohne Text-/Menue-Pruefung und ohne Ascend-Sperre.
@@ -415,9 +429,16 @@ function FlightInput.Start()
 			else
 				setSource("Gamepad")
 			end
-		elseif inputType == Enum.UserInputType.Keyboard or string.find(inputType.Name, "^MouseButton") ~= nil then
+		elseif inputType == Enum.UserInputType.Keyboard then
 			setSource("Keyboard")
+		elseif string.find(inputType.Name, "^MouseButton") ~= nil then
+			-- Manche Geraete/der Emulator melden zum Touch zusaetzlich MouseButton1: das schaltet nicht von Touch weg (T-009).
+			if not isTouchEcho() then
+				setSource("Keyboard")
+			end
 		elseif inputType == Enum.UserInputType.Touch then
+			touchesDown += 1
+			lastTouchTime = os.clock()
 			-- Nur ein echter Touch-Beginn macht Touch aktiv (auch auf einem Button), nie Bewegung/Beschleunigungssensor.
 			setSource("Touch")
 		end
@@ -455,6 +476,11 @@ function FlightInput.Start()
 	end)
 	-- Stick losgelassen/abgebrochen: Wert auf 0 (kein veralteter Wert).
 	UserInputService.InputEnded:Connect(function(input: InputObject, _gameProcessed: boolean)
+		if input.UserInputType == Enum.UserInputType.Touch then
+			touchesDown = math.max(touchesDown - 1, 0)
+			lastTouchTime = os.clock()
+			return
+		end
 		if input.UserInputType ~= GAMEPAD then
 			return
 		end
@@ -473,7 +499,10 @@ function FlightInput.Start()
 			table.clear(hasAnalog) -- naechster Controller kann digitale Trigger haben (Review T-008 R3-K2)
 		end
 	end)
-	UserInputService.WindowFocusReleased:Connect(resetGamepad)
+	UserInputService.WindowFocusReleased:Connect(function()
+		resetGamepad()
+		touchesDown = 0
+	end)
 end
 
 return FlightInput

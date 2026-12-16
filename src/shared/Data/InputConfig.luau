@@ -53,6 +53,7 @@ export type InputConfig = {
 	TouchKnobFraction: number,
 	TouchEdgeMargin: number,
 	TouchDisplayOrder: number,
+	TouchMouseEchoWindow: number,
 	StickActivation: number,
 	TriggerPressThreshold: number,
 	TriggerReleaseThreshold: number,
@@ -106,6 +107,7 @@ local config: InputConfig = {
 	TouchKnobFraction = 0.45, -- Anteil des Joystick-Radius; Radius des Griffs (nur Optik, T-009) -- Tuning (P)
 	TouchEdgeMargin = 12, -- Pixel; Mindestabstand des Joystick-Kreises zum Bildschirmrand (Mittelpunkt wird nach innen geschoben, T-009) -- Tuning (P)
 	TouchDisplayOrder = 2, -- ScreenGui.DisplayOrder des Joysticks; unter allen HUD-Elementen (Lebensleiste 3, Schub 4, Minimap 5, CrystalHud 6), damit er sie nie verdeckt (T-009)
+	TouchMouseEchoWindow = 0.5, -- s; Maus-Button-Druecke bis so lange nach dem letzten Touch-Ereignis gelten als Touch-Echo und schalten nicht auf Tastatur (T-009) -- Tuning (P)
 	StickActivation = 0.5, -- Anteil 0..1; so weit muss ein Stick ausgelenkt sein, damit das Gamepad als aktive Quelle zaehlt (Ruherauschen/Drift ignorieren, T-008); > StickDeadzone -- Tuning (P)
 	TriggerPressThreshold = 0.6, -- Anteil 0..1; Trigger (R2/L2) gilt ab diesem Wert als gedrueckt (T-008) -- Tuning (P)
 	TriggerReleaseThreshold = 0.4, -- Anteil 0..1; Trigger gilt unter diesem Wert wieder als losgelassen (Hysterese gegen Prellen, T-008); < TriggerPressThreshold -- Tuning (P)
@@ -131,5 +133,6 @@ assert(
 	"InputConfig: TouchJoystickRadius muss > 0 und TouchKnobFraction in (0, 1] sein"
 )
 assert(config.TouchEdgeMargin >= 0, "InputConfig: TouchEdgeMargin darf nicht negativ sein")
+assert(config.TouchMouseEchoWindow > 0, "InputConfig: TouchMouseEchoWindow muss groesser als 0 sein")
 
 return table.freeze(config)

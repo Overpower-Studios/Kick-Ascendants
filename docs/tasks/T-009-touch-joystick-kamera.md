@@ -75,7 +75,7 @@ Keine Wischgesten – nur Joystick und Ziehen.
 - Das HUD-Layout (GDD "Game-UI im Match") hält "Joystick links unten und Aktionsknöpfe rechts unten" frei. Die untere Mittelspalte (Trage-Anzeige, Schub, Leben) liegt um die Bildmitte; die linke Zone endet bei 0,5, überlappt sie also nur mit der linken Hälfte der Spalte. Ein dort aufgesetzter Daumen bleibt Joystick (HUD-Frames sind nicht `Active`). Bei Bedarf `TouchLeftZoneWidth` senken, ohne Code zu ändern.
 - Kamera-Zone = rechte Hälfte inkl. Minimap (oben rechts) und dem Platz für T-010-Buttons. Minimap/Frames sind nicht `Active`: Ziehen darüber dreht die Kamera. Tippen auf Teamscores (T-036, Button, `gameProcessed`) dreht die Kamera nicht. **Sollte Fabian die Minimap oder andere HUD-Elemente `Active`/anklickbar machen, werden Touches darauf automatisch ausgeklammert.**
 - Annahme: `InputObject.Position` für Touches liegt im Raum einer ScreenGui mit `IgnoreGuiInset = false` (wie die HUD-GUIs). Muss im Emulator bestätigt werden (Prüfschritt 3: Kreis erscheint exakt unter dem Finger).
-- Annahme: Der Emulator sendet für Klicks nur `Touch` und keine `MouseButton1`-Ereignisse. Sonst würde ein Klick die Quelle auf Tastatur setzen und den Joystick sofort wieder verwerfen; dann am echten Gerät prüfen und den Befund melden.
+- Plan B (Review M2): Falls Emulator/Gerät zum Touch zusätzlich `MouseButton1` melden, schaltet das nicht von Touch weg, solange `TouchEnabled and not MouseEnabled` gilt, ein Finger aufliegt oder das letzte Touch-Ereignis höchstens `InputConfig.TouchMouseEchoWindow` (0,5 s) her ist. Echte Tasten schalten weiter um.
 
 ### Prüfanleitung (manuell, mit Erwartungswerten)
 Voraussetzung: Rojo läuft, Dev-Place verbunden. Debug-Overlay (Tempo) und Console offen. Für Flug-Prüfungen lokal `States.StartState = "Flight"` setzen (T-010 fehlt noch), Werte Boden 16 ±1, Flug 60 ±2 Studs/s.
@@ -84,6 +84,9 @@ Voraussetzung: Rojo läuft, Dev-Place verbunden. Debug-Overlay (Tempo) und Conso
 1. Kein Roblox-Standard-Thumbstick und kein Sprungbutton sichtbar (auch nicht nach dem Wechsel des Geräts im Emulator mitten im Spiel). Erwartung: nur HUD.
 2. Ohne Berührung: kein Joystick-Kreis sichtbar.
 3. Links in die Mitte der linken Hälfte tippen/halten. Erwartung: Kreis (Durchmesser 120 px) erscheint genau unter dem Finger, kleiner Griff in der Mitte. Nahe am linken/unteren Rand aufsetzen: Kreis wird nach innen geschoben, bleibt ganz im Bild.
+3b. Randfall (Review M1): Daumen in der Ecke unten links (z. B. 20 px vom linken und unteren Rand) aufsetzen und nicht ziehen. Erwartung: Kreis erscheint ganz im Bild (nach innen geschoben, Griff liegt dann zum Aufsetzpunkt versetzt), aber der Charakter bewegt sich NICHT (Tempo 0), bis der Finger mindestens 9 px zieht. Ziehen 60 px nach oben vom Aufsetzpunkt aus = volle Auslenkung (16 ±1 am Boden).
+3c. Zeiger (Review M3): Im Emulator nach dem ersten Touch die Maus ohne Klick bewegen. Erwartung: Zeiger ist frei beweglich (nicht in der Bildmitte gesperrt), die Kamera dreht sich dadurch nicht. Danach W drücken: Quelle Tastatur, Zeiger wieder gesperrt, Maus dreht wie gewohnt.
+3d. Maus-Echo (Review M2): Falls der Emulator pro Tipp zusätzlich MouseButton1 meldet: Joystick bleibt trotzdem sichtbar und wirksam (kein sofortiges Verschwinden). Eine echte Tastatur-Taste schaltet weiterhin um.
 4. Am Boden: Maus (Finger) bis zum Radius nach oben ziehen. Erwartung: Charakter läuft vorwärts (Kamerarichtung) mit 16 ±1 Studs/s; halber Ausschlag (30 px) = 8 ±1 (Totzone 15 % = 9 px: darunter keine Bewegung). Griff bleibt am Kreisrand, auch bei weiterem Ziehen.
 5. Loslassen: Kreis verschwindet sofort; Charakter ist in <= 0,7 s unter 1 Stud/s (Boden). Flug (StartState Flight): voll nach oben = 60 ±2; Loslassen = gleitet aus wie bei Tastatur (60 -> < 1 in 3,0 ±0,3 s, sobald T-106 gemerged ist).
 6. Seitlich/rückwärts ziehen: Charakter läuft nach rechts/links/hinten relativ zur Kamera (Flug: wie WASD).
@@ -94,7 +97,7 @@ Voraussetzung: Rojo läuft, Dev-Place verbunden. Debug-Overlay (Tempo) und Conso
 11. Auf Tippen von Teamscores/HUD-Buttons (Punktetafel, T-036 sobald auf main) tippen: dreht nicht die Kamera, kein Joystick (nur wenn Element `Active`/Button ist; sonst siehe Annahme).
 12. Quellenwechsel: Joystick halten und dazu W drücken (Emulator-PC-Tastatur). Erwartung: Joystick verschwindet, Bewegung folgt nur der Tastatur; nach Loslassen von W läuft nichts weiter (kein Touch-Drift). Danach erneut links berühren: Joystick wirkt wieder, Tastatur zählt nur additiv beim Drücken.
 13. Mit angeschlossenem Controller (falls vorhanden): während Touch aktiv ist, linken Stick locker liegen lassen (< 50 %): keine Wirkung. Stick > 50 % bewegen: Quelle wird Gamepad, Joystick-Kreis verschwindet. Danach Touch: wird wieder Touch.
-14. Tod/Respawn (Lebenspunkte auf 0, z. B. per Befehlsleiste `game.Players.LocalPlayer.Character.Humanoid.Health = 0`) bei gehaltenem Finger: Joystick verschwindet, nach Respawn keine Fremdbewegung; Finger loslassen, neu aufsetzen: Joystick und Kamera funktionieren wieder (kein doppelter ScreenGui "KickAscendantsTouchJoystick" im PlayerGui: genau 1).
+14. Tod/Respawn (Lebenspunkte auf 0, z. B. per Befehlsleiste `game.Players.LocalPlayer.Character.Humanoid.Health = 0`) bei gehaltenem Finger: Joystick verschwindet sofort beim Tod (Humanoid.Died, nicht erst beim Respawn), nach Respawn keine Fremdbewegung; Finger loslassen, neu aufsetzen: Joystick und Kamera funktionieren wieder (kein doppelter ScreenGui "KickAscendantsTouchJoystick" im PlayerGui: genau 1).
 15. Roblox-Menü (Esc/Menü-Button) bei gehaltenem Finger öffnen: Joystick verschwindet, kein Drehen/Laufen im Menü.
 16. PC ohne Emulator (normaler Play): kein Joystick, kein Zugriff auf Touch, Tastatur und Maus unverändert (WASD 16/60, Maus dreht), Controller wie in T-008. Im Explorer kein `KickAscendantsTouchJoystick` im PlayerGui, solange nie getippt wurde.
 17. Console: keine Errors/Warnings über die gesamte Sitzung.
@@ -105,7 +108,7 @@ Voraussetzung: Rojo läuft, Dev-Place verbunden. Debug-Overlay (Tempo) und Conso
 
 ### Statische Prüfung (durchgeführt)
 - `rojo build -o ...\scratchpad\t009.rbxlx`: erfolgreich.
-- `git merge-tree --write-tree origin/main HEAD`: konfliktfrei (Tree `0c92de4b...` ohne Konfliktmeldung, vor dem Commit; Ergebnis nach dem Commit siehe Meldung).
+- `git merge-tree --write-tree origin/main HEAD`: nach Review Runde 1 erneut geprüft, Ergebnis siehe Commit-Meldung (Koordinator hatte ce2df7f konfliktfrei bestätigt; `TouchJoystick.Start()` steht am Ende der Start-Liste).
 - Keine Luau-Analyse (kein luau-analyze/Studio), daher Typfehler zur Laufzeit nicht ausgeschlossen.
 
 ### Ergebnis pro Kriterium
@@ -124,6 +127,8 @@ Alle Kriterien sind **nicht per Playtest geprüft** (kein Studio-MCP, kein Gerä
 ## Notizen für Planner
 - T-010 (Buttons): Buttons muessen `Active` bzw. TextButton/ImageButton sein, damit ihre Touches als `gameProcessed` gelten und nicht die Kamera drehen; `FlightInput.GetActiveSource()` zeigt, ob Touch aktiv ist (Buttons nur dann einblenden).
 - Kampf (Lock-Button, Ziel-Icons am Rand, U2): ebenfalls als Buttons anlegen; tippbare Ziel-Icons duerfen die Kamera-Zone nicht stoeren.
+- T-036 (U4): "Tipp auf Teamscores" muss ein `TextButton`/`Active`-Element sein, sonst startet ein Tipp auf der linken Hälfte der Teamscores einen Joystick und auf der rechten ein Kamera-Ziehen.
+- Safe-Area (Review M6): seitliche/untere Insets (Notch, Home-Indikator) sind nicht gesondert berücksichtigt, betrifft nur die Optik; im Emulator "iPhone quer" prüfen (Schritt 3).
 - Offen: Emulator-/Geraetetest steht aus (siehe Pruefanleitung), v. a. Touch-Koordinatenraum (Topbar-Inset) und ob der Emulator zusaetzlich MouseButton-Ereignisse sendet.
 
 ## Review

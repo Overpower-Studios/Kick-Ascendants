@@ -8,14 +8,18 @@
 -- * Optik: zwei halbtransparente Kreise (Platzhalter), nur sichtbar, solange der Daumen aufliegt. Die GUI liegt unter
 --   allen HUD-Elementen (DisplayOrder), ist nicht Active und faengt keine Eingabe ab.
 -- Annahme: InputObject.Position eines Touches liegt im Koordinatenraum einer ScreenGui mit IgnoreGuiInset = false
--- (Ursprung unter der Roblox-Topbar). Die Aufsetzposition wird nach innen geschoben (TouchEdgeMargin), damit der Kreis
--- ganz im Bild liegt.
+-- (Ursprung unter der Roblox-Topbar). Die Auslenkung wird immer vom echten Aufsetzpunkt aus gerechnet; nur die
+-- Optik (Kreis) wird nach innen geschoben (TouchEdgeMargin), damit sie ganz im Bild liegt. Seitliche/untere Safe-Area-Insets
+-- (Notch, Home-Indikator) sind nicht gesondert beruecksichtigt: das kann nur die Optik versetzen, nicht die Auslenkung
+-- (Pruefschritt 3/3b im Task).
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 
-local InputConfig = require(game:GetService("ReplicatedStorage").Shared.Data.InputConfig)
+local Shared = game:GetService("ReplicatedStorage").Shared
+local FlightConfig = require(Shared.Data.FlightConfig)
+local InputConfig = require(Shared.Data.InputConfig)
 local FlightInput = require(script.Parent.FlightInput)
 
 local GUI_NAME = "KickAscendantsTouchJoystick"
@@ -28,7 +32,8 @@ local TouchJoystick = {}
 
 type JoystickTouch = {
 	input: InputObject,
-	origin: Vector2, -- Mittelpunkt des Joysticks in GUI-Pixeln (nach innen geschoben)
+	touchOrigin: Vector2, -- echter Aufsetzpunkt (Bezug der Auslenkung)
+	visualOrigin: Vector2, -- Mittelpunkt des Kreises (nach innen geschoben, nur Optik)
 }
 
 local player = Players.LocalPlayer
@@ -40,6 +45,7 @@ local joystick: JoystickTouch? = nil
 local lookInput: InputObject? = nil
 local connections: { RBXScriptConnection } = {}
 local removeSourceListener: (() -> ())? = nil
+local diedConnection: RBXScriptConnection? = nil
 local started = false
 
 local function makeCircle(name: string, parent: Instance, radius: number, color: Color3, transparency: number): Frame
@@ -74,8 +80,8 @@ local function ensureGui(): (Frame, Frame)
 	screen.IgnoreGuiInset = false
 	screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	local base = makeCircle("Base", screen, InputConfig.TouchJoystickRadius, BASE_COLOR, BASE_TRANSPARENCY)
-	local knob =
-		makeCircle("Knob", screen, InputConfig.TouchJoystickRadius * InputConfig.TouchKnobFraction, KNOB_COLOR, KNOB_TRANSPARENCY)
+	local knobRadius = InputConfig.TouchJoystickRadius * InputConfig.TouchKnobFraction
+	local knob = makeCircle("Knob", screen, knobRadius, KNOB_COLOR, KNOB_TRANSPARENCY)
 	screen.Parent = player:WaitForChild("PlayerGui")
 	gui = screen
 	baseFrame = base
@@ -114,27 +120,10 @@ local function clampOrigin(position: Vector2, viewport: Vector2): Vector2
 	return Vector2.new(math.clamp(position.X, margin, maxX), math.clamp(position.Y, margin, maxY))
 end
 
-local function beginJoystick(input: InputObject, position: Vector2, viewport: Vector2)
-	local origin = clampOrigin(position, viewport)
-	joystick = { input = input, origin = origin }
-	local base, knob = ensureGui()
-	base.Position = UDim2.fromOffset(origin.X, origin.Y)
-	knob.Position = UDim2.fromOffset(origin.X, origin.Y)
-	base.Visible = true
-	knob.Visible = true
-	-- Auslenkung bei Aufsetzen: 0 (Finger liegt im Mittelpunkt, falls nicht nach innen geschoben).
-	local offset = (position - origin) / InputConfig.TouchJoystickRadius
-	local length = offset.Magnitude
-	if length > 1 then
-		offset /= length
-	end
-	FlightInput.SetTouchStick(Vector2.new(offset.X, -offset.Y))
-	knob.Position = UDim2.fromOffset(origin.X + offset.X * InputConfig.TouchJoystickRadius, origin.Y + offset.Y * InputConfig.TouchJoystickRadius)
-end
-
+-- Auslenkung (X rechts, Y oben, Laenge <= 1) relativ zum echten Aufsetzpunkt; setzt Wert und Griff-Optik.
 local function updateJoystick(current: JoystickTouch, position: Vector2)
 	local radius = InputConfig.TouchJoystickRadius
-	local offset = (position - current.origin) / radius
+	local offset = (position - current.touchOrigin) / radius
 	local length = offset.Magnitude
 	if length > 1 then
 		offset /= length
@@ -142,8 +131,22 @@ local function updateJoystick(current: JoystickTouch, position: Vector2)
 	-- Bildschirm-Y zeigt nach unten, der Bewegungsvektor nach oben (vorwaerts).
 	FlightInput.SetTouchStick(Vector2.new(offset.X, -offset.Y))
 	if knobFrame then
-		knobFrame.Position = UDim2.fromOffset(current.origin.X + offset.X * radius, current.origin.Y + offset.Y * radius)
+		local knob = current.visualOrigin + offset * radius
+		knobFrame.Position = UDim2.fromOffset(knob.X, knob.Y)
 	end
+end
+
+local function beginJoystick(input: InputObject, position: Vector2, viewport: Vector2)
+	local visualOrigin = clampOrigin(position, viewport)
+	local current: JoystickTouch = { input = input, touchOrigin = position, visualOrigin = visualOrigin }
+	joystick = current
+	local base = ensureGui()
+	base.Position = UDim2.fromOffset(visualOrigin.X, visualOrigin.Y)
+	base.Visible = true
+	if knobFrame then
+		knobFrame.Visible = true
+	end
+	updateJoystick(current, position) -- Auslenkung 0 beim Aufsetzen (Bezug = Aufsetzpunkt)
 end
 
 local function onInputBegan(input: InputObject, gameProcessed: boolean)
@@ -191,6 +194,19 @@ local function onInputEnded(input: InputObject, _gameProcessed: boolean)
 	end
 end
 
+-- Tod: Joystick sofort weg (nicht erst beim Entfernen des Charakters nach der Respawn-Wartezeit). Alte Verbindung wird ersetzt.
+local function watchDeath(character: Model)
+	if diedConnection then
+		diedConnection:Disconnect()
+		diedConnection = nil
+	end
+	local timeout = FlightConfig.Setup.CharacterWaitTimeout
+	local humanoid = character:FindFirstChildOfClass("Humanoid") or character:WaitForChild("Humanoid", timeout)
+	if humanoid and humanoid:IsA("Humanoid") and started and player.Character == character then
+		diedConnection = humanoid.Died:Connect(releaseAll)
+	end
+end
+
 -- Raeumt alles auf (Verbindungen, GUI, Werte). Start() kann danach erneut aufgerufen werden.
 function TouchJoystick.Stop()
 	if not started then
@@ -204,6 +220,10 @@ function TouchJoystick.Stop()
 	if removeSourceListener then
 		removeSourceListener()
 		removeSourceListener = nil
+	end
+	if diedConnection then
+		diedConnection:Disconnect()
+		diedConnection = nil
 	end
 	releaseAll()
 	if gui then
@@ -224,6 +244,10 @@ function TouchJoystick.Start()
 	table.insert(connections, UserInputService.InputEnded:Connect(onInputEnded))
 	-- Tod/Respawn, Roblox-Menue und Fensterfokus-Verlust: keine haengenden Touch-Rollen.
 	table.insert(connections, player.CharacterRemoving:Connect(releaseAll))
+	table.insert(connections, player.CharacterAdded:Connect(watchDeath))
+	if player.Character then
+		task.spawn(watchDeath, player.Character)
+	end
 	table.insert(connections, GuiService.MenuOpened:Connect(releaseAll))
 	table.insert(connections, UserInputService.WindowFocusReleased:Connect(releaseAll))
 	-- Quelle wechselt zu Tastatur/Gamepad: Joystick weg, Touch-Rollen verwerfen (der Finger kann noch aufliegen).

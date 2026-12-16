@@ -64,8 +64,12 @@ local function setMouseFree(free: boolean)
 	end
 end
 
--- Roblox-Menue (Escape) oder Texteingabe (Chat) offen: Zeiger muss frei sein.
+-- Roblox-Menue (Escape) oder Texteingabe (Chat) offen: Zeiger muss frei sein. Ebenso bei Touch als aktiver Quelle (T-009):
+-- Zeiger nicht sperren und kein Mausdelta lesen (sonst sitzt der emulierte Zeiger in der Bildmitte).
 local function isMouseNeededByUi(chatInput: ChatInputBarConfiguration?): boolean
+	if FlightInput.GetActiveSource() == "Touch" then
+		return true
+	end
 	if GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() ~= nil then
 		return true
 	end
