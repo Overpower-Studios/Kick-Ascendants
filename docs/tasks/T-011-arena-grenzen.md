@@ -278,3 +278,32 @@ Grenzen hat sie in drei Punkten:
   - GDD.md:33 nennt als höchste reguläre Rate „171 + 360 ≈ 530“. Tatsächlich sind es jetzt 450 (Haken-Auslauf) bzw. an der Ecke mehr. Der Planner sollte das beim nächsten GDD-Update anpassen,
     nicht der Implementer.
   - Prüfschritt 2 nennt „375–385“, laut Simulation sind es 374–384. Das ist unerheblich.
+
+### Review Runde 3 (Nachprüfung, 2026-12-16)
+Urteil: **FREIGEGEBEN mit Auflagen**. Die Auflagen aus Runde 2 gelten weiter: Playtest der Prüfschritte 1–13 und Bestätigung von `ReturnSpeed` durch Patrick.
+
+Geprüft habe ich nur `git diff b3ed7a1 073a7fe` (ArenaBounds.luau, ArenaConfig.luau, Task-Datei). `rojo build -o …/scratchpad/t011r3.rbxlx` lief fehlerfrei. `sim3.awk`
+habe ich ausgeführt, die Ausgabe stimmt mit der Task-Datei überein. Gespielt habe ich nicht (kein Studio-MCP).
+
+**Ergebnis**
+- **Vorzeichen korrekt** (ArenaBounds.luau:101–106). `direction` zeigt nach innen (`desired = −radial·… − y·…`). `(velocity − previous)·direction` ist positiv,
+  wenn die Quelle schon nach innen geändert hat, und kürzt dann. `velocity·direction` ist positiv bei Einwärtsbewegung, dort begrenzt `ReturnSpeed`. Auswärtsbewegung
+  wird ungekürzt gebremst.
+- **Grenze und Deckel halten:** Der Ausflug-Deckel (Teil 3) ist unverändert und hält die Grenze unabhängig vom Rückdruck (siehe Runde 2). Der Diff berührt
+  ihn nicht. sim3 zeigt max. Tiefe 42,7 (Abstand 402,7).
+- **`ReturnSpeed` 8 und Assert ≥ 6:** Das passt zur Empfehlung aus Runde 2. `MIN_RETURN_SPEED` ist benannt und begründet, es ist keine Magic Number.
+- **Sprung-Zähler:** In der Ebene radial/vertikal ok (sim3: Spitze ≤ 509, 0 Sprünge). R2-K1 ist aber **nicht vollständig behoben**, siehe R3-K1.
+
+**Mängel**
+- **R3-K1 (kosmetisch) – Ecke Seite/oben mit Quelle quer zu beiden Achsen.** ArenaBounds.luau:101–106 kürzt nur um die *Projektion* der Quelle auf die
+  Rückdruck-Richtung. Eine tangentiale Quelle (Haken-Auslauf 450 entlang der Grenze) hat die Projektion 0. Dann kommt der volle Rückdruck dazu: |desired| bis
+  360·√2 ≈ 509, durch `ReturnSpeed` aus dem Stand auf 8 Studs/s pro Frame (≈ 480/s²) begrenzt. Die Summe ist √(450² + 480²) ≈ 658, also über 600.
+  Das tritt nur auf, wenn √(f_Seite² + f_oben²) > 1,10 ist, z. B. mehr als ≈ 31 Studs tief in **beiden** Zonen. Das ist sehr selten.
+  - *Korrektur zu Runde 2:* Die dort genannte Schwelle „f > 0,25“ war falsch gerechnet. Richtig ist ≈ 0,78 je Achse.
+  - `sim3.awk` rechnet nur radial/vertikal (2D), kann diesen Fall also nicht zeigen.
+  - Die Aussagen „Ecke ≤ 509“ (Absatz „Nicht verändert“, Planner-Notiz zu GDD.md:33) gelten nur für Quellen in dieser Ebene.
+  - *Vorschlag (optional):* `|desired|` auf `A·dt` begrenzen und um den Betrag der ganzen Frame-Änderung kürzen:
+    `push = max(0, min(|desired|, A·dt) − |velocity − previous|)`. Dann ist die Summe in jeder Geometrie ≤ max(|Quelle|, A·dt) ≤ 450, und der Deckel hält die
+    Grenze weiter. Sonst im Playtest an der Kante (Abstand ≥ 390, Höhe ≥ 290, Haken entlang der Grenze) prüfen und hinnehmen.
+- **R3-K2 (kosmetisch) – Dämpfung an der Ecke etwas schwächer.** `ReturnSpeed` wirkt jetzt entlang der Gesamtrichtung. Wer an der Ecke steigt (vertikal
+  nach aussen), kann radial schneller als 8 zurückgedrückt werden. Das ist unschädlich, der Schwung-Deckel greift weiter. Nur vermerken.
