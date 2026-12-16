@@ -75,11 +75,11 @@ local layout: ArenaLayout.ArenaLayout = {
 		Size = Vector3.new(820, 2, 820),
 	},
 
-	Colors = {
-		Geometry = Color3.fromRGB(110, 110, 115),
-		Platform = Color3.fromRGB(150, 150, 155),
-		SafetyFloor = Color3.fromRGB(245, 245, 245),
-	},
+	Colors = ArenaLayout.DefaultColors,
+
+	-- Prüfwerte des ArenaBuilder (ArenaValidator)
+	MinObstacleGap = 25, -- Studs -- Tuning (P)
+	MinCrystalClearance = 6, -- Studs (Einsammel-Radius 4 + 2) -- Tuning (P)
 
 	SpawnMarkerSize = Vector3.new(20, 1, 20),
 	VaultSize = Vector3.new(10, 8, 10),
