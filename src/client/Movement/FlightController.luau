@@ -5,7 +5,8 @@
 --
 -- Schwung-Prinzip: currentVelocity wird NIE zurueckgesetzt oder an der Rampe vorbei geschrieben. Jede Aenderung
 -- laeuft ueber moveToward() (Rampe mit Maximalrate) oder ist ein als Impuls gekennzeichneter Sprung
--- (SetSpeedOverride-Start, ApplyImpulse). Das Debug-Overlay zaehlt nicht gekennzeichnete Spruenge.
+-- (SetSpeedOverride-Start, ApplyImpulse). Einzige weitere Schreibstelle: der stetige Arena-Rueckdruck (ArenaBounds, T-011) am Ende von step().
+-- Das Debug-Overlay zaehlt nicht gekennzeichnete Spruenge.
 -- T-106 (Schwung-Modell, Modul Momentum): Ueber dem Grundtempo laufen Betrag (Ueberschuss) und Richtung getrennt
 -- (Kurve, Hoehe <-> Tempo, Verfall); darunter gilt unveraendert die Rampe. Alle Schreibzugriffe laufen in step() zusammen,
 -- am Ende klemmt Momentum.ClampAbsolute den Gesamtvektor.
