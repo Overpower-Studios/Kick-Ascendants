@@ -13,7 +13,9 @@
 -- * Layout: Masse in InputConfig.TouchButtons (Einheit u = TouchButtonSizeFraction x kuerzere Seite, begrenzt). Die Gui liegt
 --   mit DisplayOrder unter dem HUD (3-6); der Cluster belegt nur die rechte untere Ecke, die Plaetze der Kampf-Buttons
 --   (InputConfig.TouchReservedSlots) und ein Randstreifen (TouchButtonEdgeInset) bleiben frei.
--- Annahme: wie TouchJoystick, ScreenGui mit IgnoreGuiInset = false. Seitliche Safe-Area-Insets sind nicht gesondert beruecksichtigt.
+-- Annahme: wie TouchJoystick, ScreenGui mit IgnoreGuiInset = false. Voraussichtlich sparen die ScreenInsets (CoreUISafeInsets) Notch und
+-- Home-Indikator schon aus; das ist im Geraetetest (Pruefanleitung B1) zu bestaetigen. Das Spiel laeuft nur im Querformat
+-- (default.project.json: StarterGui.ScreenOrientation = LandscapeSensor), das Layout ist dafuer ausgelegt.
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -177,8 +179,8 @@ local function updateEntries()
 	end
 end
 
--- Cluster aus der Bildschirmgroesse: 1 u = Anteil der kuerzeren Seite (min/max), im Hochformat zusaetzlich so klein, dass der
--- Cluster in der rechten Haelfte (rechts von TouchLeftZoneWidth) bleibt, solange die Mindestgroesse es zulaesst.
+-- Cluster aus der Bildschirmgroesse: 1 u = Anteil der kuerzeren Seite (min/max). Das Spiel laeuft nur im Querformat; die Begrenzung
+-- auf die rechte Haelfte (rechts von TouchLeftZoneWidth) ist nur eine Absicherung fuer sehr schmale Fenster.
 local function layout()
 	local screen = gui
 	if screen == nil then
@@ -206,7 +208,7 @@ local function layout()
 			local button = entry.button
 			button.Size = UDim2.fromOffset(slot.Size * unit, slot.Size * unit)
 			button.Position = UDim2.fromOffset(size.X - (slot.X + inset) * unit, size.Y - (slot.Y + inset) * unit)
-			button.TextSize = math.floor(slot.Size * unit * 0.4)
+			button.TextSize = math.floor(slot.Size * unit * InputConfig.TouchButtonTextFraction)
 		end
 	end
 end
@@ -330,7 +332,10 @@ function TouchButtons.Start()
 			releaseAll()
 		end
 	end)
-	removeSourceListener = FlightInput.OnSourceChanged(function(_source: FlightInput.Source)
+	removeSourceListener = FlightInput.OnSourceChanged(function(source: FlightInput.Source)
+		if source ~= "Touch" then
+			releaseAll() -- die GUI kann bleiben (reines Touch-Geraet): kein optisch gedrueckter Button
+		end
 		refresh()
 	end)
 	refresh()

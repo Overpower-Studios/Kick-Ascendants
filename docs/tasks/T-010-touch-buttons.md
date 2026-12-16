@@ -71,7 +71,7 @@ Stand 2026-12-16, implementer. **Nicht im Studio getestet** (kein Studio-MCP lau
 - Aufraeumen: `releaseAll` bei Tod/Respawn (Ende der Session), Roblox-Menue, Fensterfokus-Verlust, Quellenwechsel; `TouchButtons.Stop()` trennt alle Verbindungen und zerstoert die GUI.
 
 ### Layout und Bezug zum HUD
-Einheit u = 0,15 x kuerzere Bildschirmseite, begrenzt auf 44 bis 80 px (Querformat: Hoehe; iPhone 14 quer ca. 58 px, 44 pt Minimum). Masse von Rand rechts/unten (zusaetzlich `TouchButtonEdgeInset` 0,5 u Randstreifen):
+Einheit u = 0,15 x kuerzere Bildschirmseite, begrenzt auf 44 bis 72 px (Querformat: Hoehe; iPhone 14 quer ca. 58 px, 44 pt Minimum). Masse von Rand rechts/unten (zusaetzlich `TouchButtonEdgeInset` 0,5 u Randstreifen):
 
 | Button | Aktion | Groesse | Mitte (X, Y von rechts/unten, u) |
 |---|---|---|---|
@@ -84,13 +84,13 @@ Einheit u = 0,15 x kuerzere Bildschirmseite, begrenzt auf 44 bis 80 px (Querform
 | (frei) | 2 Kampf-Plaetze, `TouchReservedSlots` | 1,0 u | 2,45 / 3,0 und 3,6 / 3,0 |
 
 Cluster belegt (inkl. Randstreifen 0,5 u) X bis 4,6 u vom rechten Rand und Y bis 3,5 u (Buttons) bzw. 4,0 u (mit Kampf-Plaetzen) vom unteren Rand. Bezug zu Fabians HUD (aus `origin/main` gelesen, nichts geaendert):
-- Lebensleiste, Schubleiste, Einlager-Hinweis, Trage-Anzeige (Stapel unten Mitte, `CrystalHud.Layout`): liegen um die Bildmitte; der Cluster beginnt bei Querformat ab ca. 4,6 u (iPhone 14: 270 px) vom rechten Rand, die Mitte liegt bei 422 px: kein Kontakt. Im Hochformat reicht der Cluster bei 44 px-Minimum etwas ueber die Mitte, die Leisten sind dort schmaler als der Cluster ist hoch (nicht ausgemessen, Pruefschritt 4).
-- Minimap (oben rechts, hoechstens 0,35 x Hoehe + 8 px) und CrystalHud-Kopf (oben mittig): Buttons reichen von unten hoechstens 3,5 u hoch (iPhone 14 quer: Oberkante bei 185 px), mit den Kampf-Plaetzen 4,0 u (Oberkante 156 px); die Minimap endet dort bei 145 px. Auf flacheren Bildschirmen (Hoehe unter ca. 330 px) wird es knapp (Pruefschritt 4).
+- Lebensleiste, Schubleiste, Einlager-Hinweis, Trage-Anzeige (Stapel unten Mitte, `CrystalHud.Layout`): liegen um die Bildmitte; der Cluster beginnt im Querformat ab ca. 4,6 u vom rechten Rand (iPhone 14: 270 px, Mitte bei 422 px; iPad mit u = 72: 331 px von rechts, Bremse ab x ca. 693, der Einlager-Hinweis endet bei ca. 678): kein Kontakt. **Das Spiel laeuft nur im Querformat** (Entscheidung Orchestrator, M1, siehe PR-Text); fuer das Hochformat ist das Layout nicht ausgelegt und wird nicht unterstuetzt.
+- Minimap (oben rechts, hoechstens 0,35 x Hoehe + 8 px) und CrystalHud-Kopf (oben mittig): Buttons reichen von unten hoechstens 3,5 u hoch (iPhone 14 quer: Oberkante bei 185 px), mit den Kampf-Plaetzen 4,0 u (Oberkante 156 px); die Minimap endet dort bei 145 px. Auf flacheren Bildschirmen (Hoehe unter ca. 330 px) wird es knapp (Pruefschritt A2).
 - Respawn-Anzeige, Punktetafel, Teamscores (oben mittig) und Einlager-Prompt (Mitte): nicht betroffen. Die Buttons haben `DisplayOrder` 2 (unter dem HUD 3 bis 6); nichts wird verdeckt.
 - Lock-Button und Ziel-Icons am Rand (GDD U2, Kampf-Feature): nicht gebaut. Reserviert sind (a) die zwei Plaetze `TouchReservedSlots` direkt ueber Abwaerts/Kehre, (b) ein Randstreifen von 0,5 u (ca. 29 px) rechts und unten, in dem kein Button liegt. Der linke/obere Rand und die linke Haelfte (Joystick) bleiben frei. Teamscores (U4, Tipp) liegen oben mittig und kollidieren nicht.
 
 ### Annahmen
-- `InputObject`/GUI-Koordinaten wie in T-009 (`IgnoreGuiInset = false`); seitliche Safe-Area-Insets (Notch, Home-Indikator) sind nicht gesondert beruecksichtigt, nur die 0,5 u Randstreifen puffern sie teilweise.
+- `InputObject`/GUI-Koordinaten wie in T-009 (`IgnoreGuiInset = false`). Voraussichtlich sparen die ScreenInsets (CoreUISafeInsets) Notch und Home-Indikator schon aus; das ist im Geraetetest B1 zu bestaetigen. Der 0,5-u-Randstreifen puffert zusaetzlich.
 - Platzhalter-Optik: Kreise mit Buchstaben (S, H, UP, DN, B, K); finale Icons ueber Brief A-002.
 - Die Buttons zeigen sich auf einem Touch-Geraet mit Maus (Touch-Laptop, Emulator mit Maus) erst nach dem ersten echten Touch. Auf reinen Touch-Geraeten sofort.
 - `FlightController.OnSession` meldet den laufenden Zustand nicht nach; deshalb wird `TouchButtons.Start()` vor `FlightController.Start()` aufgerufen.
@@ -99,9 +99,9 @@ Cluster belegt (inkl. Randstreifen 0,5 u) X bis 4,6 u vom rechten Rand und Y bis
 ### Pruefanleitung (manuell, mit Erwartungswerten)
 Voraussetzung: Rojo laeuft, Dev-Place verbunden, Debug-Overlay (Tempo) und Console offen. Werte: Boden 16 +-1, Flug Grundtempo 60 +-2, Steigen +45 +-2 Studs/s, Schub/Haken/Bremse/Kehre wie T-004/T-006/T-007.
 
-**A. Studio-Geraete-Emulator** (Test, Device, "iPhone 14" quer; danach Hochformat und ein Tablet; Play)
-1. Vor dem ersten Touch: Auf dem Emulator (Maus vorhanden) keine Buttons, Console leer. Erste Beruehrung irgendwo: Cluster erscheint rechts unten, 6 Kreise, kein Roblox-Standard-Joystick/-Sprungbutton.
-2. Mass: jeder kleine Button mindestens 44 x 44 (Explorer, PlayerGui, KickAscendantsTouchButtons, AbsoluteSize), Schub 1,6x. Kein Button ueberlappt Lebens-/Schubleiste (unten Mitte) oder Minimap (oben rechts); kein Button liegt in der linken Haelfte (quer).
+**A. Studio-Geraete-Emulator** (Test, Device, "iPhone 14" quer; danach ein Tablet, z. B. "iPad" quer; Play. Kein Hochformat: nicht unterstuetzt)
+1. Vor dem ersten Touch: Zwei Ergebnisse sind korrekt: meldet der Emulator `MouseEnabled`/`KeyboardEnabled` = true, sind noch keine Buttons da; meldet er beides als false, erscheinen sie sofort (dann Schritt 10 pruefen). Beide Werte im Ergebnis notieren (Command-Leiste: `print(game:GetService("UserInputService").MouseEnabled, game:GetService("UserInputService").KeyboardEnabled)`). Console leer. Erste Beruehrung irgendwo: Cluster erscheint rechts unten, 6 Kreise, kein Roblox-Standard-Joystick/-Sprungbutton.
+2. Mass: jeder kleine Button mindestens 44 x 44 (Explorer, PlayerGui, KickAscendantsTouchButtons, AbsoluteSize), Schub 1,6x. Auf dem Tablet bei sichtbarem Einlager-Hinweis (Kristalle tragen) beruehrt kein Button den Hinweis. Kein Button ueberlappt Lebens-/Schubleiste (unten Mitte) oder Minimap (oben rechts); kein Button liegt in der linken Haelfte (quer).
 3. Boden: UP einmal tippen: ein Sprung (Hoehe wie Leertaste). UP zweimal innerhalb 0,3 s: Abheben in den Flug. Bremse und DN sind abgedunkelt; Tippen darauf: keine Wirkung (Debug-Overlay zeigt Bremse "nein").
 4. Flug: UP halten: Steigen +45 +-2 Studs/s; loslassen: stoppt. DN halten: sinken. B halten: Verzoegerung auf 0 (T-006), loslassen: Bremse weg. UP zweimal innerhalb 0,3 s: Segelabstieg (wie T-102). B und DN jetzt abgedunkelt.
 5. Segelabstieg: Joystick voll nach oben: Sturzflug, voll nach unten: Anbremsen (Messwerte T-103). UP einmal tippen frueher als 0,35 s nach Eintritt: kein Ausklinken; spaeter: Ausklinken mit Schwung (auch aus Sturzflug, T-102).
@@ -112,22 +112,24 @@ Voraussetzung: Rojo laeuft, Dev-Place verbunden, Debug-Overlay (Tempo) und Conso
 10. Quellenwechsel: Auf dem Emulator Leertaste druecken: Cluster verschwindet sofort; Touch auf den Bildschirm: Cluster erscheint wieder. Gamepad (wenn vorhanden): Button druecken, Cluster weg.
 11. Console: keine Errors/Warnings. Ausserdem Maus-Echo (T-009 3d): Buttons bleiben sichtbar und wirksam, auch wenn der Emulator MouseButton1 mitsendet.
 
-**B. Echtes Handy** (Roblox-Studio-Test ueber Team Test/Studio-Mobil oder veroeffentlichte Testfassung durch einen Menschen)
+**B. Echtes Handy** (ein Mensch veroeffentlicht einen privaten Testplace und tritt vom Handy bei; Querformat)
 1. Beim Start sind die Buttons sofort sichtbar (reines Touch-Geraet). Alle sechs mit dem rechten Daumen erreichbar (Querformat, Standardhaltung), Notch/Home-Indikator verdeckt keinen Button; sonst `TouchButtonEdgeInset` erhoehen und notieren.
 2. Schritte 3 bis 9 aus A auf dem Geraet, besonders 8 (echtes Multitouch) und die 0,3-s-Doppeltipp-Sicherheit mit dem Daumen.
-3. Hochformat: Cluster ueberdeckt weder Lebens- noch Schubleiste (Position Pruefen); Wert notieren.
+3. (entfaellt: Hochformat wird nicht unterstuetzt, `StarterGui.ScreenOrientation = LandscapeSensor`.) Stattdessen: Geraet drehen, das Spiel bleibt im Querformat; Notch/Home-Indikator und Safe-Area-Annahme (B1) notieren.
 
 ### Ergebnis pro Akzeptanzkriterium
 Alle Kriterien sind **ungeprueft** (kein Studio-Zugriff in diesem Lauf); statisch nur: `rojo build` fehlerfrei, Merge-Test mit `origin/main` ohne Konflikt, Konfigurations-Asserts (Mindestgroesse 1 u >= 44 px, keine Ueberlappung der Buttons und Reserve-Plaetze) laufen beim Laden von InputConfig. Fuer jedes Kriterium gilt: offen, Prueffolge siehe oben (Kriterium 1: A2/B1, 2: A3, 3: A4, 4: A4/A6/A7, 5: A3/A4/A5, 6: A7, 7: A5, 8: A8, 9: A6/A7, 10: A8, 11: A1/A10, 12: A11).
 
 ### Hinweise fuer den PR-Text
-- Shared-Aenderung: `src/shared/Data/InputConfig.luau` bekommt `TouchButtonDisplayOrder`, `TouchButtonSizeFraction`, `TouchButtonMinSize`, `TouchButtonMaxSize`, `TouchButtonEdgeInset`, `TouchButtons`, `TouchReservedSlots` und den Typ `TouchButtonSlot`, dazu Asserts.
+- Shared-Aenderung: `src/shared/Data/InputConfig.luau` bekommt `TouchButtonDisplayOrder`, `TouchButtonSizeFraction`, `TouchButtonMinSize`, `TouchButtonMaxSize` (72), `TouchButtonTextFraction`, `TouchButtonEdgeInset`, `TouchButtons`, `TouchReservedSlots` und den Typ `TouchButtonSlot`, dazu Asserts.
 - Neue kleine APIs: `FlightInput.SetTouchAction`/`ClearTouchActions`, `Dash.GetCooldownLeft`, `BrakeAndTurn.GetTurnCooldownLeft` (nur Anzeige).
 - Fabians HUD unveraendert; Buttons liegen mit DisplayOrder 2 unter dem HUD.
+- **Querformat-Entscheidung (Orchestrator, betrifft das ganze Spiel und damit auch Fabians UI):** Das Spiel laeuft auf Mobilgeraeten nur im Querformat. `default.project.json` setzt dafuer `StarterGui` mit `"ScreenOrientation": "LandscapeSensor"` (neuer Eintrag, bestehende Eintraege unveraendert; `rojo build` akzeptiert die Property). Fabians HUD muss nur im Querformat passen; Hochformat-Pruefungen entfallen.
+- Review Runde 1: `TouchButtonMaxSize` 80 auf 72 (iPad: Bremse beruehrte sonst den Einlager-Hinweis), neuer Wert `TouchButtonTextFraction` 0,4 statt Literal, `releaseAll()` bei Wechsel weg von Touch, Doku zu Hochformat/Safe-Area/Prueffolge korrigiert.
 
 ## Notizen für Planner
-- Kampf-Feature: Lock-Button und die zwei Kampf-Buttons nutzen `InputConfig.TouchReservedSlots` (Einheit u, gleiche Layout-Funktion); neue Buttons als `TextButton` mit `Active = true`, `Selectable = false`, Druck ueber `FlightInput.SetTouchAction`-Muster. Ziel-Icons am Rand: Randstreifen `TouchButtonEdgeInset` (0,5 u) rechts/unten bleibt frei.
-- Offen: Emulator- und Geraetetest (Pruefanleitung oben); Safe-Area-Insets (Notch) nicht gesondert behandelt.
+- Kampf-Feature: zwei Plaetze sind reserviert (`InputConfig.TouchReservedSlots`, Einheit u, gleiche Layout-Funktion). Ein dritter Button fuer den Lock-Button (GDD U2) ist offen; der Planner entscheidet, z. B. links neben Bremse/Kehre bei X 4,75 u im Querformat. Neue Buttons als `TextButton` mit `Active = true`, `Selectable = false`, Druck ueber das `FlightInput.SetTouchAction`-Muster. Ziel-Icons am Rand: Randstreifen `TouchButtonEdgeInset` (0,5 u) rechts/unten bleibt frei.
+- Offen: Emulator- und Geraetetest (Pruefanleitung oben); Safe-Area-Annahme im Geraetetest B1 bestaetigen.
 
 ## Review
 <!-- reviewer -->

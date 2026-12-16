@@ -137,7 +137,7 @@ local function isTouchEcho(): boolean
 		or os.clock() - lastTouchTime <= InputConfig.TouchMouseEchoWindow
 end
 
--- Aktion gehalten (Tastatur oder Gamepad), ohne Text-/Menue-Pruefung und ohne Ascend-Sperre.
+-- Aktion gehalten (Tastatur, Gamepad oder Touch-Button), ohne Text-/Menue-Pruefung und ohne Ascend-Sperre.
 local function isActionHeld(action: Action): boolean
 	if touchHeld[action] == true or UserInputService:IsKeyDown(InputConfig.Keyboard[action]) then
 		return true

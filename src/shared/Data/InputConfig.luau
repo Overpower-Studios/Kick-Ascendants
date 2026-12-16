@@ -69,6 +69,7 @@ export type InputConfig = {
 	TouchButtonSizeFraction: number,
 	TouchButtonMinSize: number,
 	TouchButtonMaxSize: number,
+	TouchButtonTextFraction: number,
 	TouchButtonEdgeInset: number,
 	TouchButtons: { TouchButtonSlot },
 	TouchReservedSlots: { TouchButtonSlot },
@@ -129,7 +130,8 @@ local config: InputConfig = {
 	TouchButtonDisplayOrder = 2, -- ScreenGui.DisplayOrder der Touch-Buttons; wie der Joystick unter dem HUD (3-6), die Buttons liegen unten rechts und verdecken nichts (T-010)
 	TouchButtonSizeFraction = 0.15, -- Anteil der kuerzeren Bildschirmseite = 1 u (Querformat: Hoehe); danach auf Min/Max begrenzt -- Tuning (P)
 	TouchButtonMinSize = 44, -- Pixel; kleinster Wert fuer 1 u (Mindestgroesse 44 x 44 pt, T-010)
-	TouchButtonMaxSize = 80, -- Pixel; groesster Wert fuer 1 u (Tablets)
+	TouchButtonMaxSize = 72, -- Pixel; groesster Wert fuer 1 u (Tablets; bei 80 beruehrte die Bremse auf dem iPad den Einlager-Hinweis des HUD)
+	TouchButtonTextFraction = 0.4, -- Anteil der Button-Kantenlaenge = Schriftgroesse der Platzhalter-Buchstaben -- Tuning (P)
 	TouchButtonEdgeInset = 0.5, -- u; Abstand des ganzen Clusters zum rechten und unteren Rand; haelt den Randstreifen fuer Ziel-Icons/Lock-Button (Kampf, GDD U2) frei -- Tuning (P)
 	-- Cluster fuer den rechten Daumen. Schub gross unten rechts; Aufwaerts/Abwaerts daneben; Haken ueber Schub; Bremse/Kehre aussen.
 	TouchButtons = table.freeze({
@@ -175,6 +177,8 @@ assert(
 	config.TouchButtonSizeFraction > 0
 		and config.TouchButtonMinSize >= 44
 		and config.TouchButtonMaxSize >= config.TouchButtonMinSize
+		and config.TouchButtonTextFraction > 0
+		and config.TouchButtonTextFraction <= 1
 		and config.TouchButtonEdgeInset >= 0,
 	"InputConfig: Touch-Button-Werte ungueltig (Fraction > 0, Min >= 44, Max >= Min, EdgeInset >= 0)"
 )
