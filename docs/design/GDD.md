@@ -30,8 +30,10 @@ und bei allen Wechseln dazwischen, in jede Richtung, auch mitten in einer laufen
   und begrenzt wird, regelt der Abschnitt „Schwung-Modell & Balance“ (T-106).
 - **Prüfwert:** Die Soll-Geschwindigkeit ändert sich höchstens um `Debug.MaxSmoothAcceleration` = 600 Studs/s²
   (≙ 10 Studs/s pro Frame bei 60 FPS). Das Debug-Overlay zählt Überschreitungen, die nicht als Impuls markiert sind.
-  Der Wert liegt bewusst über allen regulären Raten (höchste: Flug-Beschleunigung 171 + Arena-Rückdruck 360
-  ≈ 530 Studs/s²), aber weit unter echten Sprüngen (z. B. 60 → 0 in einem Frame = 3600 Studs/s²).
+  Der Wert liegt bewusst über allen regulären Raten, aber weit unter echten Sprüngen (z. B. 60 → 0 in einem
+  Frame = 3600 Studs/s²). Höchste reguläre Rate laut T-011 (Orchestrator, Bestätigung Patrick offen): in der Regel
+  ≤ 450 Studs/s², in einer Ecke der Randzone ≤ 509 Studs/s² (Rückdruck seitlich und oben
+  zugleich, √2 · 360). Die frühere Angabe „171 + 360 ≈ 530“ ist damit ersetzt (korrigiert nach T-011).
 - **Begründete Ausnahmen (Impulse)** – sie dürfen springen, müssen sich aber im Code als Impuls kennzeichnen,
   damit der Zähler sie ignoriert:
   | Impuls | Warum sofort | Ende |
@@ -39,7 +41,7 @@ und bei allen Wechseln dazwischen, in jede Richtung, auch mitten in einer laufen
   | Start von Schub | Bewusster Tempostoss, Kern des Manövers | **weich** über die normale Rampe des Zustands |
   | Start von Haken | Ausweichen muss sofort greifen | **weich** über die normale Rampe des Zustands |
   | Sprung am Boden, Start des Abheb-Sprungs | Bewusster Impuls nach oben | Schwerkraft bzw. weich ins Schweben |
-  | Kehre (Annahme F24) | Richtung dreht in 0,2 s um 180° – das ist das Manöver; der **Betrag** des Tempos bleibt erhalten | – |
+  | Kehre (Annahme F24) | Richtung dreht in 0,2 s um 180° – das ist das Manöver; der **Betrag** des Tempos bleibt erhalten, nur der Überschuss schrumpft (× 0,39) | – |
   | Aufsetzen am Boden | Nur der **Abwärtsanteil** wird verworfen (kein Zurückprallen); der waagrechte Schwung bleibt | – |
   | Server-Korrektur, Respawn, Zurücksetzen an der Absturzgrenze | Sicherheitsnetz | – |
 - **Keine** Ausnahme mehr: Vollbremsung (starke, aber stetige Verzögerung, Annahme F23), Arena-Rückdruck und
@@ -55,18 +57,39 @@ macht schnell, Hochziehen kostet Tempo, Ketten halten das Tempo). Wir übernehme
   Anfahren, enge Kurven, Steigen kostet nichts. Loslassen = langsam ausgleiten bis zum Schweben (F29); schnelles
   Anhalten per Vollbremsung oder Gegenrichtung. Anfänger brauchen kein Wissen über Schwung.
 - **Überschuss = Tempo über Grundtempo.** Nur dieser Teil ist „Schwung“. Er entsteht **ausschliesslich durch
-  Höhenverlust** (Sturzflug im Segelabstieg oder im Flug nach unten fliegen) und verfällt langsam.
+  Höhenverlust** (Sturzflug im Segelabstieg oder im Flug mit W/A/S/D nach unten fliegen) und verfällt langsam.
+  Beim Ausgleiten (keine Eingabe) und beim Sinken nur mit Strg entsteht kein Überschuss (T-106 W2/W4).
 - **Höhe ↔ Tempo (nur auf den Überschuss):** Abwärts gewinnt man Tempo mit `Momentum.HeightToSpeed` × Gefälle
   (energieartig: Δ(v²) = 2 · 40 · Höhenverlust). Aufwärts kostet Steigen zuerst Überschuss mit derselben Rate;
   ist der Überschuss aufgebraucht, steigt man normal mit Grundtempo weiter (Antrieb). So bleibt Steigen ohne
   Schwung frustfrei, und Schwung lässt sich in Höhe zurückwandeln.
 - **Überschuss hält lange:** Bis zum Schwung-Deckel (85) verfällt er nur langsam (5 Studs/s²: 85 → 60 in 5 s).
   Darüber (bis 100, nur im Gefälle erreichbar) schnell (25 Studs/s²). Kurven kosten Überschuss (`TurnExcessLossPerRad`),
-  Vollbremsung vernichtet alles, Steigen wandelt ihn in Höhe um, ohne Eingabe läuft er mit der normalen
-  Abbremsrate aus (Schweben bleibt komfortabel).
-- **Manöver bauen keinen Schwung auf:** Schub hebt kurz auf `max(110, aktuelles Schwung-Tempo + 15)` an, pausiert
-  währenddessen den Verfall und kehrt danach zum gespeicherten Schwung-Tempo zurück – nie darüber. Haken ebenso
-  (Impuls, danach zurück, kostet 10 % des Überschusses). Boost-Spammen erzeugt also keinen dauerhaften Überschuss.
+  Vollbremsung baut ihn bis zum Stillstand ab, Steigen wandelt ihn in Höhe um. Ohne Eingabe gleitet man in der
+  bisherigen Richtung weiter: Der Überschuss verfällt mit `Momentum.IdleExcessDecay` (10 Studs/s²), danach das
+  Grundtempo mit `Move.CoastDecel` (20 Studs/s²) bis zum Schweben (F29). Wer im Segelabstieg gleitet, wechselt mit
+  **einem** Tipp Leertaste in den Flug („Ausklinken“, F16a) und behält dabei sein Tempo.
+- **Manöver bauen keinen Schwung auf:** Schub hebt kurz an (Werte siehe „Schub“ unter „Manöver-Regeln“), pausiert
+  währenddessen den Verfall und kehrt danach zum gemerkten Schwung-Tempo zurück, nie darüber. Haken ebenso
+  (Impuls, danach zurück auf Schwung × 0,9). Boost-Spammen erzeugt also keinen dauerhaften Überschuss.
+
+**Präzisierungen aus T-106 (Orchestrator, Bestätigung Patrick offen)**
+- **W2 – kein Zugewinn beim Ausgleiten:** Ohne Bewegungseingabe bremst das Ausgleiten immer, auch im Sinkflug.
+  Höhe → Tempo wirkt nur bei aktiver W/A/S/D-Eingabe und echtem Höhenverlust. *Grund:* Wer loslässt, soll sicher zum
+  Schweben kommen; sonst würde man in steiler Neigung nie anhalten.
+- **W3 – S bremst Überschuss:** Zeigt die Eingabe mehr als `Momentum.BrakeAngleDegrees` (120°) gegen die Flugrichtung,
+  sinkt der Überschuss mit 171 Studs/s² (= Grundtempo / Anfahrzeit), ohne Kurve, danach greift die normale Rampe.
+  Aus 85: 60 nach ≈ 0,15 s, Stillstand nach ≈ 0,52 s (≈ 21 Studs). *Grund:* Anfänger sollen auch mit Schwung per
+  Gegenrichtung anhalten können, ohne eine weite Kehrtkurve zu fliegen.
+- **W4 – Leertaste und Strg wirken nur vertikal:** Ohne W/A/S/D steuern sie nur die Senkrechte (Rampe auf ±45),
+  waagrecht gleitet man aus. Keine Richtungsdrehung, kein Gewinn aus Sinken, Tempo höchstens max(Tempo davor, 60).
+  *Grund:* exploitfrei und am einfachsten zu verstehen.
+- **W5 – Prüfwerte:** Nach einer 90°-Kurve mit 85 bleiben ≈ 11,7 Studs/s Überschuss (statt 15,5), weil der langsame
+  Verfall während der ≈ 0,77 s Kurve mitläuft. Das Ausklink-Kriterium bezieht sich auf das Tempo **im Moment des
+  Ausklinkens** (nicht vor dem Einklappen). *Grund:* Die alten Werte waren mit Verfall bzw. Sperrzeit + Blend nicht
+  erreichbar.
+- **K1 – Diagonale gedeckelt:** W + Leertaste zusammen ergeben höchstens Grundtempo 60 (nicht 75). *Grund:* kein
+  Sägezahn im Tempo, unabhängig von der Bildrate.
 
 **Harte Grenzen**
 | Grenze | Wert | Begründung |
@@ -74,7 +97,7 @@ macht schnell, Hochziehen kostet Tempo, Ketten halten das Tempo). Wir übernehme
 | Grundtempo | 60 Studs/s | Komfort, unverändert |
 | Schwung-Deckel (gehaltenes Tempo) | 85 Studs/s | Max. 29 % Zeitgewinn gegenüber Grundtempo (1 − 60/85), siehe Rechnung |
 | Sturz-Höchsttempo (nur im Gefälle) | 100 Studs/s | Spürbarer Rausch beim Sturz, fällt ohne Gefälle in ≈ 0,6 s auf 85 zurück |
-| Schub auf Schwung | max(110, Schwung + 15), also höchstens 115 | Schub bleibt nützlich, multipliziert aber keinen Vorteil |
+| Schub auf Schwung | Flug: max(110, gemerktes Schwung-Tempo + 15), höchstens 115; Boden 110; Segelabstieg waagrecht, gesamt höchstens 115 (T-004) | Schub bleibt nützlich, multipliziert aber keinen Vorteil |
 | Absolutes Höchsttempo (Client-Klemme für den Gesamtvektor, inkl. Haken + Sinken) | 150 Studs/s | Ein einziger Wert für Server-Prüfung (T-012) und Lock-on-Tracking |
 | Schubenergie | unverändert 100 / 25 pro Schub / 15 pro s | Begrenzt Schub-Uptime auf ≈ 36 % |
 | Treffer/Knockback erhalten | Überschuss sofort 0 | Wer getroffen wird, verliert seinen Vorteil (Kampf-Leitplanke) |
@@ -123,13 +146,12 @@ macht schnell, Hochziehen kostet Tempo, Ketten halten das Tempo). Wir übernehme
 Übergänge:
 | Von → Nach | Auslöser | Ablauf |
 |---|---|---|
-| Bodengang → Flug („Abheben“) | Doppeltipp Leertaste (innerhalb `DoubleTapWindow`) | Kleiner Sprung nach oben (`Takeoff.HopHeight` in `Takeoff.HopDuration`); der waagrechte Lauf-Schwung wird mitgenommen und läuft über die Flug-Rampe weiter, danach Schweben bzw. Flug nach Eingabe |
-| Flug → Segelabstieg („Einklappen“) | Doppeltipp Leertaste, Abstand zum Boden **≥** `Descent.MinHeight` | Mit Schwung (entschieden): Flug-Tempo, auch Schub-Tempo, wird übernommen und baut sich über `Descent.BlendTime` (1,0 s) weich auf die Segel-Werte ab – man „gleitet mit Flugtempo hinein“ |
+| Bodengang → Flug („Abheben“) | Doppeltipp Leertaste (innerhalb `DoubleTapWindow`) | Kleiner Sprung nach oben (`Takeoff.HopHeight` in `Takeoff.HopDuration`); der waagrechte Lauf-Schwung wird mitgenommen und läuft über die Flug-Rampe weiter, danach Schweben bzw. Flug nach Eingabe. Gehaltenes X (Vollbremsung) bremst auch den Abheb-Sprung (T-006 Annahme 8, Orchestrator) |
+| Flug → Segelabstieg („Einklappen“) | Doppeltipp Leertaste, Abstand zum Boden **≥** `Descent.MinHeight` | Mit Schwung (entschieden): Flug-Tempo, auch Schub-Tempo, wird übernommen und baut sich über `Descent.BlendTime` (1,0 s) weich auf die Segel-Werte ab – man „gleitet mit Flugtempo hinein“. Schub-Tempo wird dabei nicht zu Schwung (T-004, siehe „Manöver-Regeln“) |
 | Flug → Bodengang | Doppeltipp Leertaste, Abstand zum Boden **<** `Descent.MinHeight` | Bodengang; der Rest fällt mit normaler Schwerkraft, waagrechter Schwung bleibt |
-| Segelabstieg/Sturzflug/Fall → Bodengang („Aufsetzen“) | Bodenkontakt | Abwärtstempo wird verworfen (kein Zurückprallen); waagrechter Schwung bleibt und baut sich am Boden mit `Walk.OverspeedDecel` auf das Lauftempo ab (entschieden, F22) |
-| Segelabstieg/Sturzflug → Flug („Ausklinken“) | **Einmal** Leertaste (A / „hoch“), frühestens `Descent.ExitLockTime` (0,35 s) nach Eintritt in den Segelabstieg | **Entschieden (Patrick):** mit Schwung. Die aktuelle Geschwindigkeit (auch Sturzflug-Tempo, auch abwärts) wird übernommen und geht innerhalb `Descent.ExitToFlightTime` weich in das normale Flug-Ziel über (Schweben oder Eingabe). Kein harter Stopp, kein Sprung |
-| (kein Wechsel) | Schub oder Haken im Bodengang/Segelabstieg | Horizontaler Stoss, Zustand bleibt (siehe „Manöver je Zustand“) |
-| Bodengang → Segelabstieg („Auffangen“) | Freier Fall (z. B. über eine Kante) mit Bodenabstand ≥ `Descent.MinHeight` | Annahme, siehe F16 – verhindert harte Stürze aus grosser Höhe |
+| Segelabstieg/Sturzflug/Fall → Bodengang („Aufsetzen“) | Bodenkontakt | Abwärtstempo wird verworfen (kein Zurückprallen); die waagrechte Komponente bleibt (T-105) und baut sich am Boden mit `Walk.OverspeedDecel` auf das Lauftempo ab (entschieden, F22). Ein laufender Schub zählt dabei nicht als Schwung (T-004) |
+| Segelabstieg/Sturzflug → Flug („Ausklinken“) | **Einmal** Leertaste (A / „hoch“), frühestens `Descent.ExitLockTime` (0,35 s) nach Eintritt in den Segelabstieg | **Entschieden (Patrick):** mit Schwung. Die aktuelle Geschwindigkeit (auch Sturzflug-Tempo, auch abwärts) wird übernommen und geht innerhalb `Descent.ExitToFlightTime` weich in das normale Flug-Ziel über (Schweben oder Eingabe). Kein harter Stopp, kein Sprung. Sturz-Tempo bis höchstens 100 wird als Überschuss in den Flug übernommen (T-103, Orchestrator). Der Ausklink-Tipp lässt nicht steigen, auch wenn die Taste gehalten bleibt; erst nach Loslassen wirkt sie wieder als „Steigen“ (T-102 A1, Orchestrator, Code `SuppressAscendUntilRelease`) |
+| (kein Wechsel) | Schub oder Haken im Bodengang/Segelabstieg | Horizontaler Stoss, Zustand bleibt (siehe „Manöver je Zustand“) || Bodengang → Segelabstieg („Auffangen“) | Freier Fall (z. B. über eine Kante) mit Bodenabstand ≥ `Descent.MinHeight` | Annahme, siehe F16 – verhindert harte Stürze aus grosser Höhe |
 
 - Alle Übergänge folgen dem obersten Bewegungsprinzip „Schwung bleibt erhalten“ (siehe oben).
 - Der aktuelle Zustand steht als lokales Attribut `MovementState` am LocalPlayer (Wert = Code-ID), damit
@@ -141,22 +163,24 @@ macht schnell, Hochziehen kostet Tempo, Ketten halten das Tempo). Wir übernehme
 | Eingabe | Wirkung |
 |---|---|
 | keine W/S-Eingabe | **Segeln:** normale Werte (`Descent.HorizontalSpeed` 20, `Descent.SinkSpeed` 12). Annahme F19: Man gleitet dabei in horizontale Kamerarichtung vorwärts wie ein Gleitschirm, statt stehen zu bleiben |
-| W halten | **Sturzflug:** steilere Bahn (fester Winkel `Dive.Angle` 40°), das Tempo wächst durch den Höhenverlust (Schwung-Modell: `HeightToSpeed` × sin 40° ≈ 26 Studs/s²) bis `Momentum.MaxDiveSpeed` (100). Loslassen: weich zurück zum Segeln mit `Dive.RecoverRate`; wer den Schwung behalten will, klinkt sich stattdessen aus (ein Tipp Leertaste → Flug mit Überschuss) |
+| W halten | **Sturzflug:** steilere Bahn (fester Winkel `Dive.Angle` 40°), das Tempo wächst durch den Höhenverlust (Schwung-Modell: `HeightToSpeed` × sin 40° ≈ 26 Studs/s²) bis `Momentum.MaxDiveSpeed` (100). Loslassen: weich zurück zum Segeln mit `Dive.RecoverRate` (60 Studs/s²), der Schwung geht dabei verloren; wer ihn behalten will, klinkt sich stattdessen aus (ein Tipp Leertaste → Flug, Sturz-Tempo bis 100 als Überschuss; T-103, Orchestrator) |
 | S halten | **Anbremsen:** Horizontaltempo sinkt weich (Rampe `Descent.SlowRampTime`) auf `Descent.MinHorizontalSpeed`; Annahme F20: die Sinkrate sinkt dabei ebenfalls auf `Descent.MinSinkSpeed` (wie ein Schirm, den man anbremst). Kein Rückwärtsfliegen |
 | A / D | Seitlich lenken (Versatz quer zur Blickrichtung, bis `Descent.HorizontalSpeed`), kombinierbar mit W/S |
 | Maus/Stick (Kamera) | Bestimmt die Vorwärtsrichtung. Annahme F21: Der Sturz-Winkel kommt aus der Config, nicht aus der Kamera-Neigung |
 
 Richtwerte: Segeln ≈ 23 Studs/s bei ≈ 31° Neigung; Sturzflug bis 100 Studs/s bei 40° (77 waagrecht / 64 abwärts),
 erreicht nach ≈ 3 s und ≈ 120 Studs Höhenverlust; Anbremsen ≈ 8 Studs/s.
+Nach einem Schub im Segelabstieg geht das Tempo ebenfalls mit `Dive.RecoverRate` 60 zurück zum Segeln; das dauert
+≈ 1,5 s statt bisher 1,2 s (T-103, Orchestrator).
 - Tempo-Modifikatoren gelten in allen Zuständen (Annahme, F18).
 
 #### Manöver je Zustand
 | Manöver | Flug | Bodengang | Segelabstieg |
 |---|---|---|---|
-| Schub | ja, in Flugrichtung (3D) | **ja (entschieden)**: horizontaler Stoss in Laufrichtung, bleibt am Boden | ja (Annahme F11): horizontaler Stoss, sinkt dabei weiter |
-| Haken | ja, in Eingaberichtung (3D) | **ja (entschieden)**: nur horizontal, bleibt am Boden | ja (Annahme F11): nur horizontal, sinkt dabei weiter |
-| Kehre | ja | ja (Annahme F11): Charakter + Kamera drehen 180° | ja (Annahme F11) |
-| Vollbremsung | ja, stetig (Annahme F23) | nein (Annahme F11): Loslassen bremst am Boden schon zügig (0,2 s) | nein (Annahme F11): dort bremst S (Anbremsen) |
+| Schub | ja, in Flugrichtung (3D), max(110, Schwung + 15) ≤ 115 | **ja (entschieden)**: horizontaler Stoss in Laufrichtung mit 110, bleibt am Boden | ja (Annahme F11): horizontaler Stoss, gesamt ≤ 115, sinkt dabei weiter |
+| Haken | ja, in Eingaberichtung (3D), ohne Vorwärtsanteil (T-007) | **ja (entschieden)**: nur horizontal, bleibt am Boden | ja (Annahme F11): nur horizontal; die Gleitbewegung pausiert während des Impulses (T-007, Orchestrator) |
+| Kehre | ja | ja (Annahme F11): Charakter + Kamera drehen 180° (T-006: Charakter dreht mit) | ja (Annahme F11); T-006: nur die Kamera dreht |
+| Vollbremsung | ja, stetig (Annahme F23), Taste halten; bremst auch den Abheb-Sprung (T-006 Annahme 8, Orchestrator) | nein (Annahme F11): Loslassen bremst am Boden schon zügig (0,2 s) | nein (Annahme F11): dort bremst S (Anbremsen) |
 
 Läuft man mit Schub oder Haken über eine Kante, greift das „Auffangen“ (F16b) wie beim normalen Herunterlaufen.
 
@@ -166,14 +190,49 @@ Läuft man mit Schub oder Haken über eine Kante, greift das „Auffangen“ (F1
 | **Gleitflug** | Normale Bewegung in alle Richtungen mit Grundtempo | Bewegungseingabe |
 | **Schub** | Kurzer Tempostoss in aktuelle Flugrichtung, kostet Schubenergie | Schub-Taste (Druck) |
 | **Schubenergie** | Ressource für Schub, füllt sich nach kurzer Pause langsam wieder | – |
-| **Vollbremsung** | Sehr schnelles Abbremsen bis zum Stillstand | Brems-Taste |
-| **Kehre** | Schnelle 180°-Drehung von Charakter und Kamera um die Hochachse | Kehre-Taste |
-| **Haken** | Kurzer, schneller Ausweich-Dash in Eingaberichtung (ohne Eingabe: nach hinten) | Haken-Taste |
+| **Vollbremsung** | Sehr schnelles, stetiges Abbremsen bis zum Stillstand (nur Flug) | Brems-Taste halten |
+| **Kehre** | Schnelle 180°-Drehung um die Hochachse (Flug/Boden: Charakter + Kamera, Segelabstieg: nur Kamera) | Kehre-Taste |
+| **Haken** | Kurzer, schneller Ausweich-Dash in Eingaberichtung (ohne Eingabe: nach hinten); reines Ausweichmanöver, kein Vorwärts-Haken (T-007) | Haken-Taste |
 | **Konter-Haken** | Haken genau beim Eintreffen eines Angriffs → Rückmeldung + verkürzte Abklingzeit | – (kommt mit Kampf-Feature) |
 
 Der Konter-Haken und die kurze Unverwundbarkeit beim Haken brauchen das Kampfsystem und werden **nicht**
 im Flug-Feature umgesetzt; die Werte stehen aber schon in den Daten (ungenutzt), damit das Kampf-Feature sie
 übernehmen kann.
+
+#### Manöver-Regeln (Stand 2026-12-16, aus T-004, T-006, T-007)
+Grundsatz (Patrick, bestätigt): **Manöver-Tempo wird nie zu Schwung.** Massgeblich ist immer der **gemerkte
+Schwung vor dem Manöver**. Das gilt auch über Zustandswechsel, Landen und Abheben hinweg.
+
+**Schub (T-004, Patrick bestätigt)**
+- Flug: Tempo = max(110, 60 + Überschuss + 15), höchstens 115. Boden: 110. Segelabstieg: waagrecht, Gesamttempo
+  höchstens 115.
+- Nach dem Schub kehrt das Tempo zum gemerkten Schwung zurück, nie darüber.
+- Zustandswechsel während Schub oder Auslauf (Einklappen, Ausklinken, Landen, Abheben) übernehmen nur den gemerkten
+  Schwung von vor dem Stoss; der Schub-Anteil läuft stetig aus (T-004 Review Runde 1/2). Damit nimmt auch
+  „Schub → Einklappen → Ausklinken“ kein Schub-Tempo als Überschuss mit.
+- Technischer Vertrag (Review-Punkt K5 aus T-106): Schub beendet sein Tempo-Override immer mit `endRate` und gibt den
+  gemerkten Überschuss als `endExcess` mit. Ohne `endRate` liefe der Schub über das Überschuss-Regime aus und würde
+  Schwung erzeugen.
+
+**Vollbremsung (T-006)**
+- Nur im Flug, X halten, 240 Studs/s².
+- Der gemerkte Schwung wird beim Bremsen nur verkleinert (nie vergrössert); wer bis zum Stillstand bremst, hat keinen
+  mehr.
+- Orchestrator (Annahme 8): Gehaltenes X bremst auch den Abheb-Sprung.
+
+**Kehre (T-006)**
+- 180° in 0,2 s, Überschuss × 0,39, Abklingzeit 0,5 s.
+- Am Boden dreht der Charakter mit, im Segelabstieg dreht nur die Kamera.
+- Orchestrator (Annahme 5): Eine Kehre während eines Schubs beendet den Schub.
+
+**Haken (T-007, Patrick bestätigt)**
+- Reines Ausweichmanöver, kein Vorwärts-Haken: Der Vorwärtsanteil der Eingaberichtung zählt nicht
+  (`Dash.ForwardFactor` = 0). Q mit W allein (ohne Seiten-/Vertikalanteil) gibt einen Haken nach hinten, wie Q ohne
+  Eingabe; Q+W+A/D gibt einen reinen Seiten-Haken.
+- 140 Studs/s für 0,2 s, danach Auslauf mit 450 Studs/s² auf gemerkten Schwung × 0,9, in der Richtung vor dem Haken.
+- Haken-Tempo wird nie zu Schwung und nie zu Schub-Tempo.
+- Orchestrator (T-007 Review-Punkt K2): Im Segelabstieg pausiert die Gleitbewegung während des Impulses.
+- Orchestrator: Kein Haken während der Vollbremsung oder einer Kehre. Eine Kehre beendet einen laufenden Haken.
 
 #### Tempo-Modifikatoren
 Modi können das Flugtempo eines Spielers senken (z. B. beim Tragen von Kristallen oder eines Missionsobjekts –
@@ -191,12 +250,24 @@ Konkrete Abzüge pro Modus legt das jeweilige Modus-Feature fest. Modi setzen ih
 - Controller: rechter Stick dreht die Kamera.
 - Touch: Ziehen auf der rechten Bildschirmhälfte (ausserhalb von Buttons) dreht die Kamera.
 - Neigung begrenzt (kein Überschlag).
-- Beim Schub: leichter FOV-Anstieg + Geschwindigkeitslinien (Platzhalter-Effekt, finales Asset per Brief A-001).
-- Zielerfassung/Lock-on-Kamera gehört zum Kampf-Feature und ist hier **nicht** enthalten.
+- Beim Schub: FOV 70 → 80 + Geschwindigkeitslinien (Platzhalter-Effekt, finales Asset per Brief A-001), T-013.
+- Bewegungseffekte sind auch für andere Spieler sichtbar (T-013): Der Client meldet seinen Effekt-Zustand über das
+  Remote `MovementFxState`, der Server setzt daraus Attribute am Character, die alle Clients lesen. Rein kosmetisch,
+  der Server leitet daraus nichts ab (kein Schaden, keine Prüfung).
+- Zielerfassung/Lock-on-Kamera gehört zum Kampf-Feature und ist hier **nicht** enthalten (Entscheidung U1/U2 unter
+  „UI & Menüs“).
 
-#### Steuerung pro Plattform (Vorschlag – siehe Offene Entscheidung F4)
+#### Steuerung pro Plattform (Flug-Belegung aus T-008/T-009/T-010; Kampf-Belegung offen, F4)
 Wir übersetzen die Funktionen auf Roblox-übliche Eingaben. Wischgesten des Originals werden **nicht**
 übernommen; jedes Manöver hat auf Touch einen eigenen Button.
+- **Eine aktive Eingabequelle** (T-008): Es ist immer genau eine Eingabequelle aktiv (Tastatur/Maus, Gamepad
+  oder Touch); Details zum Wechsel regelt T-008.
+- **Touch-Layout** (T-009/T-010): Joystick links (dynamisch, erscheint am Daumen), Kamera-Ziehen rechts. Rechts unten
+  sechs Buttons: Schub, Haken, hoch, runter, Bremse, Kehre. Dazu zwei reservierte Plätze für Kampf-Buttons und ein
+  Randstreifen für den Lock-Button und die Ziel-Icons (U2).
+- **Mobil nur Querformat** (Orchestrator, Bestätigung Patrick offen): `StarterGui.ScreenOrientation = LandscapeSensor`.
+  Betrifft auch Fabians HUD; die UI-Leitlinie „quer und hochkant prüfen“ unter „Game-UI im Match“ steht dazu im
+  Widerspruch und ist mit Fabian abzustimmen.
 
 | Funktion | Tastatur/Maus | Controller | Touch |
 |---|---|---|---|
@@ -208,17 +279,28 @@ Wir übersetzen die Funktionen auf Roblox-übliche Eingaben. Wischgesten des Ori
 | Ausklinken (Segelabstieg/Sturzflug → Flug) | Leertaste **einmal** | A einmal | „hoch“ einmal |
 | Sinken (Flug) | Linke Strg | B / Kreis (rechts) | Button „runter“ |
 | Schub | Linke Shift | R2 / RT | Grosser Button rechts unten |
-| Haken | Q | R1 / RB | Button |
-| Vollbremsung | X | L2 / LT | Button |
-| Kehre | R | L1 / LB | Button |
-| Reserviert für Kampf (nicht belegen!) | Linke/rechte Maustaste, E, F | X/Quadrat, Y/Dreieck, R3 | Platz für 2 Buttons |
+| Haken | Q | R1 / RB | Button „Haken“ |
+| Vollbremsung (halten, nur Flug) | X | L2 / LT halten | Button „Bremse“ (halten) |
+| Kehre | R | L1 / LB | Button „Kehre“ |
+| Reserviert für Kampf (nicht belegen!) | Linke/rechte Maustaste, E, F | X/Quadrat, Y/Dreieck, R3 (R3 = Lock-on laut U2-Startvorschlag) | 2 reservierte Button-Plätze + Randstreifen für Lock-Button und Ziel-Icons |
 | Interaktion halten (Modus, z. B. Einlagern – entschieden, F34; Werte `InputConfig.Keyboard.Interact` / `InputConfig.Gamepad.Interact`, T-032) | G | Steuerkreuz oben | Prompt antippen und halten |
 | Punktetafel (Vorschlag U4, T-036; `InputConfig.Keyboard.Scoreboard` / `Gamepad.Scoreboard`) | Tab halten | Steuerkreuz unten halten | Tipp auf die Teamscores (umschalten) |
+
+Belegungskonflikte mit dem U2-Startvorschlag (Lock-on, „UI & Menüs“) sind unter F35/F36 notiert und werden im
+Kampf-Feature entschieden.
 
 #### Arena-Grenzen
 - Weiche Grenze: In einer Randzone (oben und seitlich) wird der Spieler im Flug und im Segelabstieg sanft
   zurückgedrückt, kein Tod, kein Schaden. **Unten gibt es keinen Rückdruck mehr** – der Boden ist echte
   Geometrie, auf der man landet und läuft. Im Bodengang begrenzt die Map-Geometrie.
+- Rückdruck im Detail (T-011, Orchestrator, Bestätigung Patrick offen):
+  - Der Rückdruck wächst linear über die Randzone bis 360 Studs/s² am Rand und wirkt nur seitlich und oben.
+  - Ausflug-Deckel: Das Tempo nach aussen ist in Tiefe s der Randzone (Breite W, Rückdruck A) auf
+    √(A · (W² − s²) / W) begrenzt. Am Zonenbeginn sind das √(360 · 40) = 120 Studs/s, am Rand 0.
+  - `ReturnSpeed` 8 Studs/s als Rückkehrtempo nach innen; im Playtest gegen 15 vergleichen.
+  - In der Randzone kostet die Richtungsänderung durch den Rückdruck keinen Überschuss (keine Kurvenkosten,
+    T-011 Review-Punkt K4).
+  - Höchster Wert für den Sprung-Zähler: in der Regel ≤ 450 Studs/s², an der Ecke ≤ 509 Studs/s² (siehe Prüfwert oben).
 - `ArenaConfig.MinHeight` wird zur **Absturzgrenze**: Wer darunter fällt (kein Boden, Abgrund), wird vom Server
   zurückgesetzt (Verhalten siehe F17).
 - Harte Grenze nur serverseitig als Sicherheitsnetz: Wer deutlich ausserhalb ist (Exploit/Bug), wird zurückgesetzt.
@@ -240,7 +322,8 @@ Quelle „R“ = markierter Vorschlag in `docs/research/flugsteuerung.md`, „P�
 | Gleitflug | Vorwärts folgt Kamera-Neigung | ja | R (kamerarelativ) |
 | Ausrichtung | AlignOrientation Responsiveness | 25 | P |
 | Schub | Tempo während Schub | 110 Studs/s | R |
-| Schub | Tempo während Schub im Bodengang/Segelabstieg (`Boost.GroundSpeed`, horizontal) | 110 Studs/s (eigener Wert zum Tunen) | P |
+| Schub | Tempo während Schub im Bodengang/Segelabstieg (`Boost.GroundSpeed`, horizontal) | 110 Studs/s (eigener Wert zum Tunen); im Segelabstieg Gesamttempo höchstens 115 (T-004) | P |
+| Schub | Höchsttempo im Flug mit Schwung | 115 Studs/s (max(110, 60 + Überschuss + 15)) | T-004, Patrick |
 | Schub | Dauer eines Schubs | 0,6 s | P |
 | Schub | Kosten | 25 Energie | R |
 | Schubenergie | Maximum | 100 | R |
@@ -253,6 +336,7 @@ Quelle „R“ = markierter Vorschlag in `docs/research/flugsteuerung.md`, „P�
 | Haken | Dauer | 0,2 s (≈ 28 Studs) | P |
 | Haken | Tempo im Bodengang/Segelabstieg (`Dash.GroundSpeed`, horizontal) | 140 Studs/s (eigener Wert zum Tunen) | P |
 | Haken | Abklingzeit | 1,0 s | P |
+| Haken | Gewicht des Vorwärtsanteils der Eingaberichtung (`Dash.ForwardFactor`) | 0 (kein Vorwärts-Haken) | T-007, Patrick |
 | Haken | Auslauf-Verzögerung nach dem Impuls (`EndDecel`) | 450 Studs/s² (140 → 0 in ≈ 0,31 s, ≈ 22 Studs Zusatzweg) | P (Annahme F25) |
 | Haken | Energiekosten | 0 | P (siehe F3) |
 | Haken | Unverwundbarkeit (für Kampf, ungenutzt) | 0,2 s | R |
@@ -268,6 +352,9 @@ Quelle „R“ = markierter Vorschlag in `docs/research/flugsteuerung.md`, „P�
 | Bodengang (`Walk`) | Zeit 0 → Lauftempo (`AccelTime`) | 0,25 s (≙ 64 Studs/s²) | P |
 | Bodengang (`Walk`) | Zeit Lauftempo → 0 ohne Eingabe (`DecelTime`) | 0,2 s (≙ 80 Studs/s²) | P |
 | Bodengang (`Walk`) | Abbau von Überschuss-Tempo über Lauftempo (nach Landung, Boden-Schub, Boden-Haken) (`OverspeedDecel`) | 100 Studs/s² (65 → 16 in ≈ 0,5 s) | P |
+| Bodengang (`Walk`) | Kraftgrenze der Boden-Constraint pro Masse (`MaxForce`) | 150 Studs/s² × `AssemblyMass` | P (T-105) |
+| Bodengang (`Walk`) | Blockade an Wand/Stufe/Gegner: Lücke Soll − Ist (`BlockedSpeedGap`) / Wartezeit (`BlockedTime`) | 8 Studs/s / 0,15 s; danach Soll = Ist + 8 | P (T-105) |
+| Bodengang (`Walk`) | Kraft-Spielraum `ExitForceHeadroom` (Faktor), wirkt nur beim Bremsen | 1,5 | P (T-105) |
 | Vollbremsung | Verzögerung = `Move.BaseSpeed / Brake.TimeToStop` | 240 Studs/s² (60 → 0 in 0,25 s; aus Schub 110 → 0 in ≈ 0,46 s) | P (Annahme F23) |
 | Segelabstieg (`Descent`) | Mindest-Horizontaltempo beim Anbremsen (S) | 5 Studs/s | P |
 | Segelabstieg (`Descent`) | Mindest-Sinkrate beim Anbremsen (S) | 6 Studs/s | P (Annahme F20) |
@@ -277,7 +364,8 @@ Quelle „R“ = markierter Vorschlag in `docs/research/flugsteuerung.md`, „P�
 | Gleitflug (`Move`) | Ausgleiten des Grundtempo-Anteils ohne Eingabe (`CoastDecel`) | 20 Studs/s² (60 → 0 in 3 s, ≈ 90 Studs) | P (F29) |
 | Schwung (`Momentum`) | Überschuss-Verfall ohne Eingabe (`IdleExcessDecay`) | 10 Studs/s² (doppelt so schnell wie mit W) | P (F29) |
 | Sturzflug (`Dive`) | Neigung des Sturzflugs (`Angle`) | 40° | P (Annahme F21) |
-| Sturzflug (`Dive`) | Rate zurück zum Segeln nach Loslassen von W (`RecoverRate`) | 60 Studs/s² (100 → 23 in ≈ 1,3 s) | P |
+| Sturzflug (`Dive`) | Rate zurück zum Segeln nach Loslassen von W und nach Segel-Schub (`RecoverRate`) | 60 Studs/s² (100 → 23 in ≈ 1,3 s; nach Segel-Schub ≈ 1,5 s) | P (T-103) |
+| Schwung (`Momentum`) | Schwelle „S bremst Überschuss“ (`BrakeAngleDegrees`, Winkel Eingabe gegen Flugrichtung) | 120°, Abbau mit 171 Studs/s² | P (T-106 W3, Orchestrator) |
 | Schwung (`Momentum`) | Höhe → Tempo (`HeightToSpeed`, wirkt wie Schwerkraft auf den Überschuss) | 40 Studs/s² (Roblox-Schwerkraft 196 wäre viel zu stark) | P |
 | Schwung (`Momentum`) | Schwung-Deckel für gehaltenes Tempo (`CruiseCap`) | 85 Studs/s | P (Balance: max. 29 % Zeitgewinn) |
 | Schwung (`Momentum`) | Sturz-Höchsttempo (`MaxDiveSpeed`, nur im Gefälle) | 100 Studs/s | P |
@@ -288,8 +376,8 @@ Quelle „R“ = markierter Vorschlag in `docs/research/flugsteuerung.md`, „P�
 | Schwung (`Momentum`) | Absolutes Höchsttempo, Klemme für den Gesamtvektor (`AbsoluteMaxSpeed`) | 150 Studs/s | P (Balance, T-012) |
 | Schwung (`Momentum`) | Überschuss bei Treffer / eigenem Kick (`HitExcessFactor` / `KickExcessFactor`) | 0 / 0,5 (Kampf-Feature) | P (Kampf-Leitplanke) |
 | Schub | Bonus auf Schwung-Tempo (`Boost.MomentumBonus`) | +15 Studs/s (Schub = max(110, Schwung + 15)) | P |
-| Haken | Überschuss-Verlust pro Haken (`Dash.ExcessLoss`) | 10 % | P |
-| Kehre | Überschuss-Verlust (`Turn.ExcessLoss`) | 61 % (wie eine normale 180°-Kurve) | P (Annahme F24) |
+| Haken | Überschuss-Verlust pro Haken (`Dash.ExcessLoss`) | 10 % (Auslauf auf gemerkten Schwung × 0,9) | P (T-007) |
+| Kehre | Überschuss-Verlust (`Turn.ExcessLoss`) | 61 % (Überschuss × 0,39, wie eine normale 180°-Kurve) | P (Annahme F24, T-006) |
 | Segelabstieg (`Descent`) | Mindest-Bodenabstand für Segelabstieg / Auffangen | 8 Studs | P |
 | Segelabstieg (`Descent`) | Max. Länge der Boden-Abfrage nach unten | 1000 Studs | P |
 | Zustände (`States`) | Start-Zustand beim Spawn | `Ground` | entschieden (F14) |
@@ -310,7 +398,7 @@ Quelle „R“ = markierter Vorschlag in `docs/research/flugsteuerung.md`, „P�
 | Controller-Drehtempo (Stick voll) | 180 °/s | P |
 | Touch-Empfindlichkeit | 0,4 °/Pixel | P |
 | Grund-FOV | 70 | P |
-| FOV bei Schub | 80 | R (leichter Anstieg) |
+| FOV bei Schub | 80 | R (leichter Anstieg), T-013 |
 | FOV-Übergang | 0,15 s | P |
 
 `src/shared/Data/ArenaConfig.luau` (Platzhalter bis zur echten Map)
@@ -320,7 +408,8 @@ Quelle „R“ = markierter Vorschlag in `docs/research/flugsteuerung.md`, „P�
 | Horizontaler Radius | 400 Studs | P |
 | Absturzgrenze (`MinHeight`) / Max-Höhe | −50 / 300 Studs | P (MinHeight ist seit dem Bodengang keine weiche Grenze mehr; −50, damit Laufen auf einer Baseplate bei Y ≈ 0 nicht zurücksetzt; Änderung in T-012) |
 | Breite der Randzone | 40 Studs | P |
-| Rückdruck-Beschleunigung (voll am Rand) | 360 Studs/s² (vorher 320; fängt √(360 · 40) = 120 Studs/s ab, also auch Schub auf Schwung bis 115) | P |
+| Rückdruck-Beschleunigung (voll am Rand, linear ansteigend, nur seitlich und oben) | 360 Studs/s² (vorher 320; fängt √(360 · 40) = 120 Studs/s ab, also auch Schub auf Schwung bis 115) | P (T-011) |
+| Rückkehrtempo nach innen (`ReturnSpeed`) | 8 Studs/s (im Playtest gegen 15 vergleichen) | P (T-011, Orchestrator) |
 | Harte Grenze (Server) jenseits der weichen | 60 Studs | P |
 
 `src/shared/Data/InputConfig.luau`: Tastenbelegung wie in der Tabelle oben, Stick-Totzone 0,15,
@@ -517,7 +606,13 @@ Spieler mit dem letzten Treffer (Recherche). Danach `HudConfig.Scoreboard.ShowCo
       Haken kostet Energie, keine Abklingzeit.
 - [ ] **F4 – Endgültige Tastenbelegung**, v. a. Controller: Die Tabelle ist ein Vorschlag; sobald der Kampf
       geplant ist (Kick, Fähigkeit, Zielerfassung), muss sie gemeinsam festgezurrt werden. Freie
-      Neubelegung durch Spieler: später.
+      Neubelegung durch Spieler: später. Stand 2026-12-16: Die Flug-Belegung für Controller und Touch ist mit
+      T-008/T-009/T-010 umgesetzt (Tabelle „Steuerung pro Plattform“); offen bleibt die Kampf-Belegung (F35, F36).
+- [ ] **F35 – Zielwechsel per Stick-Flick kollidiert mit der Kamera.** U2 schlägt vor, das Lock-on-Ziel durch kurzes
+      Schnippen des rechten Sticks zu wechseln. Der rechte Stick dreht aber die Kamera (T-008). Entscheidung im
+      Kampf-Feature (z. B. Flick nur bei aktivem Lock-on, eigene Taste oder Schwellwert).
+- [ ] **F36 – Lock-Taste Q kollidiert mit dem Haken.** Der U2-Startvorschlag nennt Q/Mittelklick fürs Aufschalten;
+      Q ist der Haken. Entscheidung im Kampf-Feature (z. B. nur Mittelklick oder eine andere freie Taste).
 - [ ] **F5 – Folgt „Vorwärts“ der Kamera-Neigung?** Annahme: ja (Blickrichtung = Flugrichtung). Alternative:
       Vorwärts bleibt horizontal, Höhe nur über Steigen/Sinken. Per Config-Schalter umstellbar, Entscheidung
       nach erstem Playtest.
@@ -621,6 +716,7 @@ anpassen. Bei abweichender Entscheidung bitte hier abhaken und Wert/Regel eintra
       **Ebenfalls entschieden (Freigabe 2026-12-14):** (a) Schub und Haken gehen auch im Segelabstieg, horizontal, man sinkt dabei
       weiter und bleibt im Segelabstieg. (b) Am Boden und im Segelabstieg sind Schub und Haken nur horizontal und
       ändern den Zustand nicht (kein Abheben durch Schub). (c) Die Kehre geht überall (dreht nur Charakter + Kamera).
+      Präzisiert in T-006: im Segelabstieg dreht nur die Kamera, am Boden dreht der Charakter mit.
       (d) Die Vollbremsung geht nur im Flug.
 - [x] **F12 – Kamera am Boden.** **Entschieden (Patrick, Freigabe 2026-12-14):** dieselbe Schulterkamera mit gleichem Abstand in
       allen Zuständen. Laufrichtung folgt nur der horizontalen Kamerarichtung (Neigung egal). Alternative:
@@ -685,6 +781,9 @@ Problem: Flug → Segelabstieg braucht einen Doppeltipp, Segelabstieg → Flug j
    zählt nicht.
 3. Nach dem Ausklinken gilt die Taste im Flug wieder als „Steigen“, solange sie gehalten wird; der Doppeltipp-Zähler
    startet mit dem Ausklinken neu (das Ausklink-Tippen ist nicht der erste Tipp eines neuen Doppeltipps).
+   **Hinweis 2026-12-16:** T-102 A1 (Orchestrator, Bestätigung Patrick offen) legt fest, dass der Ausklink-Tipp
+   **nicht** steigen lässt, bis die Taste losgelassen wird (`SuppressAscendUntilRelease`). Das widerspricht dem ersten
+   Halbsatz von Punkt 3. Im Code umgesetzt ist A1; welche Fassung gilt, entscheidet Patrick.
 Beispiel: Man tippt dreimal schnell – Tipp 1 und 2 klappen ein, Tipp 3 (nach 0,2 s) wird ignoriert, man segelt.
 Ein bewusster Tipp 0,5 s später klinkt aus.
 
@@ -708,6 +807,9 @@ Stand: Fabians T-015–T-018 sind gemerged (Remotes, Testarena, Match, Respawn).
   (Kristalle, Drops, Minimap). Bounds liegen innerhalb der Flug-Grenzen.
 - **Attribute für UI:** `BoostEnergy`, `IsBoosting`, `IsDashing`, `MovementState` setzt der Client – sie sind nur
   lokal sichtbar (nicht beim Server, nicht bei anderen Spielern). `FlightSpeedMultiplier` setzt der Server (für alle sichtbar).
+  Ergänzung T-013: Für Effekte, die andere sehen sollen, meldet der Client seinen Effekt-Zustand über das neue Remote
+  `MovementFxState`; der Server spiegelt ihn als Attribute am Character (für alle sichtbar, rein kosmetisch, nie Grundlage
+  für Spiellogik).
 - **Kristall-Pickup bei hohem Tempo:** Höchsttempo des Clients ist 150 Studs/s (`Momentum.AbsoluteMaxSpeed`, gilt
   für alles inkl. Haken und Schub auf Schwung); der Server toleriert bis 187,5 Studs/s. Fabians Segment-Abstandstest
   (T-019) muss deshalb Segmente bis 187,5 × Prüfintervall (+ Toleranz) normal auswerten – bei 10 Hz also mindestens
@@ -779,3 +881,43 @@ Neu offen (planner, 2026-12-15, Game-UI im Match). Die Tasks setzen jeweils den 
       (absolutes Höchsttempo 150) einhalten.
 - [ ] **K3 – Treffer/Kick und Schwung.** Annahme: Treffer setzen den Überschuss auf 0, der eigene Kick halbiert ihn
       (Werte `HitExcessFactor`/`KickExcessFactor` liegen schon in der Config). Umsetzung im Kampf-Feature.
+
+## Offene Bestätigungen (Patrick)
+Stand 2026-12-16. Diese Movement-Entscheidungen hat der Orchestrator vorläufig getroffen. Sie sind so umgesetzt bzw.
+geplant und im GDD eingetragen. Bitte abhaken oder Änderung notieren. Die Kürzel (A1, W2, K5 …) sind Review-Punkte
+aus der jeweiligen Task-Datei, nicht die Kampf-Entscheidungen K1–K3 dieses GDD.
+
+**T-102 Segelabstieg**
+- [ ] A1: Der Ausklink-Tipp lässt nicht steigen, bis die Taste losgelassen wird. Widerspricht Punkt 3 unter
+      „Doppeltipp-Kollision“, siehe dort.
+
+**T-106 Schwung-Modell**
+- [ ] W2: Kein Zugewinn beim Ausgleiten; Höhe → Tempo nur mit W/A/S/D-Eingabe und echtem Höhenverlust.
+- [ ] W3: S bremst Überschuss im Flug mit 171 Studs/s² (Schwelle `BrakeAngleDegrees` 120°).
+- [ ] W4: Leertaste und Strg wirken ohne W/A/S/D nur vertikal, kein Gewinn aus Sinken.
+- [ ] W5: Kurven-Prüfwert 11,7 statt 15,5; Ausklink-Prüfwert bezogen auf den Moment des Ausklinkens.
+- [ ] K1: Diagonale W + Leertaste auf 60 gedeckelt.
+
+**T-103 Sturzflug/Anbremsen (F31)**
+- [ ] Ausklinken übernimmt das Sturz-Tempo bis 100 als Überschuss in den Flug.
+- [ ] W loslassen im Sturz: Schwung geht mit `RecoverRate` 60 verloren.
+- [ ] Rückkehr nach Segel-Schub ≈ 1,5 s statt 1,2 s (`RecoverRate` 60).
+
+**T-006 Bremse/Kehre**
+- [ ] Annahme 5: Eine Kehre während eines Schubs beendet den Schub.
+- [ ] Annahme 8: Gehaltenes X bremst auch den Abheb-Sprung.
+
+**T-007 Haken**
+- [ ] K2: Im Segelabstieg pausiert die Gleitbewegung während des Haken-Impulses.
+- [ ] Kein Haken während Vollbremsung oder Kehre; eine Kehre beendet den Haken.
+
+**T-011 Arena-Grenzen**
+- [ ] Rückdruck linear bis 360 Studs/s², nur seitlich und oben.
+- [ ] Ausflug-Deckel √(A · (W² − s²) / W).
+- [ ] `ReturnSpeed` 8 Studs/s (im Playtest gegen 15 vergleichen).
+- [ ] K4: Am Rand keine Kurvenkosten.
+- [ ] Höchster Wert für den Sprung-Zähler: in der Regel ≤ 450, an der Ecke ≤ 509 Studs/s².
+
+**T-009/T-010 Touch**
+- [ ] Mobil nur Querformat (`StarterGui.ScreenOrientation = LandscapeSensor`). Betrifft Fabians HUD und
+      widerspricht der UI-Leitlinie „quer und hochkant prüfen“; braucht zusätzlich Fabians Zustimmung.
