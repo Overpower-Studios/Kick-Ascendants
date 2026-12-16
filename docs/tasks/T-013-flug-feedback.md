@@ -1,6 +1,6 @@
 # T-013: Flug-Feedback – FOV beim Schub und Platzhalter-Effekte
 
-- **Status:** umgesetzt
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-013-flug-feedback
 - **Abhängig von:** T-003, T-004, T-007
@@ -118,3 +118,43 @@ Rate 10/0,15 s = 66,7 Grad/s (80 in 0,15 s).
 
 ## Review
 <!-- reviewer -->
+
+## Review Runde 1 (2026-12-16)
+Urteil: **FREIGEGEBEN** (mit Auflage: Playtest nach Prüfanleitung durch Patrick vor dem Merge, siehe unten)
+
+Grundlage: `git diff 57f17be 2b947af`, statische Prüfung jeder geänderten Datei, `rojo build` fehlerfrei,
+`git merge-tree --write-tree origin/main HEAD` (origin/main = 0f8dcad) **ohne Konflikte**. Kein Studio-MCP, also kein eigener Playtest.
+
+### Akzeptanzkriterien
+| # | Kriterium | Ergebnis | Begründung |
+|---|---|---|---|
+| 1 | FOV 80 ±1 in ≤ 0,2 s, nach Ende ≤ 0,2 s wieder 70 ±1 | nicht prüfbar (statisch plausibel) | `updateFov` linear mit 66,7 °/s, 79 nach 0,135 s, 71 nach Ende ebenso; läuft in jedem RenderStep der Kamera-Session (auch am Boden/Segelabstieg, Session besteht ab Spawn). |
+| 2 | Schub-Ketten: kein Wert ausserhalb 70–80 | nicht prüfbar (statisch erfüllt) | `math.min/max` gegen Ziel, Ziel nur Base/Boost; Boost.Trigger verweigert Schub während Schub, daher sauberer Wechsel ab/auf. Grosses dt wird geklemmt. |
+| 3 | Linien nur während Schub (Flug und Boden) | nicht prüfbar | Emitter `Enabled = entry.boosting`, lokal direkt aus `IsBoosting` (gilt für alle Zustände). |
+| 4 | Haken-Effekt ≤ 0,3 s | nicht prüfbar (statisch erfüllt) | 0,2 s (IsDashing bzw. Timer) + 0,08 s Trail, per Assert gegen `MaxVisibleDashSeconds` abgesichert. |
+| 5 | Spieler B sieht Effekte von A | nicht prüfbar (Weg korrekt) | Server-Attribute `FxBoosting`/`FxDashAt` am Character replizieren; Clients rendern lokal. Spätbeitritt: `readBoost()` nach dem Verbinden liest laufenden Schub. Auto-Reset 2 s greift per Generation, nur wenn Character noch existiert. |
+| 6 | FPS-Einbusse ≤ 5 % | nicht prüfbar (statisch unkritisch) | 40/s × 0,35 s ≈ 14 Partikel je boostendem Charakter, bei 8 Spielern ≈ 112. Dazu ein Trail. Vernachlässigbar. |
+| 7 | Keine Errors/Warnings | nicht prüfbar | Einziger `warn` bei fehlendem HumanoidRootPart (siehe M7). |
+
+### Prüfung der Schwerpunkte
+- **Remote `MovementFxState`:** Typen geprüft (`kind` string, `active` boolean), nur `player.Character` (fremde Charaktere nicht adressierbar), nil-Character/Humanoid und tote Charaktere abgefangen, Token-Bucket 6/4 pro Spieler, auch unbekannte Arten verbrauchen ein Token. Der Zeitstempel kommt vom Server. Höchstens 4 SetAttribute/s je Spieler. Buckets werden bei `PlayerRemoving` entfernt, die `task.delay`-Closures leben ≤ 2 s. Das Remote ist **rein kosmetisch**: Keine Datei liest `FxBoosting`/`FxDashAt` ausser FlightEffects. Kein Einfluss auf Tempo, Energie, Schaden oder Punkte. Der normale Betrieb liegt unter dem Limit: Energie begrenzt auf etwa 1,2 Boost-Meldungen/s plus 1 Haken/s, ein Burst aus 4 Schüben plus Haken passt in 6 + 4/s.
+- **Replikation:** korrekt begründet (client-erzeugte Instanzen/Attribute replizieren nicht). Eigener Charakter ohne Serverrunde. Respawn: `attach` ruft `detach` auf, und der neue Character hat keine Alt-Attribute.
+- **FOV:** `currentFov` wird in `cleanup` zurückgesetzt, `cleanup` läuft bei Died, CharacterRemoving, AncestryChanged und vor jedem setup. Auf main sind Alt-Toggle (`freeMouse`), MinDistance und Kollision unabhängig. Der Merge in FlightCamera ist sauber, die Logik überschneidet sich nicht.
+- **Aufräumen:** Instanzen, Verbindungen und `dashThread` (`task.cancel`) werden pro Charakter getrennt. Spieler-Verbindungen fallen bei `PlayerRemoving` weg. Ein überlappendes `attach` während `WaitForChild` ist über `alive` und die Identitätsprüfung abgesichert. `Observe` liefert eine Abmeldung, und `detach` meldet aktive Zustände mit `false`.
+- **Unverändert:** Movement-Module (Boost, Dash, FlightController, GroundMovement, BrakeAndTurn, Descent, FlightInput, TouchButtons/-Joystick) sind nicht angefasst. Damit bleiben A1, W2–W5, K1, T-103/T-105/T-004/T-006/T-007/T-011 und die Eingabe-Pfade T-008–T-010 unverändert. FlightCamera ändert nur das FOV.
+- **Konventionen/IP:** `--!strict`, Services oben, keine deprecated APIs, Werte in `FlightConfig.Effects`/`CameraConfig`, Remote zentral. Ownership passt: `src/server/Movement`, `src/client/Movement` und `src/client/Camera` gehören Patrick, die shared-Änderungen sind für den PR-Text dokumentiert. Textur ist nur Roblox-Standard (`rbxasset://textures/particles/smoke_main.dds`). Es gibt keine Original-Namen. Der Scope passt, Sounds und finale VFX fehlen wie vorgesehen.
+
+### Mängel
+Kein kritischer und kein wichtiger Mangel.
+
+1. **Kosmetisch** – `src/server/Movement/MovementFxService.luau:53`: Ein „Aus“ von einem gerade gestorbenen Charakter (`Health <= 0`) wird verworfen. Stirbt A mitten im Schub, sehen andere bis zu 2 s Partikel an der Leiche. Vorschlag: `active == false` auch bei totem Humanoid annehmen oder `FxBoosting` bei `Humanoid.Died` serverseitig auf false setzen.
+2. **Kosmetisch** – `src/server/Movement/MovementFxService.luau:74`: Ein Exploiter kann bis zu 4 Haken-Effekte/s erzeugen (echt: 1/s wegen `Dash.Cooldown`) und durch erneutes „Boost an“ alle < 2 s Dauer-Schubpartikel zeigen. Das ist nur optische Irreführung, kein Gameplay-Einfluss. Vorschlag: serverseitig Mindestabstand `FlightConfig.Dash.Cooldown` (mit Ping-Toleranz) zwischen Dash-Meldungen. Optional `Boost an` nur annehmen, wenn seit dem letzten `an` mindestens `Boost.Duration` vergangen ist.
+3. **Kosmetisch** – `src/client/Movement/FlightEffects.luau:46-48`: Observer laufen synchron. Ein Fehler in einem Folge-Task-Observer bricht `setState` ab, und damit entfällt `remote:FireServer` (Z. 265/275). Vorschlag: Observer per `task.spawn` aufrufen oder zuerst feuern und dann benachrichtigen.
+4. **Kosmetisch** – `src/client/Movement/FlightEffects.luau:281`: `Observe` spielt den aktuellen Zustand nicht nach. Ein VFX-Modul, das sich während eines laufenden Schubs anmeldet, sieht diesen Schub erst beim nächsten Wechsel, und `IsActive` braucht einen bekannten Charakter. Für T-107ff reicht das, im Kommentar sollte es aber stehen. Alternativ beim Anmelden für aktive Einträge sofort `callback(..., true)` aufrufen.
+5. **Kosmetisch** – `src/shared/Data/CameraConfig.luau:36-37`: Assert `BoostFov < 180`. Roblox klemmt `FieldOfView` auf 1–120. Vorschlag: `<= 120`.
+6. **Kosmetisch** – `docs/tasks/T-013-flug-feedback.md:86`: Die Annahme „kein Alt-Toggle-Code“ stimmt nur für die Branch-Basis. Auf main existiert `freeMouse` (LeftAlt). Laut merge-tree ist die FOV-Logik davon unabhängig, die Annahme sollte trotzdem entsprechend korrigiert werden.
+7. **Kosmetisch** – `src/client/Movement/FlightEffects.luau:180-185`: Bei aktivem StreamingEnabled kann der HumanoidRootPart eines fernen Charakters fehlen. Dann kommt nach 5 s ein `warn` (Kriterium 7), und die Effekte bleiben für diesen Charakter aus. Streamt der Root aus, verschwinden die lokal angehängten Instanzen und werden nicht neu erzeugt. Bei Arena-Radius 400 und Standard-Streamingradius ist das wenig wahrscheinlich. Vorschlag: im Dev-Place `StreamingEnabled` prüfen und notieren, später ggf. per `ChildAdded`/`Observe` neu anhängen.
+8. **Kosmetisch** – `docs/tasks/T-013-flug-feedback.md:99`: Das Mess-Snippet `while true do print(...)` hat keine Abbruchbedingung und flutet die Ausgabe. Vorschlag: `for _ = 1, 120 do ... end`. In der Prüfanleitung fehlen außerdem (a) ein Spätbeitritt-Test (3. Client tritt bei, während A boostet: Partikel sofort sichtbar) und (b) ein Missbrauchstest aus der Client-Konsole: `game.ReplicatedStorage.Remotes.MovementFxState:FireServer(1, "x")` und schnelles Spammen. Erwartung: keine Fehler im Server, höchstens 4 Attributwechsel/s.
+
+### Auflage vor dem Merge
+Prüfanleitung Schritte 1–10 im Studio („Start Server“, 2 Clients) durchführen und das Ergebnis pro Kriterium in der Task-Datei nachtragen. Die Mängel 1–8 sind optional und können auch in einem Folge-Task behoben werden.
