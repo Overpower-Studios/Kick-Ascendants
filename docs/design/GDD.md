@@ -919,6 +919,7 @@ Mitte neutral), (3) einem eigenen Grauton pro Ring im Blockout, (4) der Kernsäu
 | `SegmentMaxLength` / `SegmentMaxAngle` | 40 Studs / 10° | P |
 | `MinObstacleGap` / `MinCrystalClearance` | 25 / 6 | wie Kreuzwind |
 | `ContactTolerance` (Teile gelten als „verbunden“) | 1,0 Studs | P |
+| `HoardWallMinGap` (Hort gegen Mauer: Kontakt oder mindestens) | 15 Studs | P (M22) |
 | `MaxDeadEndLength` | 80 Studs | P (M16) |
 | `SafetyFloor` | fehlt (echter Boden) | – |
 | `BoundaryVisual` | Enabled, `ShowWalls` false, `ShowCeiling` true, Transparenz 0,85 | P (Wand läge hinter der Aussenmauer) |
@@ -1123,6 +1124,13 @@ Die Tasks T-046 bis T-052 setzen jeweils den **Vorschlag** um. Alle Werte sind D
 - [ ] **M21 – Licht in tiefen Gängen.** 220 Studs hohe Mauern werfen bei normalem Sonnenstand lange Schatten, die
       Gangböden liegen meist im Schatten (Sonne 60° hoch → Schatten ≈ 127 Studs, Gang 56). *Vorschlag:* später Licht
       pro Karte (Sonne fast senkrecht, aufgehellte Umgebung), zusammen mit A-011. Im Blockout bleibt das Standardlicht.
+
+- [ ] **M22 – Mindestabstand Hort zu Mauer (T-047-Review W1).** Der Hort ist ein kollidierender Quader. Die
+      Spalt-Regel (`MinObstacleGap` 25) passt nicht auf ihn: Hortmitte liegt 23 Studs von beiden Mauern, ein Gang
+      von 56 Studs neben einem 10 breiten Hort. *Vorschlag (Hauptsession):* Hort-gegen-Mauer-Paare werden geprüft, mit
+      eigenem Datenwert `HoardWallMinGap` (Start 15 Studs, Annahme: genug, dass eine Spielfigur seitlich
+      vorbeifliegen kann, ohne hängenzubleiben). Erlaubt: Kontakt (≤ `ContactTolerance`) oder Abstand ≥
+      `HoardWallMinGap`. Heutiger Abstand Hort↔Mauer ca. 23 Studs, besteht. Umgesetzt in T-047 Runde 2.
 
 ### Offene Entscheidungen Kristall-Modus
 Die Tasks setzen jeweils den **Vorschlag** um; alle Werte sind Daten und lassen sich ohne Codeänderung

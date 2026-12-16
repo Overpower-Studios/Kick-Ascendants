@@ -179,6 +179,7 @@ local layout: ArenaLayout.ArenaLayout = {
 	SegmentMaxAngle = 10,
 	MinGateWidth = 40,
 	ContactTolerance = 1.0,
+	HoardWallMinGap = 15, -- Studs, Hort gegen Mauer (GDD M22)
 
 	Colors = ArenaLayout.DefaultColors,
 

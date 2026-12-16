@@ -1,6 +1,6 @@
 # T-047: Layout-Prüfung für Mauern, Tore und Decke
 
-- **Status:** in-arbeit
+- **Status:** umgesetzt
 - **Owner:** Fabian
 - **Branch:** feature/T-047-layout-pruefung-mauern
 - **Abhängig von:** T-046
@@ -99,7 +99,10 @@ In `src/shared/Data/Arenas/Ringwall.luau` (aus T-046, hier nur genutzt):
 - `src/server/Match/RingGeometry.luau`: `planRingArcs`, `spokeHeightPieces` aus dem Builder hierher verschoben
   (Builder und Validator nutzen dieselbe Zerlegung), neu `gateHalfAngle`, `SpokeRingOverlap`, `AngleTolerance`.
 - `src/server/Match/ArenaBuilder.luau`: nutzt die verschobenen Helfer; Torbreiten-Asserts bleiben dort.
-- `src/shared/Data/Arenas/ArenaLayout.luau` (shared): `DefaultContactTolerance = 1`.
+- `src/shared/Data/Arenas/ArenaLayout.luau` (shared): `DefaultContactTolerance = 1`; Runde 2: `HoardWallMinGap` (optional) und
+  `DefaultHoardWallMinGap = 15`.
+- `src/shared/Data/Arenas/Ringwall.luau` (shared, Runde 2): `HoardWallMinGap = 15`.
+- `docs/design/GDD.md` (Runde 2): neue offene Entscheidung M22, Startwert in der Tabelle.
 - `Active.luau` unverändert (Kreuzwind), Ringwall-Daten unverändert, nichts von Patrick berührt.
 
 ### Aus dem T-046-Review
@@ -111,14 +114,19 @@ In `src/shared/Data/Arenas/Ringwall.luau` (aus T-046, hier nur genutzt):
    leicht (Geometry 198 statt 194 Teile). Kein Layout-Wert geändert.
 
 ### Entscheidungen
+- Ausnahme `isAttachedTo` (Runde 2): nur noch für Riegel (Gruppe `Spoke_`/`CenterSpoke_`, Kind Wall), und zwar wenn
+  die Riegel-Gruppe (alle Höhenstücke) den Ring berührt. Pfeiler und Inseln, die einen Ring berühren, sind nicht mehr
+  befreit.
 - Windtor-Segmente (um waagrechte Achse gedreht) bleiben Hüllbox, wie seit T-041.
 - Spalt-Regel ohne offene Spalte: Riegel zählen nicht als Spalt zu Teilen des Rings, an dem sie hängen
   (ein Riegel gegen Nachbarsegment des eigenen Rings gab sonst 23,4), und ein Zwischenraum, der von einem dritten
   festen Teil gefüllt ist (Kammer- und Innenriegel auf den Seiten desselben Rings, 14 Studs Abstand), gilt nicht als Spalt.
-- Horte sind feste Teile, aber nicht Teil der Spalt-Regel (Hort-Mitte liegt 23 Studs von beiden Mauern, Planer-Wert 25
-  gilt für Hindernisse); geprüft werden Eindringen > `ContactTolerance`, Bounds (Mitte), Mittelebene, Fundort-Abstand.
+- Horte (Runde 2, ersetzt die Ausnahme aus Runde 1): Hort-gegen-Mauer-Paare gehen in die Spalt-Regel, aber mit eigenem
+  Wert `HoardWallMinGap` (15, GDD M22): erlaubt Kontakt (≤ `ContactTolerance`) oder Abstand ≥ 15. Der heutige Abstand
+  Hort↔Mauer ist ca. 23 (Hort 10 breit in 56-Studs-Gang). Hort gegen alte Bauteile bleibt wie bisher ungeprüft in der
+  Spalt-Regel. Dazu Eindringen > `ContactTolerance`, Bounds (alle Ecken), Mittelebene, Fundort-Abstand.
 - Ringsegmente an der Mittelebene dürfen mit der Innenecke bis 2 Studs über die Ebene reichen (`PLANE_JOINT_TOLERANCE`,
-  gemessen ca. 1,4).
+  Runde 2: 1,5; gemessen ca. 1,4).
 - Torkante für Riegel-Abstand ist die nominale radiale Kante; an der Aussenfläche ist die reale Öffnung bis ca. 1,4
   breiter (Segmentende). Bei den heutigen Werten (kleinster Abstand > 40) ohne Folge.
 
@@ -150,7 +158,32 @@ gleiche Fundort-Sammlung wie der Builder) plus echte Playtests (Ringmauer, Kernt
   ContentId 203785492, Assistant-Plugin).
 - Nicht geprüft: Torbreite am gebauten Teil per Raycast (nur rechnerisch: Sehne = Breite); Testarena im echten Playtest.
 
+### Runde 2 (Review-Mängel W1, W2, K1, K2, K4, K5)
+- **W1:** Hort-gegen-Mauer-Paare wieder in der Spalt-Regel, Datenwert `HoardWallMinGap` (Typ optional, Rückfall
+  `DefaultHoardWallMinGap` 15, Ringwall setzt 15), GDD M22. Neue Meldung: `... Spalt 4.7, nötig ≤ 1.0 (verbunden) oder ≥ 15.0 (HoardWallMinGap)`.
+- **W2:** `isAttachedTo` nur für Riegel-Gruppen, Kommentar mit den Messwerten (Innenecke 90°, 1,8 bis 23,4). Wichtig: die
+  Prüfung gilt für die ganze Riegel-Gruppe, nicht nur das einzelne Höhenstück (sonst fiel der Innenriegel Nord mit 23,4
+  durch, weil das Teil unter dem Fenster den Ring nicht selbst berührt).
+- **K1:** Zahlen korrigiert (oben). **K2:** Hort-Ecken horizontal gegen die Bounds, Oberkante ≤ `Bounds.Max.Y`; die
+  Unterkante liegt auf dem Boden (Y 100 < Bounds.Min.Y 102), deshalb gilt in Y die Mitte des Horts.
+- **K4:** `PLANE_JOINT_TOLERANCE` 2 auf 1,5 (Ringmauer besteht). **K5:** beide `:: any`-Casts in `planeExtent` ersetzt.
+- **K3** (Windtor-Hüllbox) bleibt dokumentiert.
+- Test (Harness im Play-Server, frisch, da Edit-Modus require-Cache hat; Ringmauer, Kreuzwind, Testarena OK):
+  - Hort 5 Studs neben Mauer (VaultOffset (108, −56, 0)): `Vault_Rot und Ring_Mittelring/Seg_A_11: Spalt 4.7, nötig ≤ 1.0 (verbunden) oder ≥ 15.0 (HoardWallMinGap)`.
+  - `HoardWallMinGap` 19 und fehlender Wert (Rückfall 15): Ringmauer besteht (Abstand ca. 23).
+  - Hort im Boden (90, −60, 0): `dringt 4.0 in Floor ein, erlaubt 1.0`.
+  - K2: BoundsRadius 236: `Vault_Rot: Ecke bei (-245.0, -5.0) liegt ausserhalb der Bounds` (früher nicht erkannt, Mitte war innen).
+  - W2: Insel (−191, 212.5, 0), Grösse 10×25×30 berührt den Mittelring im Fenster, 15 unter dem Sturz:
+    `Island_A_1 und Ring_Mittelring/Seg_A_10: Spalt 5.1, nötig ≤ 1.0 (verbunden) oder ≥ 25.0` (vorher befreit).
+  - Wiederholt, je genau eine Meldung wie in Runde 1: Kerntor 30, Kammerriegel Süd θ 207, Innenriegel RadiusTo 185,
+    Fensterflucht YMin 225, Lid aus, Fensterkristall, Kernsäule Ø 60, Grenzriegel θ 92, Aussenmauer 356.
+  - Echter Playtest mit `Active = Ringwall` (lokal, danach auf Kreuzwind zurück): Arena gebaut, 194 Teile in Geometry,
+    `ArenaValidator: Layout geprüft in 6.8 ms (197 feste Teile)`, keine Errors/Warnings ausser den bekannten.
+  - Nicht erneut geprüft: die übrigen Kreuzwind-Fehlerfälle (Alt-Pfade unverändert), Kreuzwind und Testarena laufen im Harness ohne Fehler.
+
 ## Notizen für Planner
+- Neu (Runde 2): GDD M22 (Hort↔Mauer) mit `HoardWallMinGap` 15 als Vorschlag eingetragen; heutiger Abstand ca. 23 (nicht 18 wie in der Vorgabe geschätzt). Bitte bestätigen oder Wert ändern.
+- Korrektur: Segmentzahl bleibt (194 BaseParts), die Notiz "198 statt 194" aus Runde 1 war falsch.
 - GDD „Tore, Fenster, Riegel“ nennt kleinsten Abstand Riegel zu Torkante 25,9. Gerechnet ergibt sich für die heutigen Werte deutlich mehr (kleinster Wert > 40); Zahl im GDD prüfen.
 - Torbreite 40 ist jetzt exakt die Sehne innen (T-046-Review). Tore sind damit ca. 0,1 Grad breiter als im T-046-Stand; Planner-Notizen zu 40,2 bis 40,8 sind überholt.
 - T-048/T-050 können `ArenaValidator`-Solids (Typ `Solid`, `separation`) nutzen; falls nötig exportieren.

@@ -17,7 +17,7 @@ local SYMMETRY_TOLERANCE = 0.001 -- Studs; Bounds-Symmetrie
 local ANGLE_CHECK_TOLERANCE = 0.01 -- Grad; Mitteltore und Mittelriegel müssen so genau auf der Ebene liegen
 -- Studs; Ringsegmente an der Mittelebene stossen mit der Aussenkante, ihre Innenecke reicht bis ca. 1,4 Studs
 -- über die Ebene (Stossfuge, Review T-046). Das ist keine Verletzung der Ebene.
-local PLANE_JOINT_TOLERANCE = 2
+local PLANE_JOINT_TOLERANCE = 1.5
 local CEILING_EPSILON = 0.001 -- Studs; Vergleich "reicht bis zur Decke"
 local FULL_TURN = 360 -- Grad
 local HALF_TURN = 180 -- Grad
@@ -499,13 +499,22 @@ local function isBridged(a: Solid, b: Solid, solids: { Solid }): boolean
 	return false
 end
 
--- Berührt das Teil (Abstand <= contact) irgendein Teil der Gruppe? Ein Riegel, der an einem Ring hängt, bildet
--- mit den übrigen Segmenten dieses Rings keinen Spalt: die Ringwand geht dort durch.
+-- Ist das Teil ein Riegel (Gruppe "Spoke_..." bzw. "CenterSpoke_...", Kind "Wall"), dessen Gruppe (alle
+-- Höhenstücke) irgendein Teil der Gruppe `group` berührt (Abstand <= contact)? Ein Riegel trifft unter 90 Grad auf
+-- die Ringwand; die paarweise Rechnung misst sonst die offene Innenecke zu weiter entfernten Segmenten (gemessen
+-- 1,8 bis 23,4 Studs), obwohl die Ringwand dort durchgeht. Pfeiler und Inseln sind nicht befreit.
 local function isAttachedTo(solid: Solid, group: string, solids: { Solid }, contact: number): boolean
-	for _, other in solids do
-		if other.Group == group and hullDistance(solid, other) <= contact then
-			if separation(solid, other) <= contact then
-				return true
+	if solid.Kind ~= "Wall" or not (string.find(solid.Group, "^Spoke_") or string.find(solid.Group, "^CenterSpoke_")) then
+		return false
+	end
+	for _, mine in solids do
+		if mine.Group == solid.Group then
+			for _, other in solids do
+				if other.Group == group and hullDistance(mine, other) <= contact then
+					if separation(mine, other) <= contact then
+						return true
+					end
+				end
 			end
 		end
 	end
@@ -526,12 +535,15 @@ end
 
 -- Kleinste und grösste Koordinate des Teils senkrecht zur Spiegelebene.
 local function planeExtent(layout: ArenaLayout.ArenaLayout, solid: Solid): (number, number)
-	local axisIndex = if layout.MirrorPlane == "X" then "X" else "Y"
+	local alongX = layout.MirrorPlane == "X"
 	if solid.IsCircle then
-		local c = (solid.Center :: any)[axisIndex] :: number
+		local c = if alongX then solid.Center.X else solid.Center.Y
 		return c - solid.HalfU, c + solid.HalfU
 	end
-	return (solid.HullMin :: any)[axisIndex] :: number, (solid.HullMax :: any)[axisIndex] :: number
+	if alongX then
+		return solid.HullMin.X, solid.HullMax.X
+	end
+	return solid.HullMin.Y, solid.HullMax.Y
 end
 
 local function horizontalDistance(point: Vector3, center: Vector3): number
@@ -832,16 +844,25 @@ end
 
 -- Spalt-Regel: Ist ein Teil ein Mauer-Bauteil, muss der Abstand ≤ ContactTolerance (verbunden) oder
 -- ≥ MinObstacleGap sein, ausser ein drittes festes Teil füllt den Zwischenraum. Alte Bauteile unter sich: ≥ MinObstacleGap.
+-- Hort gegen Mauer-Bauteil: ≤ ContactTolerance oder ≥ HoardWallMinGap (eigener Wert, GDD M22).
 local function checkObstacleGap(layout: ArenaLayout.ArenaLayout, solids: { Solid })
 	local minGap = layout.MinObstacleGap or ArenaLayout.DefaultMinObstacleGap
+	local hoardGap = layout.HoardWallMinGap or ArenaLayout.DefaultHoardWallMinGap
 	local contact = layout.ContactTolerance or ArenaLayout.DefaultContactTolerance
 	for i = 1, #solids do
 		local a = solids[i]
 		for j = i + 1, #solids do
 			local b = solids[j]
-			if a.Group ~= b.Group and a.Kind ~= "Vault" and b.Kind ~= "Vault" and hullDistance(a, b) < minGap then
+			local isVaultPair = a.Kind == "Vault" or b.Kind == "Vault"
+			local relevant = if isVaultPair then (a.Kind == "Wall" or b.Kind == "Wall") else true
+			local required = if isVaultPair then hoardGap else minGap
+			if a.Group ~= b.Group and relevant and hullDistance(a, b) < required then
 				local gap = separation(a, b)
-				if a.Kind == "Wall" or b.Kind == "Wall" then
+				if isVaultPair then
+					if gap > contact and gap < required then
+						fail("%s und %s: Spalt %.1f, nötig ≤ %.1f (verbunden) oder ≥ %.1f (HoardWallMinGap)", a.Name, b.Name, gap, contact, required)
+					end
+				elseif a.Kind == "Wall" or b.Kind == "Wall" then
 					if
 						gap > contact
 						and gap < minGap
@@ -885,10 +906,19 @@ local function checkVaults(layout: ArenaLayout.ArenaLayout, solids: { Solid })
 			end
 		end
 	end
-	local vaultA = layout.SpawnPosition + layout.VaultOffset
-	for _, position in { vaultA, mirrorPoint(layout, vaultA) } do
-		if not insideBounds(layout, position) then
-			fail("Hort bei (%.1f, %.1f, %.1f) liegt ausserhalb der Bounds", position.X, position.Y, position.Z)
+	-- Alle Ecken beider Horte horizontal, nicht nur die Mitte. Höhe: Mitte des Horts in den Bounds und
+	-- Oberkante ≤ Bounds.Max.Y (der Hort steht auf dem Boden, seine Unterkante liegt unter Bounds.Min.Y).
+	for _, vault in solids do
+		if vault.Kind == "Vault" then
+			local middleY = (vault.YMin + vault.YMax) / 2
+			if vault.YMax > layout.Bounds.Max.Y then
+				fail("%s: Oberkante %.1f über Bounds.Max.Y %.1f", vault.Name, vault.YMax, layout.Bounds.Max.Y)
+			end
+			for _, corner in vault.Corners do
+				if not insideBounds(layout, Vector3.new(corner.X, middleY, corner.Y)) then
+					fail("%s: Ecke bei (%.1f, %.1f) liegt ausserhalb der Bounds", vault.Name, corner.X, corner.Y)
+				end
+			end
 		end
 	end
 end
