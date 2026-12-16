@@ -1,7 +1,9 @@
 --!strict
 -- Client-Einstieg: startet die Client-Systeme.
--- Reihenfolge: MovementState registriert seinen Session-Rueckruf, BEVOR der FlightController die erste Session anlegt.
+-- Reihenfolge: MovementState und Boost registrieren ihre Session-Rueckrufe, BEVOR der FlightController die erste Session anlegt.
 
+local Boost = require(script.Movement.Boost)
+local BrakeAndTurn = require(script.Movement.BrakeAndTurn)
 local FlightCamera = require(script.Camera.FlightCamera)
 local FlightController = require(script.Movement.FlightController)
 local Minimap = require(script.UI.Minimap)
@@ -12,6 +14,8 @@ local DepositPromptVisibility = require(script.UI.DepositPromptVisibility)
 
 FlightCamera.Start()
 MovementState.Start()
+Boost.Start()
+BrakeAndTurn.Start()
 FlightController.Start()
 require(script.UI.CarryOverhead).Start()
 require(script.UI.CrystalHud).Start()

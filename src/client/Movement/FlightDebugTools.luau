@@ -12,6 +12,7 @@ local Shared = game:GetService("ReplicatedStorage").Shared
 local FlightConfig = require(Shared.Data.FlightConfig)
 local InputConfig = require(Shared.Data.InputConfig)
 
+local Boost = require(script.Parent.Boost)
 local FlightController = require(script.Parent.FlightController)
 local FlightInput = require(script.Parent.FlightInput)
 local GroundMovement = require(script.Parent.GroundMovement)
@@ -621,6 +622,19 @@ local function onInput(input: InputObject, gameProcessed: boolean)
 		else
 			startMomentumLog()
 		end
+	elseif code == keys.RefillBoostEnergy then
+		Boost.DebugRefill()
+	elseif code == keys.TestBoostOnMomentum or code == keys.TestBoostOnDive then
+		-- T-004: Schwung-Impuls in Blickrichtung (3D) und im selben Frame ein Schub darauf (der Schwung zerfaellt sonst waehrend
+		-- der Tastenwechsel). Nur im Flug; die Schub-Messung startet ueber Boost.OnStarted.
+		local camera = workspace.CurrentCamera
+		if camera == nil or not MovementState.Is("Flight") then
+			print("Schub-Test auf Schwung: nur im Flug")
+			return
+		end
+		local speed = if code == keys.TestBoostOnDive then dbg.TestDiveSpeed else dbg.TestMomentumSpeed
+		print("ApplyImpulse:", FlightController.ApplyImpulse(camera.CFrame.LookVector * speed), speed)
+		print("Boost.Trigger:", Boost.Trigger())
 	elseif code == keys.TestMomentumHorizontal or code == keys.TestMomentumLook then
 		local camera = workspace.CurrentCamera
 		if camera == nil then
@@ -656,6 +670,10 @@ function FlightDebugTools.Start()
 		return
 	end
 	UserInputService.InputBegan:Connect(onInput)
+	-- T-004: jeder Schub startet eine Messung (Soll/Ist alle 0,1 s im Output, t = 0 ist der Schub-Start).
+	Boost.OnStarted(function()
+		startMeasurement("Schub", true)
+	end)
 	RunService.Heartbeat:Connect(onHeartbeat)
 	RunService.Heartbeat:Connect(onMomentumHeartbeat)
 	RunService.Heartbeat:Connect(onTakeoffHeartbeat)
