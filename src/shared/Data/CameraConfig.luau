@@ -33,8 +33,8 @@ local config: CameraConfig = {
 }
 
 assert(
-	config.BaseFov > 0 and config.BoostFov > config.BaseFov and config.BoostFov < 180 and config.FovTransitionTime > 0,
-	"CameraConfig: 0 < BaseFov < BoostFov < 180 und FovTransitionTime > 0 erwartet"
+	config.BaseFov > 0 and config.BoostFov > config.BaseFov and config.BoostFov <= 120 and config.FovTransitionTime > 0,
+	"CameraConfig: 0 < BaseFov < BoostFov <= 120 (Roblox-Maximum) und FovTransitionTime > 0 erwartet"
 )
 
 return table.freeze(config)

@@ -83,7 +83,7 @@ Aufraeumen: pro Spieler/Charakter eigene Verbindungen und Instanzen, bei `Charac
 
 ### Annahmen
 - Der Haken-Effekt fremder Charaktere dauert `Dash.Duration` (0,2 s) ab `FxDashAt`-Aenderung, plus 0,08 s Trail-Nachleuchten = 0,28 s (Assert <= 0,3 s).
-- Der Task nannte einen "Alt-Toggle" aus T-003; im aktuellen `FlightCamera` gibt es dafuer keinen eigenen Code (nur Menue/Chat/Touch geben die Maus frei). Die FOV-Logik ist davon unabhaengig.
+- Der Alt-Toggle aus T-003 (`freeMouse`) liegt auf `main`, auf diesem Branch-Stapel noch nicht; merge-tree gegen main ist konfliktfrei und die FOV-Logik ist davon unabhaengig (Review R1 Punkt 6).
 - Die Boost-Linien sind Partikel mit `VelocityParallel` und Rauch-Standardtextur; Aussehen ist Platzhalter.
 - Dash nur Start gemeldet: Wiederholte Haken innerhalb < 0,2 s gibt es wegen Cooldown 1 s nicht.
 
