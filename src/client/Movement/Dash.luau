@@ -107,7 +107,8 @@ local function horizontalDirection(camera: Camera, velocity: Vector3): Vector3
 	local direction = right * move.X + forward * move.Z
 	if direction.Magnitude >= DIRECTION_EPSILON then
 		local deadzone = FlightConfig.Dash.InputDeadzone
-		local pureForward = math.abs(move.X) < deadzone and move.Z > 0
+		-- Relativ zur Auslenkung: Seitenanteil der normierten Planareingabe unter der Totzone (Stick leicht schraeg = kein "nur vorwaerts")
+		local pureForward = move.Z > 0 and math.abs(move.X) < deadzone * Vector2.new(move.X, move.Z).Magnitude
 		local scaled = applyForwardFactor(direction.Unit, forwardReference(velocity, camera, true), pureForward)
 		if scaled ~= Vector3.zero then
 			return scaled
@@ -145,7 +146,10 @@ local function triggerFlight(): boolean
 	if direction ~= Vector3.zero then
 		local move = FlightInput.GetMove()
 		local deadzone = FlightConfig.Dash.InputDeadzone
-		local pureForward = math.abs(move.X) < deadzone and math.abs(move.Y) < deadzone and move.Z > 0
+		-- Relativ zur Auslenkung (normierte Richtung): Seiten- und Vertikalanteil unter der Totzone
+		local pureForward = move.Z > 0
+			and math.abs(move.X) < deadzone * move.Magnitude
+			and math.abs(move.Y) < deadzone * move.Magnitude
 		direction = applyForwardFactor(direction, forwardReference(FlightController.GetVelocity(), camera, false), pureForward)
 	end
 	if direction == Vector3.zero then

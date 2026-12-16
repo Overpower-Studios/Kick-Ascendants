@@ -49,6 +49,9 @@ export type InputConfig = {
 	StickDeadzone: number,
 	DoubleTapWindow: number,
 	TouchJoystickRadius: number,
+	StickActivation: number,
+	TriggerPressThreshold: number,
+	TriggerReleaseThreshold: number,
 }
 
 local config: InputConfig = {
@@ -95,6 +98,20 @@ local config: InputConfig = {
 	StickDeadzone = 0.15, -- Anteil 0..1 des Stick-Ausschlags -- Tuning (P)
 	DoubleTapWindow = 0.3, -- s; max. Abstand zweier Ascend-Tipps fuer den Doppeltipp (Flug an/aus) -- Tuning (P)
 	TouchJoystickRadius = 60, -- Pixel -- Tuning (P)
+	StickActivation = 0.5, -- Anteil 0..1; so weit muss ein Stick ausgelenkt sein, damit das Gamepad als aktive Quelle zaehlt (Ruherauschen/Drift ignorieren, T-008); > StickDeadzone -- Tuning (P)
+	TriggerPressThreshold = 0.6, -- Anteil 0..1; Trigger (R2/L2) gilt ab diesem Wert als gedrueckt (T-008) -- Tuning (P)
+	TriggerReleaseThreshold = 0.4, -- Anteil 0..1; Trigger gilt unter diesem Wert wieder als losgelassen (Hysterese gegen Prellen, T-008); < TriggerPressThreshold -- Tuning (P)
 }
+
+assert(
+	config.StickActivation > config.StickDeadzone and config.StickActivation <= 1,
+	"InputConfig: StickActivation muss groesser als StickDeadzone und hoechstens 1 sein"
+)
+assert(
+	config.TriggerReleaseThreshold > 0
+		and config.TriggerReleaseThreshold < config.TriggerPressThreshold
+		and config.TriggerPressThreshold <= 1,
+	"InputConfig: Trigger-Schwellen muessen 0 < TriggerReleaseThreshold < TriggerPressThreshold <= 1 erfuellen"
+)
 
 return table.freeze(config)
