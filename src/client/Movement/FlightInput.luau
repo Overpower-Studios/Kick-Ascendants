@@ -9,7 +9,7 @@
 --   und Kamera-Ziehen zaehlen nur, solange Touch aktiv ist; jede Taste/jeder Button/jeder Stick (ab StickActivation) einer
 --   anderen Quelle schaltet um und leert die Touch-Werte. Touch wird nie zu einem Controller-Stick addiert (Tasten addieren
 --   wie bisher, da jeder Tastendruck die Quelle ohnehin auf Tastatur stellt).
--- Folge-Tasks (T-010, ...) haengen hier an: sie koennen
+-- Touch-Buttons (T-010) melden ueber SetTouchAction. Folge-Tasks haengen hier an: sie koennen
 -- weitere Quellen in GetMove/IsActionDown ergaenzen, ohne den FlightController anzufassen.
 
 local GuiService = game:GetService("GuiService")
@@ -62,6 +62,7 @@ local moveStick = Vector2.zero
 local cameraStick = Vector2.zero
 local touchStick = Vector2.zero -- Joystick (T-009): Auslenkung 0..1 (X rechts, Y oben), vom TouchJoystick gesetzt
 local touchLook = Vector2.zero -- Kamera-Ziehen (T-009): seit dem letzten ConsumeTouchLook angesammelte Pixel
+local touchHeld: { [Action]: boolean } = {} -- Aktions-Buttons (T-010), die gerade gehalten werden
 local triggerDown: { [Enum.KeyCode]: boolean } = {}
 local hasAnalog: { [Enum.KeyCode]: boolean } = {} -- Trigger hat schon einen Zwischenwert (0 < Z < 1) geliefert
 
@@ -99,6 +100,7 @@ local function setSource(source: Source)
 		-- Quelle verlassen: keine Touch-Werte behalten (der Finger kann noch aufliegen).
 		touchStick = Vector2.zero
 		touchLook = Vector2.zero
+		table.clear(touchHeld)
 	end
 	for _, listener in table.clone(sourceListeners) do
 		local ok, err = pcall(listener, source)
@@ -135,9 +137,9 @@ local function isTouchEcho(): boolean
 		or os.clock() - lastTouchTime <= InputConfig.TouchMouseEchoWindow
 end
 
--- Aktion gehalten (Tastatur oder Gamepad), ohne Text-/Menue-Pruefung und ohne Ascend-Sperre.
+-- Aktion gehalten (Tastatur, Gamepad oder Touch-Button), ohne Text-/Menue-Pruefung und ohne Ascend-Sperre.
 local function isActionHeld(action: Action): boolean
-	if UserInputService:IsKeyDown(InputConfig.Keyboard[action]) then
+	if touchHeld[action] == true or UserInputService:IsKeyDown(InputConfig.Keyboard[action]) then
 		return true
 	end
 	local code = InputConfig.Gamepad[action]
@@ -160,6 +162,26 @@ local function isDown(action: Action): boolean
 		ascendSuppressed = false
 	end
 	return held
+end
+
+-- Ein Touch-Button (T-010) wird gedrueckt (down = true) oder losgelassen. Beim Druck gilt die Aktion als gehalten (IsActionDown,
+-- GetMove) und wird wie ein Tastendruck gemeldet (NotifyActionPressed: Doppeltipp, Ausklinken, Schub, Haken, Kehre).
+-- Keine eigene Manoever-Logik hier.
+function FlightInput.SetTouchAction(action: Action, down: boolean)
+	if down then
+		if touchHeld[action] == true then
+			return
+		end
+		touchHeld[action] = true -- vor der Meldung: Rueckrufe duerfen IsActionDown lesen
+		FlightInput.NotifyActionPressed(action)
+	else
+		touchHeld[action] = nil
+	end
+end
+
+-- Alle gehaltenen Touch-Buttons loslassen (Tod, Menue, Fokusverlust, Zustandswechsel).
+function FlightInput.ClearTouchActions()
+	table.clear(touchHeld)
 end
 
 -- Ascend zaehlt erst nach dem naechsten Loslassen wieder als gedrueckt (Steigen/Sprung). Aufruf nach dem Doppeltipp.
@@ -502,6 +524,7 @@ function FlightInput.Start()
 	UserInputService.WindowFocusReleased:Connect(function()
 		resetGamepad()
 		touchesDown = 0
+		table.clear(touchHeld)
 	end)
 end
 
