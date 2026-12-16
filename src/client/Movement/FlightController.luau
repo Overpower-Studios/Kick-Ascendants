@@ -5,7 +5,8 @@
 --
 -- Schwung-Prinzip: currentVelocity wird NIE zurueckgesetzt oder an der Rampe vorbei geschrieben. Jede Aenderung
 -- laeuft ueber moveToward() (Rampe mit Maximalrate) oder ist ein als Impuls gekennzeichneter Sprung
--- (SetSpeedOverride-Start, ApplyImpulse). Das Debug-Overlay zaehlt nicht gekennzeichnete Spruenge.
+-- (SetSpeedOverride-Start, ApplyImpulse). Einzige weitere Schreibstelle: der stetige Arena-Rueckdruck (ArenaBounds, T-011) am Ende von step().
+-- Das Debug-Overlay zaehlt nicht gekennzeichnete Spruenge.
 -- T-106 (Schwung-Modell, Modul Momentum): Ueber dem Grundtempo laufen Betrag (Ueberschuss) und Richtung getrennt
 -- (Kurve, Hoehe <-> Tempo, Verfall); darunter gilt unveraendert die Rampe. Alle Schreibzugriffe laufen in step() zusammen,
 -- am Ende klemmt Momentum.ClampAbsolute den Gesamtvektor.
@@ -21,6 +22,7 @@ local InputConfig = require(Shared.Data.InputConfig)
 local FlightInput = require(script.Parent.FlightInput)
 local FlightDebugOverlay = require(script.Parent.FlightDebugOverlay)
 local Momentum = require(script.Parent.Momentum)
+local ArenaBounds = require(script.Parent.ArenaBounds)
 
 local ATTACHMENT_NAME = "FlightAttachment"
 local VELOCITY_NAME = "FlightLinearVelocity"
@@ -90,6 +92,8 @@ local session: {
 
 -- Label des Flug-Zustands (MovementState), nur dort wirkt die Vollbremsung (T-006).
 local BRAKE_LABEL = "Flight"
+-- Zustaende (Labels), in denen der Arena-Rueckdruck wirkt (T-011); im Bodengang begrenzt die Map-Geometrie.
+local PUSHBACK_LABELS: { [string]: boolean } = { Flight = true, Descent = true }
 
 -- Loest die Vollbremsung (T-006). Liegt der Ist-Ueberschuss ueber dem gemerkten Schwung, startet ein Auslauf auf genau diesen Wert
 -- (Rate Move.BaseSpeed / Move.AccelTime, Richtung = Ist-Richtung), sonst gilt direkt der Schwung-Modus.
@@ -182,12 +186,13 @@ end
 local function momentumText(velocity: Vector3): string
 	local stats = Momentum.GetStats()
 	return string.format(
-		"Ueberschuss: %.1f  Verfall: %.1f/s2\nHoehe->Tempo: %+.1f/s2  Kurve: -%.1f/s (%.0f Grad/s)",
+		"Ueberschuss: %.1f  Verfall: %.1f/s2\nHoehe->Tempo: %+.1f/s2  Kurve: -%.1f/s (%.0f Grad/s)\n%s",
 		Momentum.GetExcess(velocity),
 		stats.decay,
 		stats.heightRate,
 		stats.turnLossRate,
-		math.deg(stats.turnRate)
+		math.deg(stats.turnRate),
+		ArenaBounds.GetDebugText()
 	)
 end
 
@@ -393,6 +398,17 @@ local function step(dt: number)
 			if momentumMode and planarInput then
 				current.currentVelocity = Momentum.ApplyHeightGain(current.currentVelocity, dt, actualDown)
 			end
+		end
+	end
+
+	-- Arena-Rueckdruck (T-011): als letzter Schreibzugriff vor der Klemme, damit Rampe, Schwung-Modell, Auslauf, Provider und
+	-- Override ihn nicht zurueckholen. Ein laufender Override setzt sein Tempo jeden Frame neu: der Rueckdruck wird deshalb
+	-- auch in override.velocity eingetragen (sonst wirkte er nur einen Frame lang). Die Impuls-Frames (Override-Start,
+	-- ApplyImpulse) werden ebenfalls begrenzt, der Frame selbst bleibt als Impuls gekennzeichnet.
+	if PUSHBACK_LABELS[current.label] then
+		current.currentVelocity = ArenaBounds.Apply(current.root.Position, current.currentVelocity, previous, dt)
+		if override then
+			override.velocity = current.currentVelocity
 		end
 	end
 
