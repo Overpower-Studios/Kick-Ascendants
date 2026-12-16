@@ -1,6 +1,6 @@
 # T-051: Kristall-Drops in der Ringmauer (Kreis-Bounds, nicht in Mauern)
 
-- **Status:** geplant
+- **Status:** umgesetzt
 - **Owner:** Fabian
 - **Branch:** feature/T-051-drops-ringmauer
 - **Abhängig von:** T-046 (`BoundsRadius`, Mauern mit Tag `ArenaSolid`)
@@ -60,10 +60,34 @@ In `src/shared/Data/CrystalMode.luau`:
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien:** `src/server/Modes/CrystalMode/CrystalDrops.luau`, `src/shared/Data/CrystalMode.luau`
+(neu: `DropWallClearance` 3, `DropMaxPushDistance` 12, `DropStepDistance` 1).
+
+**Umsetzung:** `clampToBounds` klemmt zusätzlich auf den Kreis `BoundsRadius` um `ArenaConfig.Center` (X/Z). Nur bei
+Karten mit `BoundsRadius` (Ringwall): Die Streu-Mitte wird mit `GetPartBoundsInRadius` (Filter Tag `ArenaSolid`) auf
+`DropWallClearance` geprüft und sonst in 1-Stud-Schritten (26 Richtungen, bis 12 Studs) zum nächsten freien Punkt
+geschoben; gibt es keinen, gehen die Kristalle an freie Fundorte. Jeder Drop läuft von der freien Mitte in 1-Stud-Schritten
+zum Streupunkt und bleibt vor dem ersten zu nahen Punkt stehen (so landet er immer im selben Gang wie die Mitte, nicht
+hinter einer dünnen Wand). Kreuzwind (ohne `BoundsRadius`) läuft unverändert.
+
+**Test:** Active lokal auf Ringwall, frischer Play-Server, Server-Skript via execute_luau ruft `CrystalDrops.spawnDrops(pos, 10)`
+direkt auf (kein Spieler-Flug/keine Debug-Kills). Abstand je Drop unabhängig per Punkt-zu-OBB-Abstand zu allen 195
+`ArenaSolid`-Teilen berechnet. Active danach auf Crosswind zurückgesetzt (nicht im Commit).
+- Kriterium 1 (Abstand/Radius/Y): 44 Tode je 10 Kristalle, je 1 Stud neben einer Fläche (Mauer, Riegel, Tore, Boden-nah Y=103,
+  zufällige Höhe): 0 verletzende Drops (kleinster Abstand 3,0000, maxR ≤ 334, Y ≥ 102). In 2 der 44 Fälle keine freie Mitte
+  innerhalb 12 Studs: Kristalle gingen an Fundorte (erlaubter Fallback). Zusatz 10 Extremfälle (Todesort mitten in der
+  Mauer): 8 ok, 2 Fallback. Fenster/Torlaibung nicht gezielt, nur über die zufälligen Flächen abgedeckt.
+- Kriterium 2 (einsammelbar): NICHT per Spieler geprüft. Nur indirekt: Abstand ≥ 3 < PickupRadius 4.
+- Kriterium 3 (Hort): Hort-Drop-Punkt (wie VaultService ihn berechnet) direkt aufgerufen, beide Horte: 10 Drops, Abstand
+  ≥ 8,2, im Mittelgang. `/vaultdmg` selbst nicht getestet (Match nicht in Kampfphase, `applyDamage` bricht dann ab).
+- Kriterium 4 (Erhaltung): 10 getragen + 40 im Feld, Tod an der Wand: danach 50 im Feld. OK.
+- Kriterium 5 (Kreuzwind): Drop bei (0,150,0): 10 Drops, max. Abstand 5,7 (≤ 6). OK.
+- Kriterium 6 (Console): keine Errors/Warnings durch diese Änderung; nur bekannte "Infinite yield ... PlayerModule" (Movement).
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- Die Geometrie-Prüfung ist an `BoundsRadius` gekoppelt (Ringwall). Soll sie auch auf Kreuzwind (Pfeiler)? Bisher bewusst nicht.
+- Wer in einer Mauer stirbt (>12 Studs bis frei) löst den Fundort-Fallback aus; im echten Spiel wegen Kollision kaum möglich.
+- Echter Einsammel-Test per Spieler und `/vaultdmg` in der Kampfphase stehen noch aus (Reviewer).
 
 ## Review
 <!-- reviewer -->
