@@ -1,6 +1,6 @@
 # T-051: Kristall-Drops in der Ringmauer (Kreis-Bounds, nicht in Mauern)
 
-- **Status:** umgesetzt
+- **Status:** in-arbeit
 - **Owner:** Fabian
 - **Branch:** feature/T-051-drops-ringmauer
 - **Abhängig von:** T-046 (`BoundsRadius`, Mauern mit Tag `ArenaSolid`)
@@ -90,4 +90,85 @@ direkt auf (kein Spieler-Flug/keine Debug-Kills). Abstand je Drop unabhängig pe
 - Echter Einsammel-Test per Spieler und `/vaultdmg` in der Kampfphase stehen noch aus (Reviewer).
 
 ## Review
-<!-- reviewer -->
+## Review (2026-12-16)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft: `git diff feature/T-049-minimap-ringmauer...HEAD` (3 Dateien), Playtest auf frischem Play-Server mit
+`Active` lokal = Ringwall (danach zurückgesetzt, Studio auf Crosswind neu gestartet). Echte Tode über
+`Humanoid.Health = 0` mit vorher eingesammelten Kristallen (kein Direktaufruf von `spawnDrops`), Abstände per eigener
+Punkt-zu-OBB/Zylinder-Rechnung gegen alle 195 `ArenaSolid`-Teile.
+
+### Akzeptanzkriterien
+- [x] **Abstand/Radius/Höhe – erfüllt.** 12 echte Tode mit 10–12 Kristallen: Aussenmauer, Innenring-Aussenfläche,
+      Kammerriegel-Seite, Kerntor-Laibung + Boden, Fenster (Laibung + Bank, Y 201,5), freier Boden (Y 101,5), Tieftor
+      unter dem Sturz, Dreifach-Ecke Innenriegel/Ring/Boden, Kernsäule, Spawnbalkon, Grenzriegel, Ecke
+      Grenzriegel/Aussenmauer bei Y 250. Kleinster Abstand aller Drops 3,000, max. Radius 334,0, min. Y 103,0.
+      Kein Fundort-Fallback in diesen Fällen.
+- [~] **Einsammelbar (Tode) – erfüllt mit Einschränkung.** Nach jedem Respawn alle Drops eingesammelt (Zähler +10/+12),
+      aber per Teleport, nicht per Flug. Da jeder Drop ≥ 3 von `ArenaSolid` liegt (Pickup-Radius 4, Wurzel kommt bis
+      ≈ 1 an eine Wand), gilt das auch physisch als erreichbar. Beim Spawnbalkon sammelt der Respawn 8 von 10 Drops
+      sofort automatisch ein (siehe Notiz unten, nicht Teil dieses Tasks).
+- [ ] **Hort-Drops – nicht erfüllt.** `/vaultdmg 1000` in der Kampfphase, 2 Läufe (11 bzw. 12 Kristalle). Alle Drops
+      liegen im Mittelgang neben dem Hort, **aber 3 von 11 bzw. 2 von 12 liegen im Hort-Körper selbst**
+      (Hort = Box 10×8×10, Y 100–108, ist kein `ArenaSolid`). Ein Drop bei (-240,1 / 105,4 / -1,1) war physisch
+      **nicht einsammelbar**: Der Charakter steht auf dem Hort mit der Wurzel bei Y 111 (gemessen), Abstand 5,6 > 4;
+      von der Seite kommt die Wurzel bis 0,74 an die Hortfläche, Abstand 4,6 > 4. Der Kristall kehrt erst nach
+      `DropLifetime` heim. Ursache: Streumitte liegt 3 über der Hort-Oberkante, Streuradius 6 → bis 3 Studs in den Hort.
+- [x] **Erhaltung – erfüllt.** Nach jedem Test Feld + getragen + Hort = 50 (auch nach Hort-Schaden, Teamwechsel,
+      Rundenwechsel).
+- [x] **Kreuzwind – erfüllt.** Tod mitten in der Luft: 12 Drops, max. 5,96 vom Todesort. `isWallClear`/`findClearCenter`
+      laufen ohne `BoundsRadius` nicht (Code geprüft).
+- [x] **Console – erfüllt.** Keine Errors/Warnings aus `CrystalDrops`; nur das bekannte „Infinite yield …
+      PlayerModule“ (Movement, Patrick).
+
+### Bewertung der Fundort-Fallbacks (Frage des Implementers)
+Die Fallbacks treten **nur auf, wenn der (geklemmte) Todesort in fester Geometrie liegt**, nicht neben einer Mauer:
+- Zufallsstichprobe 1 804 Punkte, 0–1,5 Studs **ausserhalb** einer `ArenaSolid`-Fläche (alle Höhen 100–300, also
+  auch geklemmte Höhen > 255): **0 Fallbacks**, alle Mitten innerhalb von 12 Studs frei.
+- 6 184 Punkte **innerhalb** von Geometrie: 148 Fallbacks, vor allem an Stössen Riegel/Ring
+  (z. B. Innenriegel-Ende bei r ≈ 140 = Ring-Aussenfläche), wo die Punkte für ein einzelnes Teil „flach“, im
+  vereinigten Körper aber tief liegen. Die 2 Fälle aus dem Implementer-Test sind sehr wahrscheinlich solche Punkte
+  („1 Stud neben“ einem Teil, aber im Nachbarteil).
+- Ein Charakter kann wegen Kollision nicht in einer Mauer sterben; ein Träger „direkt an der Mauer“ (Wurzel ≈ 1–1,5
+  von der Fläche) löst also keinen Fallback aus und lässt seine Kristalle an der letzten Position fallen. Der Fallback
+  greift nur bei Clipping/Exploit oder `PlayerRemoving` in der Wand – dort ist „nach Hause“ besser als ein
+  Kristall in der Mauer. **Spielerisch akzeptabel**, widerspricht K-1 im normalen Spiel nicht.
+
+### Performance
+`GetPartBoundsInRadius` (r = 3) gemessen: 0,0005 ms je Abfrage im freien Raum; der schlimmste Fall von
+`findClearCenter` (312 Abfragen, Mitte in der Mauer) 0,16 ms. Je Drop höchstens ≈ 7 Abfragen. Unkritisch, auch bei
+mehreren Toden im selben Frame. `GetPartBoundsInRadius` prüft gedrehte Blöcke exakt (getestet: Punkt in der AABB, aber
+18 Studs von der OBB → kein Treffer).
+
+### Mängel
+**wichtig**
+- `src/server/Modes/CrystalMode/CrystalDrops.luau:60-67` (`isWallClear`) – Hort-Drops können im Hort-Körper landen
+  und sind dann teils nicht einsammelbar (Kriterium 3). Der Hort trägt nicht `ArenaSolid`. – Lösung ohne Änderung an
+  `VaultService`: in `isWallClear` auch Teile mit Tag `Vault` als Hindernis zählen (oder eine Liste
+  `DropObstacleTags = { "ArenaSolid", "Vault" }` in `CrystalMode.luau`). Die Streumitte liegt genau
+  `DropWallClearance` (3) über der Hort-Oberkante, ist also frei; `pullBackToClear` hält dann alle Drops ≥ 3 vom Hort
+  fern, und der Charakter auf dem Hort (Wurzel Y 111) erreicht sie. Danach Kriterium 3 per Spieler (nicht Teleport)
+  erneut prüfen. Hinweis: Dasselbe Problem besteht auf Kreuzwind (dort keine Geometrie-Prüfung) – Planner-Notiz.
+
+**klein**
+- `CrystalDrops.luau:61` – `GetPartBoundsInRadius` ohne `OverlapParams`: liefert auch Charaktere, Kristalle usw.,
+  gefiltert wird erst per `HasTag`. Die Task-Beschreibung nannte `OverlapParams`. Performance ist unkritisch (s. o.);
+  optional `OverlapParams` mit `FilterType = Include` auf den Arena-Ordner.
+- `CrystalDrops.luau:61` – Zylinder (Kernsäule, Kernplattform) werden von `GetPartBoundsInRadius` als Box behandelt;
+  an der Säule halten Drops diagonal bis ≈ 3,6 Studs mehr Abstand als nötig. Unschädlich (nur konservativ), Kommentar
+  wäre hilfreich.
+- `CrystalDrops.luau:7-8` – Modul-Kopfkommentar beschreibt nur Bounds-Klemmung und Abgrund-Fallback; Kreis-Klemmung,
+  Wandabstand und neuer Fundort-Fallback (Mitte in Geometrie) fehlen.
+- `CrystalDrops.luau:38-39, 108-109` – doppelte Leerzeilen.
+
+### Regeln / Sicherheit / Scope / IP
+- Ownership: nur `src/server/Modes/` (Fabian) und `src/shared/Data/CrystalMode.luau` (shared → im PR-Text erwähnen).
+  Keine Patrick-Dateien. `--!strict` vorhanden, Services oben, keine deprecated APIs, Werte in `CrystalMode.luau`,
+  keine neuen Remotes, keine neuen Connections (keine Leaks). Todesort kommt vom Server (`RespawnService.Died`), nicht
+  vom Client.
+- Scope: eingehalten, keine Änderungen an `VaultService`/Movement.
+- IP: keine Original-Namen oder -Inhalte.
+
+### Notiz für Planner (nicht Teil dieses Tasks)
+- Tod auf dem eigenen Spawnbalkon: Der Respawn sammelt die eigenen Drops sofort wieder ein (8 von 10 im Test).
+  Gewollt?
