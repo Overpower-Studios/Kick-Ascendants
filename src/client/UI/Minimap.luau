@@ -67,8 +67,9 @@ local EMPTY_VAULT_TEXT_TRANSPARENCY = 0.35
 
 local Config = HudConfig.Minimap
 local SHAPES_NAME = "ArenaShapes"
-local SHAPE_ZINDEX = 0 -- unter allen Markern, auch bei ZIndexBehavior.Global (Marker/Divider haben ZIndex >= 1)
-local SHAPES_CONTAINER_ZINDEX = 0 -- Container liegt unter allen Markern und dem Divider
+local MARKER_MIN_ZINDEX = 2 -- Marker und Divider liegen darueber (auch bei ZIndexBehavior.Global)
+local SHAPE_ZINDEX = 1 -- wie das Kartenpanel (Map, ZIndex 1): als Nachfahre ueber dem Hintergrund, unter den Markern
+local SHAPES_CONTAINER_ZINDEX = 1
 
 local Minimap = {}
 
@@ -165,6 +166,7 @@ local function makeFrame(kind: string, color: Color3, round: boolean): Frame
 	frame.BackgroundColor3 = color
 	frame.BorderSizePixel = 0
 	frame.Visible = false
+	frame.ZIndex = MARKER_MIN_ZINDEX
 	if round then
 		local corner = Instance.new("UICorner")
 		corner.CornerRadius = UDim.new(0.5, 0)
@@ -519,7 +521,10 @@ local function placeShapes()
 		local h = math.max(Config.MinShapePx, math.round(shape.sizeZ / spanZ * mapHeight))
 		shape.frame.Size = UDim2.fromOffset(w, h)
 		shape.frame.Rotation = shape.rotation
-		shape.frame.Position = toScale(shape.center, w, h)
+		-- achsenparallele Huelle des gedrehten Rechtecks klemmen
+		local r = math.rad(shape.rotation)
+		local cosR, sinR = math.abs(math.cos(r)), math.abs(math.sin(r))
+		shape.frame.Position = toScale(shape.center, w * cosR + h * sinR, w * sinR + h * cosR)
 	end
 	shapesFlipped = flipped
 end
@@ -684,6 +689,7 @@ local function buildGui()
 	divider.BackgroundColor3 = DIVIDER_COLOR
 	divider.BackgroundTransparency = 0.5
 	divider.BorderSizePixel = 0
+	divider.ZIndex = MARKER_MIN_ZINDEX
 	divider.Parent = frame
 
 	if Config.ShowArenaShapes then

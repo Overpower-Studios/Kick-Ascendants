@@ -1,6 +1,6 @@
 # T-049: Minimap zeigt Ringe, Tore und Riegel
 
-- **Status:** in-arbeit
+- **Status:** umgesetzt
 - **Owner:** Fabian
 - **Branch:** feature/T-049-minimap-ringmauer
 - **Abhängig von:** T-046 (Datentypen, `RingGeometry.arcSegments`). Kann parallel zu T-047 laufen.
@@ -155,3 +155,12 @@ Reihenfolge. (2) Im Play-Server jedes `Ring_*/Seg_A_%02d` gegen den alten Loop: 
 Kein Sicherheitsthema (rein clientseitige Anzeige, keine Remotes). `--!strict` vorhanden, keine deprecated APIs, Werte in
 `HudConfig`, keine Connections neu. Scope eingehalten (keine Vollbild-Karte/Zoom/Torzeichen). Ownership: nur Fabian-Bereich
 und `src/shared/` (im PR erwähnen). IP: keine Original-Namen oder -Inhalte.
+
+## Umsetzung Runde 2 (Review 75dbbac)
+- Mangel 1: `SHAPE_ZINDEX` und Container auf 1 (Ebene des Panels), neue Konstante `MARKER_MIN_ZINDEX = 2` für Kristall-Marker (Default in `makeFrame`) und Divider.
+- Mangel 2: `placeShapes` klemmt die achsenparallele Hülle des gedrehten Rechtecks (`bw = w·|cos r| + h·|sin r|`, `bh = w·|sin r| + h·|cos r|`).
+- Mangel 3: Zeile in `ArenaBuilder.luau` umgebrochen (lokale Variable `pieces`).
+- Test (frischer Play-Server, Active lokal, danach zurück auf Kreuzwind):
+  - Ringwall, 247 px: alle 56 Aussenmauer-Frames bei Radius 348 +- 0,0001 Studs (vorher bis 8 Studs versetzt). Screenshot: Aussenmauer geschlossen, Mauern deutlich heller als vorher, Ringe/Tore/Riegel sichtbar. Die 18 Tore nicht erneut einzeln im Screenshot gezählt (Review hat sie per Abtastung bestätigt).
+  - Kreuzwind, 247 px, `ZIndexBehavior.Global`: Umrisse sichtbar wie nach T-044 (Screenshot). Rot-Test (alle Umrisse deckend rot): Kristalle, Horte, Spawn-Marker und Divider liegen über dem Rot (Screenshot).
+  - Console nicht erneut gelesen nach Runde 2; im Screenshot-Verlauf keine Auffälligkeit. Phone-Emulator/FPS weiter nicht per MCP prüfbar.

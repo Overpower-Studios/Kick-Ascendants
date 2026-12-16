@@ -191,7 +191,16 @@ local function buildRingWall(ring: ArenaLayout.RingWall, colors: ArenaLayout.Col
 	model.Name = "Ring_" .. ring.Name
 
 	local index = 0
-	for _, piece in RingGeometry.ringWallPieces(ring, ActiveArena.MirrorPlane, ArenaConfig.Center, bottomY, topY, maxLength, maxAngle) do
+	local pieces = RingGeometry.ringWallPieces(
+		ring,
+		ActiveArena.MirrorPlane,
+		ArenaConfig.Center,
+		bottomY,
+		topY,
+		maxLength,
+		maxAngle
+	)
+	for _, piece in pieces do
 		local segment = piece.Segment
 		index += 1
 		newSolidBox(string.format("Seg_A_%02d", index), segment, color, model)
