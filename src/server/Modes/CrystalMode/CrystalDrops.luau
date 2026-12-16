@@ -12,7 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrystalData = require(Shared.Data.CrystalMode)
-local TestArena = require(Shared.Data.Arenas.TestArena)
+local ActiveArena = require(Shared.Data.Arenas.Active)
 local ArenaConfig = require(Shared.Data.ArenaConfig)
 local Remotes = require(Shared.Remotes)
 local MatchService = require(script.Parent.Parent.Parent.Match.MatchService)
@@ -35,7 +35,7 @@ end
 
 
 local function clampToBounds(position: Vector3): Vector3
-	local min, max = TestArena.Bounds.Min, TestArena.Bounds.Max
+	local min, max = ActiveArena.Bounds.Min, ActiveArena.Bounds.Max
 	return Vector3.new(
 		math.clamp(position.X, min.X, max.X),
 		math.clamp(position.Y, min.Y, max.Y),

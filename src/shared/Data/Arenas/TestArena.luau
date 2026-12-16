@@ -3,47 +3,21 @@
 -- (GDD K-11). Alle Positionen liegen innerhalb der Flug-Grenzen aus ArenaConfig (inkl. Randzone).
 -- Distanzen in Studs.
 
-export type Row = {
-	Start: Vector3,
-	Direction: Vector3, -- Einheitsvektor entlang der Reihe
-	Count: number,
-}
+local ArenaLayout = require(script.Parent.ArenaLayout)
+local Teams = require(script.Parent.Parent.Teams)
 
-export type Island = {
-	Position: Vector3,
-	Size: Vector3,
-}
-
-export type TeamInfo = {
-	Name: string,
-	Color: Color3,
-}
-
-export type TestArena = {
-	MirrorPlane: string, -- "X": x -> -x, "Z": z -> -z
-	Teams: { A: TeamInfo, B: TeamInfo }, -- A = Hälfte A, B = gespiegelte Hälfte
-	Bounds: { Min: Vector3, Max: Vector3 },
-	SpawnPosition: Vector3,
-	VaultOffset: Vector3, -- Hort relativ zum eigenen Spawn (Länge = Hort-Abstand)
-	CrystalSpacing: number,
-	CrystalRows: { Row },
-	CrystalSingles: { Vector3 },
-	Islands: { Island },
-	SpawnMarkerSize: Vector3,
-	VaultSize: Vector3,
-	CrystalMarkerSize: Vector3,
-}
+export type Row = ArenaLayout.Row
+export type Island = ArenaLayout.Island
+export type TeamInfo = ArenaLayout.TeamInfo
+export type TestArena = ArenaLayout.ArenaLayout
 
 local CRYSTAL_SPACING = 6
 
--- Teamnamen/-farben sind Platzhalter (Teamfarben in STYLE.md offen, GDD F8).
+-- Teamnamen/-farben stehen in Data/Teams.luau.
 local arena: TestArena = {
 	MirrorPlane = "X",
 
-	Teams = {
-		A = { Name = "Rot", Color = Color3.fromRGB(200, 60, 60) },
-		B = { Name = "Blau", Color = Color3.fromRGB(60, 100, 210) },
-	},
+	Teams = Teams,
 
 	-- Symmetrisch zur Mittelebene; passt in ArenaConfig (Zylinder R400 um (0,150,0), Y 10-300, Randzone 40).
 	Bounds = {

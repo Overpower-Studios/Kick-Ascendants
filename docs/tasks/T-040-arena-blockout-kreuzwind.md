@@ -1,6 +1,6 @@
 # T-040: Graybox-Blockout der Arena „Kreuzwind“
 
-- **Status:** geplant
+- **Status:** umgesetzt
 - **Owner:** Fabian
 - **Branch:** feature/T-040-arena-blockout-kreuzwind
 - **Abhängig von:** – (baut auf T-016 ArenaBuilder und T-017 MatchService auf, beide gemerged)
@@ -119,10 +119,37 @@ In `src/shared/Data/Arenas/Crosswind.luau` (alle: Annahmen des Planners, P), vol
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien**
+- Neu (shared): `src/shared/Data/Teams.luau`, `src/shared/Data/Arenas/ArenaLayout.luau` (Typ `ArenaLayout`, `Pillar`,
+  `Colors`, plus `DefaultColors` als Rückfall für Layouts ohne `Colors`, z. B. TestArena), `Arenas/Crosswind.luau`,
+  `Arenas/Active.luau`.
+- Geändert (shared): `Arenas/TestArena.luau` (Typen aus `ArenaLayout`, `Teams = Teams`).
+- `src/server/Match/ArenaBuilder.luau` (Ordner `Geometry` statt `Islands`, Pfeiler, Mittelstücke, Sicherheitsboden,
+  Tag `ArenaSolid`, Farben aus Daten). Nur `require`/Variablenname: `MatchService`, `CrystalDrops`, `CrystalHud`, `Minimap`
+  (Variable heisst jetzt `ActiveArena`).
+- Spawn-Plattformen bleiben in `Workspace.Arena.Spawns` (Attribut `Team`) und tragen zusätzlich `ArenaSolid`, wie im
+  Umfang verlangt; sie liegen deshalb nicht in `Geometry`.
+
+**Test** (Studio-Playtest, 1 Spieler, Server-Command per MCP):
+- 2 Spawns, 2 Horte (Tag `Vault`), 50 `CrystalSpawn`, Ordner `Geometry`: erfüllt. `ArenaSolid` gesamt 23 = 8 Inseln,
+  8 Pfeiler + 2 Hochwarte-Plattformen, Achsturm + Plattform, Sicherheitsboden, 2 Spawns: erfüllt.
+- Spiegelung: alle `_A_`-Teile in Geometry und CrystalSpawns haben `_B_`-Gegenstück, max. Abweichung 0, nichts fehlt.
+  Achsturm einmal, bei x = 0: erfüllt.
+- Spawn: Spieler im Team Rot bei (−300, 113.5, 0), Blick +X (zur Mitte). Spawn zu Spawn 600, Hort zu Hort 500: erfüllt.
+- Hochwarte-Plattform Oberkante 226, Achsturm-Plattform Oberkante 232, Sicherheitsboden Oberkante 21: per Masse geprüft.
+- Umschalten `Active` auf TestArena: 50 Fundorte, 14 `ArenaSolid` (12 Inseln + 2 Spawns), Hort-Abstand 336 (wie T-016),
+  Spawn (−150, 100, 0): erfüllt. Danach zurückgestellt auf Crosswind.
+- Console: keine Errors durch diese Änderung. Vorhandene Meldungen: „Infinite yield … PlayerModule“ (MovementState) und
+  „ContentId … Asset type does not match“, nicht aus T-040.
+- **Nicht geprüft** (braucht manuelles Fliegen): Flugzeit 7–10 s, Weg Spawn → Hort ohne Flug, Sturz-Tempo von der
+  Hochwarte (95 Studs/s), Einsammeln aller 50 Kristalle im Flug, Fall auf den Sicherheitsboden, Minimap (Marker/Bounds,
+  Device-Emulator), Kamera am Pfeiler, Ändern einer Position in `Crosswind.luau` (nur indirekt über den Active-Wechsel
+  gezeigt).
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- Der Pfeiler-Fuss `Position` und `Height` sind in `Pillar` getrennt statt Y-Bereich von/bis; bei T-041 beachten.
+- Die Spawn-Plattformen liegen in `Spawns`, nicht in `Geometry` (siehe oben). Raycasts gegen `ArenaSolid` per Tag
+  funktionieren trotzdem, nur `Geometry:GetChildren()` enthält sie nicht.
 
 ## Review
 <!-- reviewer -->
