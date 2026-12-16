@@ -1,6 +1,6 @@
 # T-011: Weiche Arena-Grenzen (Client)
 
-- **Status:** umgesetzt
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-011-arena-grenzen
 - **Abhängig von:** T-004 (Schub-Test; bringt T-101–T-106 mit)
@@ -216,3 +216,62 @@ Im Spiel konnte ich kein Kriterium prüfen. Die Einschätzung unten ist statisch
   „Notizen für Planner“ als bewusst akzeptiert vermerken oder entscheiden lassen.
 - **K5 – Kopfkommentar veraltet.** FlightController.luau:6–8 („Jede Aenderung laeuft über moveToward() … oder ist ein Impuls“): ArenaBounds
   ist jetzt ein weiterer stetiger Schreibzugriff. Einen Satz ergänzen.
+
+### Review Runde 2 (2026-12-16)
+Urteil: **FREIGEGEBEN mit Auflagen**: Playtest der Prüfschritte 1–13 (v. a. 2, 5, 8, 12) und Bestätigung von `ReturnSpeed` durch Patrick.
+
+Geprüft: `git diff 792f2e5 df43d58` (ArenaBounds.luau, FlightController.luau Kopfkommentar, ArenaConfig.luau `ReturnSpeed`, Task-Datei).
+`rojo build -o …/scratchpad/t011r2.rbxlx` lief fehlerfrei durch. Einen Playtest gab es nicht (kein Studio-MCP). `sim2.awk` des Implementers habe ich gelesen und
+ausgeführt, die Ergebnisse stimmen mit der Task-Datei überein. Zusätzlich habe ich `ReturnSpeed` 5/8/15 verglichen.
+
+#### Mängel aus Runde 1
+| Punkt | Ergebnis |
+|---|---|
+| W1 Haken-Auslauf + Rückdruck > 600 | **Behoben.** `pushStep` (ArenaBounds.luau:75–78) kürzt je Achse um die Einwärtsänderung des Frames. Die Einwärtsänderung pro Achse ist jetzt `max(Quelle, a·dt)` ≤ 450 (Simulation: Spitze 450 statt 717, 0 Sprünge). Rest-Risiko nur noch an der Ecke Seite/oben, siehe R2-K1. |
+| W2 Ungedämpftes Pendeln | **Behoben bis auf Tuning.** Rückdrift ist auf `ReturnSpeed` begrenzt. Bei gehaltenem W bleibt ein Grenzzyklus zwischen Tiefe 14 und 24 mit ±15 Studs/s (vorher 0–38, bis 60 Studs/s). Siehe R2-K2. |
+| K1 Prüfanleitung | Behoben (Schritte 2, 7, 8, 10, 12). Rest siehe R2-K3. |
+| K2 Assert AbsoluteMaxSpeed | Behoben (ArenaBounds.luau:31, 150² = 22500 ≤ 28800). |
+| K3 Framezeit | Als Planner-Notiz vermerkt (T-012). Ok. |
+| K4 Kurvenkosten am Rand | Als bewusst akzeptiert vermerkt. Ok. |
+| K5 Kopfkommentar | Behoben (FlightController.luau:8). |
+
+#### Neue Exploits / Regressionen
+- **Kann die Kürzung den Ausflug-Deckel aushebeln? Nein.** Der Deckel (ArenaBounds.luau:111–126) ist unverändert und unabhängig vom Rückdruck: Er klemmt
+  die Auswärtskomponente auf `max(v_max(s), previous·r − A·dt)`. Die Simulation hält die Grenze selbst dann, wenn eine Quelle jeden Frame das volle Tempo
+  zurückholt (Dauer-Override 110/150: Tiefe 40,3). Die Kürzung greift ausserdem nur, wenn die Quelle schon mindestens so stark nach innen bremst
+  wie der Rückdruck. Auswärts-Tempo wird also nie schwächer gebremst als mit A·s/W. Täuschen lässt sich die Kürzung nur durch einwärts gerichtete Änderungen (Kehre, Bremse),
+  und die bringen den Spieler ohnehin zurück.
+- `ReturnSpeed` begrenzt nur die Rückdrift (Einwärtskomponente ≥ 15 → kein Rückdruck). Auswärts-Tempo wird weiter voll gebremst (`15 + v_aussen`
+  begrenzt dort nicht). Es gibt keinen neuen Tempo-Gewinn, der Schwung-Deckel ist unverändert.
+- Overlay: `stats.pushback = |inward| / dt`, dt > 0 ist durch `step()` garantiert. Ok.
+- Unverändert: Zurückschreiben in `override.velocity`, Labels Flight/Descent, Ground ohne Eingriff. A1, W2–W5, K1, T-103, T-105 und T-004/T-006/T-007 sind nicht berührt.
+- Konventionen: `--!strict`, kein Magic Number (`ReturnSpeed` steht in `ArenaConfig`), Ownership eingehalten. Die shared-Änderung (`ReturnSpeed`) ist im PR-Hinweis erwähnt.
+
+#### Simulation (Bewertung)
+Die Rechnung stimmt mit dem Code überein (Rampe → Kürzung → ReturnSpeed → Schwung-Deckel → Ausflug-Deckel, dt-Floor). Für den radialen Fall reicht sie,
+Grenzen hat sie in drei Punkten:
+- Sie ist nur 1D. Die Ecke Seite/oben und Quellen quer zur Radialrichtung fehlen (R2-K1).
+- Der Fall „Haken-Auslauf ab 80 bei s = 39 → Tiefe 45,7“ startet in einem Zustand, den es nicht gibt: Bei s = 39 erlaubt der Deckel höchstens 26,7 nach aussen.
+  Die echte Spitze liegt niedriger. Die Angabe in der Task-Datei ist zu pessimistisch, aber unschädlich.
+- Den Override bildet sie als „Quelle holt jeden Frame 110 zurück“ nach statt über das Zurückschreiben. Das ist der härtere Fall, also konservativ.
+
+#### Mängel Runde 2
+**Kritisch:** keine. **Wichtig:** keine.
+
+**Kosmetisch / Playtest-Risiko**
+- **R2-K1 – Sprung-Zähler an der Ecke Seite/oben** (ArenaBounds.luau:95–99): Die Kürzung wirkt je Achse. Ist die Quelle quer zu beiden Achsen (z. B.
+  Haken-Auslauf 450 tangential) und steht der Spieler in beiden Zonen (Anteil f je Achse), ergibt sich |Δv|/dt = √(450² + 2·(360·f)²). Ab f > 0,25,
+  also mehr als 10 Studs tief in Seiten- **und** Höhenzone, sind das über 600 (bei f = 1 ≈ 680). Seltener Fall (Kante bei Abstand ≥ 370 und Höhe ≥ 270).
+  *Vorschlag:* Den Rückdruck-Vektor gesamt kürzen statt je Achse, z. B. `|inward| ≤ max(0, A·dt − |velocity − previous|)` zusätzlich. Oder im Playtest an der
+  Kante prüfen und hinnehmen.
+- **R2-K2 – Restschwingung bei gehaltenem W (Tuning).** Mit `ReturnSpeed` 15 schwingt der Spieler zwischen Abstand ≈ 374 und 384 mit ±15 Studs/s. Das ist sichtbar,
+  aber weich. Vergleich in der Simulation:
+  - 8 → ±2,6 Studs, Loslassen bei s = 20 verlässt die Zone.
+  - 5 → ±1,6 Studs, aber Loslassen bei s = 20 bleibt bei Tiefe ≈ 0,3 hängen (CoastDecel 20). Damit wäre Kriterium 7 verletzt.
+  *Empfehlung:* Im Playtest 15 gegen ≈ 8 vergleichen. Unter ≈ 6 nicht gehen. Entscheidung durch Patrick (die Bestätigung steht ohnehin aus).
+- **R2-K3 – Rest-Texte veraltet.**
+  - Task-Datei, Absatz „Nicht verändert“ (Abschnitt Umsetzung): Der Satz „Überlagerung mit Bremse in der Randzone kann rechnerisch an 600 grenzen“
+    gilt nach W1 nicht mehr.
+  - GDD.md:33 nennt als höchste reguläre Rate „171 + 360 ≈ 530“. Tatsächlich sind es jetzt 450 (Haken-Auslauf) bzw. an der Ecke mehr. Der Planner sollte das beim nächsten GDD-Update anpassen,
+    nicht der Implementer.
+  - Prüfschritt 2 nennt „375–385“, laut Simulation sind es 374–384. Das ist unerheblich.
