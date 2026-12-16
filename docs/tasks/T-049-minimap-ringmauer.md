@@ -1,6 +1,6 @@
 # T-049: Minimap zeigt Ringe, Tore und Riegel
 
-- **Status:** umgesetzt
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-049-minimap-ringmauer
 - **Abhängig von:** T-046 (Datentypen, `RingGeometry.arcSegments`). Kann parallel zu T-047 laufen.
@@ -164,3 +164,27 @@ und `src/shared/` (im PR erwähnen). IP: keine Original-Namen oder -Inhalte.
   - Ringwall, 247 px: alle 56 Aussenmauer-Frames bei Radius 348 +- 0,0001 Studs (vorher bis 8 Studs versetzt). Screenshot: Aussenmauer geschlossen, Mauern deutlich heller als vorher, Ringe/Tore/Riegel sichtbar. Die 18 Tore nicht erneut einzeln im Screenshot gezählt (Review hat sie per Abtastung bestätigt).
   - Kreuzwind, 247 px, `ZIndexBehavior.Global`: Umrisse sichtbar wie nach T-044 (Screenshot). Rot-Test (alle Umrisse deckend rot): Kristalle, Horte, Spawn-Marker und Divider liegen über dem Rot (Screenshot).
   - Console nicht erneut gelesen nach Runde 2; im Screenshot-Verlauf keine Auffälligkeit. Phone-Emulator/FPS weiter nicht per MCP prüfbar.
+
+## Review Runde 2 (2026-12-16)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff 75dbbac..099edbb`, jeweils frischer Play-Server: zuerst Crosswind (committeter Stand), dann `Active` lokal
+auf Ringwall (danach zurückgesetzt, nicht committet).
+
+### Akzeptanzkriterien (Nachprüfung)
+- [x] **Crosswind wie nach T-044 + Rot-Test** – erfüllt. 25 Umrisse, Umrisse/Container ZIndex 1 (= `Map`), alle Marker und
+      der Divider ≥ 2. Screenshot: Umrisse wieder so deutlich wie im ZIndex-1-Vergleich aus Runde 1. Rot-Test (Umrisse zur
+      Laufzeit rot, deckend, 3× vergrössert): Kristalle, Horte, Self-Marker und Divider liegen sichtbar darüber.
+- [x] **Aussenmauer geschlossen** – erfüllt. Alle Aussenmauer-Frames bei Radius 348,0 (vorher 340,2/344,6 am Rand);
+      Abtastung auf dem Mauerradius: 0 Lücken.
+- [x] **18 Tore / 6 Fenster** – erfüllt bei Originalgrösse 247 px: Innenring 6, Mittelring 6 (+ 6 Fensterbereiche),
+      Aussenring 6 Lücken an den erwarteten Winkeln. Screenshot: Ringe, Tore, Riegel, Hort und Spawn klar erkennbar.
+- [x] **Frame-Zählung** – weiterhin 190 Mauer-Frames = 190 Ring-/Riegelteile; `Geometry` 194 Teile, Validator 197, ok.
+- [x] **Console** – sauber (nur bekannte Assistant-/ContentId-/PlayerModule-Meldungen, nicht aus diesem Task).
+- Kerntor und Team A/B: in Runde 1 erfüllt; die Änderungen (ZIndex, Klemmung über `|cos|`/`|sin|`) sind drehrichtungs- und
+  spiegelunabhängig, kein erneuter Bedarf.
+- Phone-Emulator 130 px und FPS-Vergleich: per MCP weiterhin **nicht prüfbar** – vor dem Merge kurz durch einen Menschen
+  im Device-Emulator anschauen (Mauerdicke ≥ 3 px rechnerisch gegeben).
+
+### Mängel
+Keine offenen Mängel aus Runde 1. Builder-Umbruch (`ArenaBuilder.luau:194`) erledigt, Verhalten unverändert (194 Teile).
