@@ -41,7 +41,7 @@ export type Colors = {
 }
 
 export type ArenaLayout = {
-	MirrorPlane: string, -- "X": x -> -x, "Z": z -> -z
+	MirrorPlane: "X" | "Z", -- "X": x -> -x, "Z": z -> -z
 	Teams: { A: TeamInfo, B: TeamInfo },
 	Bounds: { Min: Vector3, Max: Vector3 },
 	SpawnPosition: Vector3,
@@ -57,6 +57,8 @@ export type ArenaLayout = {
 	CenterPieces: { Pillar }?, -- liegen auf der Mittelebene, werden nicht gespiegelt
 	SafetyFloor: SafetyFloor?,
 	Colors: Colors?,
+	MinObstacleGap: number?, -- Mindestabstand feste Objekte (Quader); Rückfall DefaultMinObstacleGap
+	MinCrystalClearance: number?, -- Mindestabstand Fundort zu festen Objekten; Rückfall DefaultMinCrystalClearance
 }
 
 local DEFAULT_COLORS: Colors = {
@@ -67,4 +69,6 @@ local DEFAULT_COLORS: Colors = {
 
 return {
 	DefaultColors = DEFAULT_COLORS,
+	DefaultMinObstacleGap = 25, -- Studs -- Tuning (P)
+	DefaultMinCrystalClearance = 6, -- Studs (Einsammel-Radius 4 + 2) -- Tuning (P)
 }

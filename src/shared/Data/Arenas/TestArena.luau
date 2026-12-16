@@ -61,6 +61,10 @@ local arena: TestArena = {
 	SpawnMarkerSize = Vector3.new(20, 1, 20),
 	VaultSize = Vector3.new(10, 8, 10),
 	CrystalMarkerSize = Vector3.new(1, 1, 1),
+
+	-- Prüfwerte des ArenaBuilder; für die dichte Testarena bewusst lockerer als der Standard (T-041)
+	MinObstacleGap = 10, -- Studs -- Tuning (P)
+	MinCrystalClearance = 2, -- Studs -- Tuning (P)
 }
 
 return table.freeze(arena)

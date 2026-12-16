@@ -11,12 +11,15 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ArenaLayout = require(Shared.Data.Arenas.ArenaLayout)
 local ActiveArena: ArenaLayout.ArenaLayout = require(Shared.Data.Arenas.Active)
 local CrystalMode = require(Shared.Data.CrystalMode)
+local ArenaValidator = require(script.Parent.ArenaValidator)
 
 local ARENA_FOLDER_NAME = "Arena"
 local TAG_CRYSTAL_SPAWN = "CrystalSpawn"
 local TAG_VAULT = "Vault"
 local TAG_SOLID = "ArenaSolid"
 local ATTR_TEAM = "Team"
+local ATTR_ROW = "Row"
+local ROW_NONE = 0 -- Row-Attribut der Einzelnen
 local MARKER_TRANSPARENCY_HIDDEN = 1
 local CYLINDER_UPRIGHT = CFrame.Angles(0, 0, math.pi / 2) -- Roblox-Zylinder liegt auf der X-Achse
 
@@ -25,10 +28,8 @@ local ArenaBuilder = {}
 local function mirror(position: Vector3): Vector3
 	if ActiveArena.MirrorPlane == "X" then
 		return Vector3.new(-position.X, position.Y, position.Z)
-	elseif ActiveArena.MirrorPlane == "Z" then
-		return Vector3.new(position.X, position.Y, -position.Z)
 	end
-	error("Unbekannte MirrorPlane: " .. ActiveArena.MirrorPlane)
+	return Vector3.new(position.X, position.Y, -position.Z)
 end
 
 local function identity(position: Vector3): Vector3
@@ -92,18 +93,24 @@ local function buildPillar(
 	end
 end
 
--- Alle Fundort-Positionen der Hälfte A (Reihen + Einzelne).
-local function collectCrystalPositions(): { Vector3 }
-	local positions: { Vector3 } = {}
-	for _, row in ActiveArena.CrystalRows do
+type CrystalEntry = ArenaValidator.CrystalSpawnInfo
+
+-- Alle Fundorte der Hälfte A (Reihen + Einzelne).
+local function collectCrystals(): { CrystalEntry }
+	local entries: { CrystalEntry } = {}
+	for rowIndex, row in ActiveArena.CrystalRows do
 		for i = 0, row.Count - 1 do
-			table.insert(positions, row.Start + row.Direction * (ActiveArena.CrystalSpacing * i))
+			table.insert(entries, {
+				Id = string.format("Row%d_%d", rowIndex, i + 1),
+				Position = row.Start + row.Direction * (ActiveArena.CrystalSpacing * i),
+				Row = rowIndex,
+			})
 		end
 	end
-	for _, single in ActiveArena.CrystalSingles do
-		table.insert(positions, single)
+	for index, single in ActiveArena.CrystalSingles do
+		table.insert(entries, { Id = string.format("Single_%d", index), Position = single, Row = ROW_NONE })
 	end
-	return positions
+	return entries
 end
 
 local function inBounds(position: Vector3): boolean
@@ -116,7 +123,11 @@ local function inBounds(position: Vector3): boolean
 		and position.Z <= max.Z
 end
 
-local function validate(crystals: { Vector3 }, vaultPosition: Vector3)
+local function validate(crystalEntries: { CrystalEntry }, vaultPosition: Vector3)
+	local crystals: { Vector3 } = {}
+	for _, entry in crystalEntries do
+		table.insert(crystals, entry.Position)
+	end
 	assert(
 		#crystals * 2 == CrystalMode.CrystalsInCirculation,
 		string.format("Arena: %d Fundorte pro Hälfte, erwartet %d", #crystals, CrystalMode.CrystalsInCirculation // 2)
@@ -149,12 +160,15 @@ local function newFolder(name: string, parent: Instance): Folder
 end
 
 function ArenaBuilder.build(): Folder
+	local crystals = collectCrystals()
+	-- Layout-Prüfung vor allem anderen: bei einem Fehler wird nichts gebaut (und nichts zerstört).
+	ArenaValidator.validate(ActiveArena, crystals)
+
 	local existing = Workspace:FindFirstChild(ARENA_FOLDER_NAME)
 	if existing then
 		existing:Destroy()
 	end
 
-	local crystals = collectCrystalPositions()
 	local vaultPositionA = ActiveArena.SpawnPosition + ActiveArena.VaultOffset
 	validate(crystals, vaultPositionA)
 
@@ -215,14 +229,15 @@ function ArenaBuilder.build(): Folder
 		vault:SetAttribute(ATTR_TEAM, team.Name)
 		CollectionService:AddTag(vault, TAG_VAULT)
 
-		for index, position in crystals do
+		for _, entry in crystals do
 			local marker = newPart(
-				string.format("CrystalSpawn_%s_%d", half.suffix, index),
-				transform(position),
+				string.format("CrystalSpawn_%s_%s", half.suffix, entry.Id),
+				transform(entry.Position),
 				ActiveArena.CrystalMarkerSize,
 				team.Color,
 				crystalFolder
 			)
+			marker:SetAttribute(ATTR_ROW, entry.Row)
 			marker.Transparency = MARKER_TRANSPARENCY_HIDDEN
 			marker.CanCollide = false
 			marker.CanQuery = false
@@ -232,13 +247,17 @@ function ArenaBuilder.build(): Folder
 	end
 
 	-- Mittelstücke liegen auf der Mittelebene und werden einmal gebaut.
+	-- Lage auf der Ebene prüft ArenaValidator (T-040 K4).
 	for _, piece in ActiveArena.CenterPieces or {} do
 		buildPillar("CenterPiece_" .. piece.Name, piece.Position, piece, colors, geometry)
 	end
 
 	local floor = ActiveArena.SafetyFloor
 	if floor and floor.Enabled then
-		markSolid(newPart("SafetyFloor", Vector3.new(0, floor.Y, 0), floor.Size, colors.SafetyFloor, geometry))
+		-- X/Z: Mitte der Bounds (T-040 K3)
+		local bounds = ActiveArena.Bounds
+		local floorPosition = Vector3.new((bounds.Min.X + bounds.Max.X) / 2, floor.Y, (bounds.Min.Z + bounds.Max.Z) / 2)
+		markSolid(newPart("SafetyFloor", floorPosition, floor.Size, colors.SafetyFloor, geometry))
 	end
 
 	arena.Parent = Workspace

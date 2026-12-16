@@ -1,6 +1,6 @@
 # T-041: Layout-Prüfung im ArenaBuilder
 
-- **Status:** geplant
+- **Status:** umgesetzt
 - **Owner:** Fabian
 - **Branch:** feature/T-041-arena-layout-pruefung
 - **Abhängig von:** T-040
@@ -83,10 +83,55 @@ In `src/shared/Data/Arenas/Crosswind.luau`:
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien**
+- `src/server/Match/ArenaValidator.luau` (neu): Prüfungen 1-5 (Flug-Zone, Bounds-Symmetrie, Mittelebene inkl.
+  Mittelstück-Toleranz 0,01 = T-040 K4, Mindestabstand Hindernisse, Fundort-Freiraum). Erster Fehler wirft `error`
+  mit Objektname und Messwert. Pfeiler und Plattform sind getrennte Quader derselben Gruppe (nicht gegeneinander
+  geprüft); Spawn-Plattformen zählen als feste Objekte, der Sicherheitsboden nur für die Untergrenze.
+- `src/server/Match/ArenaBuilder.luau`: ruft den Validator vor allem anderen auf (vor dem Zerstören einer alten
+  Arena); Fundort-Namen `CrystalSpawn_<A|B>_Row<r>_<i>` / `_Single_<i>` plus Attribut `Row` (0 bei Einzelnen);
+  Sicherheitsboden-X/Z aus der Mitte der Bounds (T-040 K3); `mirror` ohne `error`-Zweig (Typ ist jetzt `"X" | "Z"`).
+- `src/shared/Data/Arenas/ArenaLayout.luau` (shared): `MirrorPlane: "X" | "Z"`, optionale Felder `MinObstacleGap`,
+  `MinCrystalClearance`, Rückfallwerte `DefaultMinObstacleGap` (25) / `DefaultMinCrystalClearance` (6).
+- `src/shared/Data/Arenas/Crosswind.luau` (shared): `Colors = ArenaLayout.DefaultColors` (T-040 K2), beide neuen Werte.
+- `src/shared/Data/Arenas/TestArena.luau` (shared): `MinObstacleGap = 10`, `MinCrystalClearance = 2` (gelockert,
+  weil die Testarena dicht ist: Island_A_1/Island_A_2 haben nur 16,2 Abstand; bei 25 bricht die Prüfung ab).
+- Suche nach `CrystalSpawn_`: ausser dem Builder nutzt nur `CrystalField` den Tag `CrystalSpawn` und reicht den
+  Markernamen unverändert als Heimat-Name weiter; keine Anpassung nötig.
+- Layout von „Kreuzwind“ unverändert; die Prüfungen decken keinen echten Fehler auf.
+
+**Testvorgehen** (Rojo-Sync, Playtest über Studio-MCP, Console gelesen; Fehlerfälle einzeln in `Crosswind.luau`
+eingetragen und danach auf den Ausgangsstand zurückgesetzt)
+- Kreuzwind unverändert: kein Error, `Workspace.Arena` vorhanden, 50 Fundorte mit Tag, Namen `CrystalSpawn_A_Row1_1:1`
+  bis `..._B_Single_3:0`, Sicherheitsboden bei (0, 20, 0). **erfüllt**
+- TestArena (Active temporär umgestellt, danach zurück): erst Fehler `Island_A_1 und Island_A_2: Abstand 16.2`,
+  nach Lockerung der Werte in `TestArena.luau` kein Error in der Console. Dass `Workspace.Arena` existiert, habe ich
+  bei der TestArena nicht eigens geprüft (nur Console fehlerfrei). 
+- Fehlerfälle, je genau eine Meldung, danach `Workspace.Arena` nicht vorhanden (beim letzten Fall geprüft):
+  - Pfeiler Mitte z -45: `Island_A_4 und Pillar_A_Mitte: Abstand 18.4, nötig 25.0` **erfüllt**
+  - Tiefbahn-Reihe Y 90: `CrystalSpawn_A_Row3_1 und Island_A_2: Abstand 5.4, nötig 6.0` **erfüllt**
+  - Bounds.Max.X 330: `Bounds sind nicht symmetrisch zur Ebene X: Min -320.00, Max 330.00` **erfüllt**
+  - Pfeiler Nord bei x -370 (T-043 noch nicht gemerged, daher Pfeiler): `Pillar_A_Nord liegt 385.0 von der Mitte,
+    erlaubt 360.0` **erfüllt**
+  - Fundort bei x -0,5: `CrystalSpawn_A_Row1_1 Abstand zur Mittelebene 0.50, nötig > 1.00` **erfüllt**
+  - Insel bei x -5, Breite 20: `Island_A_3 schneidet die Mittelebene (Kanten -15.00 bis 5.00)` **erfüllt**
+  - Achsturm x 3: `CenterPiece_Achsturm Mittelpunkt 3.00 liegt nicht auf der Mittelebene (Toleranz 0.01)` **erfüllt**
+  - Höhenkristall Y 265: `CrystalSpawn_A_Single_3 Y 265.0 über Obergrenze 260.0` **erfüllt**
+- Explorer-Namen/Attribut `Row`: per Skript am laufenden Server gelesen (Namen wie oben, Attribut 1 bzw. 0). Explorer
+  selbst nicht angesehen. **erfüllt (per Skript)**
+- Console: ausser den absichtlichen Prüf-Fehlern nur die bekannten älteren Meldungen (Infinite yield PlayerModule,
+  ContentId 203785492, Assistant-Plugin). **erfüllt**
+- **Nicht geprüft:** (a) `MirrorPlane = "Y"` im Luau-Analyzer (kein Analyzer/luau-lsp über das MCP verfügbar; der Typ
+  ist als Literal-Union deklariert, die Warnung ist ungetestet); (b) die Spielrunde (5 eingesammelte Kristalle,
+  Tod, abgelaufene Drops): nicht gespielt; Code-Lesung: `CrystalField`/`CrystalDrops` nutzen Markernamen und -Tag
+  unverändert, nur die Namensform ist neu.
+
+**Mitgenommene Review-Punkte aus T-040:** K4 (Mittelstück-Lage, im Validator), K2 (Farben), K3 (Sicherheitsboden-Mitte)
+erledigt.
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- Die Hochwarte-Säule hat nur 25,6 Studs Abstand zum Pfeiler Nord (Mindestwert 25); bei jeder Layout-Änderung dort zuerst nachmessen.
+- Prüfung nutzt Achsen-Quader auch für Zylinder (leicht konservativ); T-043-Bausteine mit schrägen Teilen brauchen ggf. genauere Prüfung.
 
 ## Review
 <!-- reviewer -->
