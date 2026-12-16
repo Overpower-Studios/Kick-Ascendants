@@ -148,6 +148,101 @@ function RingGeometry.mirrorAngle(plane: "X" | "Z", angle: number): number
 	return -angle
 end
 
+RingGeometry.SpokeRingOverlap = 1 -- Studs, die ein Riegel in die Ringe hineinragt (keine Lichtspalte)
+RingGeometry.AngleTolerance = 1e-6 -- Grad; Vergleich von Winkeln
+
+-- Halber Öffnungswinkel (Grad) eines Durchgangs: Die Sehne zwischen den beiden Innenkanten ist genau `width`
+-- (schmalste Stelle des Durchgangs, T-047). Nach aussen wird die Öffnung nur breiter.
+function RingGeometry.gateHalfAngle(width: number, innerRadius: number): number
+	assert(width > 0 and width / 2 < innerRadius, "gateHalfAngle: ungültige Breite")
+	return math.deg(math.asin(width / 2 / innerRadius))
+end
+
+export type Arc = {
+	From: number,
+	To: number,
+	YMin: number,
+	YMax: number,
+	CutStart: boolean,
+	CutEnd: boolean,
+}
+
+type Blocked = { From: number, To: number, Window: ArenaLayout.RingWindow? }
+
+-- Zerlegt einen Ring der Hälfte A in Bögen: Wand zwischen den Durchgängen (Tore und Fenster enden mit
+-- Torkante) plus Stücke unter und über jedem Fenster (stossen an die Wand, keine Lichtspalte).
+function RingGeometry.planRingArcs(ring: ArenaLayout.RingWall, plane: "X" | "Z", bottomY: number, topY: number): { Arc }
+	local low, high = RingGeometry.halfRange(plane)
+	local tolerance = RingGeometry.AngleTolerance
+	local innerRadius = ring.Radius - ring.Thickness / 2
+	local blocked: { Blocked } = {}
+
+	for _, gap in ring.Gaps do
+		local halfAngle = RingGeometry.gateHalfAngle(gap.Width, innerRadius)
+		local from, to = gap.Angle - halfAngle, gap.Angle + halfAngle
+		local onLow = math.abs(gap.Angle - low) < tolerance
+		local onHigh = math.abs(gap.Angle - high) < tolerance
+		assert(onLow or onHigh or (from >= low and to <= high), "Arena: Tor " .. ring.Name .. "/" .. gap.Name .. " ragt über die Hälfte hinaus")
+		assert(gap.Angle >= low - tolerance and gap.Angle <= high + tolerance, "Arena: Tor " .. gap.Name .. " liegt nicht in Hälfte A")
+		table.insert(blocked, { From = math.max(from, low), To = math.min(to, high) })
+	end
+	for _, window in ring.Windows do
+		local halfAngle = RingGeometry.gateHalfAngle(window.Width, innerRadius)
+		local from, to = window.Angle - halfAngle, window.Angle + halfAngle
+		assert(from >= low and to <= high, "Arena: Fenster " .. ring.Name .. "/" .. window.Name .. " ragt über die Hälfte hinaus")
+		table.insert(blocked, { From = from, To = to, Window = window })
+	end
+	table.sort(blocked, function(a: Blocked, b: Blocked)
+		return a.From < b.From
+	end)
+
+	local arcs: { Arc } = {}
+	local cursor = low
+	local cursorIsCut = false
+	for _, block in blocked do
+		assert(block.From >= cursor - tolerance, "Arena: Durchgänge in Ring " .. ring.Name .. " überlappen")
+		if block.From > cursor + tolerance then
+			table.insert(arcs, { From = cursor, To = block.From, YMin = bottomY, YMax = topY, CutStart = cursorIsCut, CutEnd = true })
+		end
+		local window = block.Window
+		if window then
+			if window.YMin > bottomY then
+				table.insert(arcs, { From = block.From, To = block.To, YMin = bottomY, YMax = window.YMin, CutStart = false, CutEnd = false })
+			end
+			if window.YMax < topY then
+				table.insert(arcs, { From = block.From, To = block.To, YMin = window.YMax, YMax = topY, CutStart = false, CutEnd = false })
+			end
+		end
+		cursor = block.To
+		cursorIsCut = true
+	end
+	if high > cursor + tolerance then
+		table.insert(arcs, { From = cursor, To = high, YMin = bottomY, YMax = topY, CutStart = cursorIsCut, CutEnd = false })
+	end
+	return arcs
+end
+
+-- Höhenstücke eines Riegels: Gesamthöhe minus die Durchlässe (Openings), von unten nach oben.
+function RingGeometry.spokeHeightPieces(spoke: ArenaLayout.Spoke, bottomY: number, topY: number): { { YMin: number, YMax: number } }
+	local yMin, yMax = spoke.YMin or bottomY, spoke.YMax or topY
+	local openings = table.clone(spoke.Openings or {})
+	table.sort(openings, function(a: ArenaLayout.SpokeOpening, b: ArenaLayout.SpokeOpening)
+		return a.YMin < b.YMin
+	end)
+	local pieces: { { YMin: number, YMax: number } } = {}
+	local cursor = yMin
+	for _, opening in openings do
+		if opening.YMin > cursor then
+			table.insert(pieces, { YMin = cursor, YMax = math.min(opening.YMin, yMax) })
+		end
+		cursor = math.max(cursor, opening.YMax)
+	end
+	if yMax > cursor then
+		table.insert(pieces, { YMin = cursor, YMax = yMax })
+	end
+	return pieces
+end
+
 -- Achsen-ausgerichtete Hüllbox (Mitte, Grösse) eines gedrehten Segments.
 function RingGeometry.boundingBox(segment: Segment): (Vector3, Vector3)
 	local extent = segment.Size / 2

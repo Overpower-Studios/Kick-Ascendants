@@ -1,6 +1,6 @@
 # T-047: Layout-Prüfung für Mauern, Tore und Decke
 
-- **Status:** geplant
+- **Status:** umgesetzt
 - **Owner:** Fabian
 - **Branch:** feature/T-047-layout-pruefung-mauern
 - **Abhängig von:** T-046
@@ -53,26 +53,26 @@ wird nicht gebaut.
 - ggf. `src/shared/Data/Arenas/Ringwall.luau` (nur bei echtem Fehler, shared)
 
 ## Akzeptanzkriterien (im Playtest prüfbar)
-- [ ] Ringmauer, Kreuzwind und Testarena starten jeweils ohne Error, die Karte ist gebaut.
-- [ ] Die Prüfung dauert auf der Ringmauer ≤ 250 ms (Ausgabezeile in der Console).
-- [ ] Jeder der folgenden absichtlichen Fehler in `Ringwall.luau` führt zu genau einer `error`-Meldung mit
+- [x] Ringmauer, Kreuzwind und Testarena starten jeweils ohne Error, die Karte ist gebaut.
+- [x] Die Prüfung dauert auf der Ringmauer ≤ 250 ms (Ausgabezeile in der Console).
+- [x] Jeder der folgenden absichtlichen Fehler in `Ringwall.luau` führt zu genau einer `error`-Meldung mit
       Objektname und Messwert, `Workspace.Arena` wird nicht erzeugt (danach zurücksetzen):
-  - [ ] Kerntor `Width` 30 (zu schmal).
-  - [ ] Kammerriegel Süd auf θ 207 (zu nah am Kammertor Süd).
-  - [ ] Innenriegel Nord `RadiusTo` 185 (berührt den Mittelring nicht, 11-Studs-Spalt).
-  - [ ] Fenster Fensterflucht `YMin` 225 (nur 15 hoch).
-  - [ ] Zweites Tor im Aussenring bei θ 120 (überlappt bzw. zu nah am Flankentor Nord).
-  - [ ] `Lid.Enabled` = false.
-  - [ ] Fensterkristall auf (−196, 220, 18) (zu nah an der Fensterkante).
-  - [ ] Ein Kristall der Kernreihe auf (−30, 180, −9) mit Kernsäule Ø 60 (im Mittelstück).
-  - [ ] Grenzriegel Nord auf θ 92 (Mittelstück nicht auf der Ebene).
-  - [ ] Aussenmauer Mittellinie 356 (Aussenkante über 360).
-  - [ ] `VaultOffset` (90, −60, 0) (Hort ragt in den Boden; Kontakt erlaubt, Eindringen > `ContactTolerance` nicht)
+  - [x] Kerntor `Width` 30 (zu schmal).
+  - [x] Kammerriegel Süd auf θ 207 (zu nah am Kammertor Süd).
+  - [x] Innenriegel Nord `RadiusTo` 185 (berührt den Mittelring nicht, 11-Studs-Spalt).
+  - [x] Fenster Fensterflucht `YMin` 225 (nur 15 hoch).
+  - [x] Zweites Tor im Aussenring bei θ 120 (überlappt bzw. zu nah am Flankentor Nord).
+  - [x] `Lid.Enabled` = false.
+  - [x] Fensterkristall auf (−196, 220, 18) (zu nah an der Fensterkante).
+  - [x] Ein Kristall der Kernreihe auf (−30, 180, −9) mit Kernsäule Ø 60 (im Mittelstück).
+  - [x] Grenzriegel Nord auf θ 92 (Mittelstück nicht auf der Ebene).
+  - [x] Aussenmauer Mittellinie 356 (Aussenkante über 360).
+  - [x] `VaultOffset` (90, −60, 0) (Hort ragt in den Boden; Kontakt erlaubt, Eindringen > `ContactTolerance` nicht)
         **oder** ein Fundort 3 Studs neben dem Hort.
-- [ ] Gegenprobe gegen falschen Alarm: Die unveränderte Ringmauer meldet **keinen** Spalt zwischen Riegeln und
+- [x] Gegenprobe gegen falschen Alarm: Die unveränderte Ringmauer meldet **keinen** Spalt zwischen Riegeln und
       Ringen und keinen zu engen Gang (die alte Achsen-Quader-Rechnung hätte das getan).
-- [ ] Kreuzwind: Die 8 Fehlerfälle aus T-041 liefern weiterhin je eine Meldung (Stichprobe: 3 davon).
-- [ ] Keine Errors/Warnings in der Console (ausser den absichtlich ausgelösten Prüf-Fehlern)
+- [x] Kreuzwind: Die 8 Fehlerfälle aus T-041 liefern weiterhin je eine Meldung (Stichprobe: 3 davon).
+- [x] Keine Errors/Warnings in der Console (ausser den absichtlich ausgelösten Prüf-Fehlern)
 
 ## Testanleitung
 1. Playtest mit `Active = Ringwall`, dann `Crosswind`, dann `TestArena`.
@@ -92,9 +92,68 @@ In `src/shared/Data/Arenas/Ringwall.luau` (aus T-046, hier nur genutzt):
 ---
 ## Umsetzung
 <!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+### Geänderte Dateien
+- `src/server/Match/ArenaValidator.luau` (neu geschrieben): feste Teile als gedrehte Rechtecke bzw. Kreise im Grundriss
+  plus Y-Intervall, d = √(d_xz² + d_y²) exakt (Trennachsen-Test, Eckenabstand, Kreis-Rechteck), Hüllbox-Vorfilter.
+  Neue Prüfungen: Torregeln aus den Daten, Spalt-Regel, Decken-Regel, Riegel-Enden, Mittelebene, Horte, Zeitmessung.
+- `src/server/Match/RingGeometry.luau`: `planRingArcs`, `spokeHeightPieces` aus dem Builder hierher verschoben
+  (Builder und Validator nutzen dieselbe Zerlegung), neu `gateHalfAngle`, `SpokeRingOverlap`, `AngleTolerance`.
+- `src/server/Match/ArenaBuilder.luau`: nutzt die verschobenen Helfer; Torbreiten-Asserts bleiben dort.
+- `src/shared/Data/Arenas/ArenaLayout.luau` (shared): `DefaultContactTolerance = 1`.
+- `Active.luau` unverändert (Kreuzwind), Ringwall-Daten unverändert, nichts von Patrick berührt.
+
+### Aus dem T-046-Review
+1. Spiegelachse: `checkMirrorCenter` im Validator: gibt es Ringe/Riegel, muss `ArenaConfig.Center` auf der
+   Spiegelachse liegen (X bei Ebene "X"), sonst Fehler. Der Builder ruft den Validator vor allem anderen auf.
+2. Torregel misst die schmalste Stelle: Die Breite ist die Sehne an der Ring-Innenseite. Dafür ändert
+   `RingGeometry.gateHalfAngle` die Berechnung von `deg(w/2/r)` (Bogenmass) auf `deg(asin(w/2/r))`. Die Sehne ist so
+   genau 40 statt ca. 39,8-39,96. Folge: Tore und Fenster sind um ca. 0,1 Grad breiter, die Segmentzahl ändert sich
+   leicht (Geometry 198 statt 194 Teile). Kein Layout-Wert geändert.
+
+### Entscheidungen
+- Windtor-Segmente (um waagrechte Achse gedreht) bleiben Hüllbox, wie seit T-041.
+- Spalt-Regel ohne offene Spalte: Riegel zählen nicht als Spalt zu Teilen des Rings, an dem sie hängen
+  (ein Riegel gegen Nachbarsegment des eigenen Rings gab sonst 23,4), und ein Zwischenraum, der von einem dritten
+  festen Teil gefüllt ist (Kammer- und Innenriegel auf den Seiten desselben Rings, 14 Studs Abstand), gilt nicht als Spalt.
+- Horte sind feste Teile, aber nicht Teil der Spalt-Regel (Hort-Mitte liegt 23 Studs von beiden Mauern, Planer-Wert 25
+  gilt für Hindernisse); geprüft werden Eindringen > `ContactTolerance`, Bounds (Mitte), Mittelebene, Fundort-Abstand.
+- Ringsegmente an der Mittelebene dürfen mit der Innenecke bis 2 Studs über die Ebene reichen (`PLANE_JOINT_TOLERANCE`,
+  gemessen ca. 1,4).
+- Torkante für Riegel-Abstand ist die nominale radiale Kante; an der Aussenfläche ist die reale Öffnung bis ca. 1,4
+  breiter (Segmentende). Bei den heutigen Werten (kleinster Abstand > 40) ohne Folge.
+
+### Test
+Testharness im Studio (Edit, `execute_luau` mit frisch geklontem Validator und tief kopierten, veränderten Tabellen,
+gleiche Fundort-Sammlung wie der Builder) plus echte Playtests (Ringmauer, Kerntor-Fehler, Kreuzwind).
+- Ringmauer, Kreuzwind, Testarena: Validator ohne Fehler. Playtest Ringmauer: `Workspace.Arena` gebaut (198 Teile in
+  Geometry), Playtest Kreuzwind: Arena gebaut (45). Testarena nur über das Harness (kein eigener Playtest).
+- Prüfdauer Ringmauer: 6,2 ms (197 Teile), Console-Zeile `ArenaValidator: Layout geprüft in 6.2 ms (197 feste Teile)`.
+  Kreuzwind 0,7 ms.
+- Absichtliche Fehler, je genau eine Meldung mit Objektname und Messwert (Harness; Kerntor zusätzlich per Datei im
+  Playtest: Fehler in der Console, `Workspace.Arena` = nil; danach zurückgesetzt):
+  - Kerntor 30: `Tor Innenring/Kerntor: Breite 30.0 unter MinGateWidth 40.0`
+  - Kammerriegel Süd θ 207: `Riegel KammerriegelSued: Seite an Ring Mittelring liegt in Tor Mittelring/KammertorSued (überlappt um 1.02 Grad)`
+  - Innenriegel Nord RadiusTo 185: `... Ende RadiusTo bei Radius 185.0 berührt keinen Ring (nächste Ringfläche 11.0 entfernt, erlaubt 1.0)`
+  - Fensterflucht YMin 225: `Fenster Mittelring/Fensterflucht: Höhe 15.0 ... unter MinGateWidth 40.0`
+  - Zweites Tor Aussenring θ 120: `Tor Aussenring/FlankentorNord und Tor Aussenring/Extra: Mauer dazwischen 6.7 breit, nötig 25.0`
+  - Lid.Enabled false: `Lid.Enabled muss true sein: Ring Innenring reicht bis zur Decke 320.0`
+  - Fensterkristall (−196,220,18): `CrystalSpawn_A_Single_3 und Ring_Mittelring/Seg_A_10: Abstand 2.1, nötig 6.0`
+  - Kernreihe-Kristall bei Kernsäule Ø 60: `CrystalSpawn_A_Row1_1 und CenterPiece_Kernsaeule: Abstand 1.3, nötig 6.0`
+  - Grenzriegel Nord θ 92: `Mittelriegel GrenzriegelNord: Winkel 92.00 liegt nicht auf der Mittelebene (90 oder 270)`
+  - Aussenmauer 356: `Ring_Aussenmauer/Seg_A_01 liegt 364.6 von der Mitte, erlaubt 360.0`
+  - VaultOffset (90, −60, 0): `Vault_Rot dringt 4.0 in Floor ein, erlaubt 1.0`; Fundort 3 neben dem Hort:
+    `CrystalSpawn_A_Single_3 und Vault_Rot: Abstand 3.0, nötig 6.0`
+- Gegenprobe: unveränderte Ringmauer meldet keinen Spalt und keinen zu engen Gang.
+- Kreuzwind, 8 Fehlerfälle aus T-041 (alle 8 im Harness geprüft, je eine Meldung): Pfeiler Mitte (Abstand 21,2),
+  Tiefbahn Y 90 (5,4), Bounds.Max.X 330, Leuchtfeuer x −370 (373,0), Fundort x −0,5, Insel x −5, Achsturm x 3, Kristall Y 265.
+- Console: keine Errors/Warnings ausser den absichtlichen Prüf-Fehlern und den bekannten Meldungen (PlayerModule,
+  ContentId 203785492, Assistant-Plugin).
+- Nicht geprüft: Torbreite am gebauten Teil per Raycast (nur rechnerisch: Sehne = Breite); Testarena im echten Playtest.
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- GDD „Tore, Fenster, Riegel“ nennt kleinsten Abstand Riegel zu Torkante 25,9. Gerechnet ergibt sich für die heutigen Werte deutlich mehr (kleinster Wert > 40); Zahl im GDD prüfen.
+- Torbreite 40 ist jetzt exakt die Sehne innen (T-046-Review). Tore sind damit ca. 0,1 Grad breiter als im T-046-Stand; Planner-Notizen zu 40,2 bis 40,8 sind überholt.
+- T-048/T-050 können `ArenaValidator`-Solids (Typ `Solid`, `separation`) nutzen; falls nötig exportieren.
 
 ## Review
 <!-- reviewer -->

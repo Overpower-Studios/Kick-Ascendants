@@ -181,4 +181,5 @@ return {
 	DefaultMinCrystalClearance = 6, -- Studs (Einsammel-Radius 4 + 2) -- Tuning (P)
 	DefaultSegmentMaxLength = 40, -- Studs -- Tuning (P)
 	DefaultSegmentMaxAngle = 10, -- Grad -- Tuning (P)
+	DefaultContactTolerance = 1, -- Studs; Rückfall für ContactTolerance (T-047) -- Tuning (P)
 }
