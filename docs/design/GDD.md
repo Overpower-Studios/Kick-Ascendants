@@ -705,7 +705,242 @@ gemerged sind. Für Patrick gibt es im ersten Wurf **keinen** Task. Nur M7 (Deck
 Entscheidung im Kampf-Feature.
 
 **Später (nicht jetzt planen):** Licht/Himmel/Farbgrading und finale Assets (nach M4/M5 und den Briefs), Tunnel
-bzw. Risiko-Abkürzungen, zweite Karte und Rotation (M9), Wind-/Ambient-Effekte, Ton.
+bzw. Risiko-Abkürzungen, Rotation (M9), Wind-/Ambient-Effekte, Ton. Die zweite Karte ist inzwischen geplant, siehe
+„Arena 2: Ringmauer (Arbeitsname)“.
+
+## Arena 2: Ringmauer (Arbeitsname)
+Stand 2026-12-16, geplant vom planner auf Wunsch von Fabian. Zweite Karte für die Kristallhatz. „Kreuzwind“ bleibt
+unverändert erhalten und vorerst Standardkarte. Gewählt wird über `src/shared/Data/Arenas/Active.luau` (eine Zeile, M18).
+Rotation und Auswahl kommen später mit dem Lobby-Place (U3, M9).
+
+**Arbeitsname: „Ringmauer“** (Code-ID `Ringwall`, Datei `src/shared/Data/Arenas/Ringwall.luau`). Endgültiger Name: M19.
+
+**Von Fabian entschieden:** neue zweite Karte; Rund-Labyrinth aus konzentrischen Mauerringen um eine offene Mitte, mit
+Lücken (Tore) und kurzen radialen Mauerstücken (Riegel); riesige, massive Mauern bis zur Decke (Überfliegen nicht
+möglich); gespiegelt wie Kreuzwind; Optik monumentale, verwitterte Betonmauern (nur für die Asset-Briefs).
+
+**Quellenlage:** Die Recherche (`docs/research/maps-und-arena-assets.md`) belegt zu Karten fast nichts (siehe „Arena
+(erster Wurf)“). Alle Zahlen hier sind **Annahmen des Planners (P)**. Sie sind aus unseren Flugwerten abgeleitet und
+werden im Playtest getunt. Rechenweg jeweils in der Begründung.
+
+### Was heute die Obergrenze durchsetzt (geprüft auf dem Branch, Stand T-044)
+- `ArenaConfig` (Patrick): Radius 400, `MaxHeight` 300, Randzone 40. **Im Code steht noch** `PushbackAcceleration` 320
+  und `MinHeight` 10. T-011 (Rückdruck) und T-012 (Server-Grenze) sind auf diesem Branch **nicht** umgesetzt.
+- Es gibt deshalb **heute keine wirksame Obergrenze**. Der Randschleier aus T-042 ist rein optisch, ohne Kollision.
+  Nach T-011 drückt die Randzone ab Y 260 nach unten. Man kann dann bis etwa Y 280 waagrecht fliegen (Gleichgewicht
+  Eingabe 171 Studs/s² gegen Rückdruck 360 · s / 40, also s ≈ 19), und höchstens auf 305 kommen (T-011-Kriterium).
+- **Folge für die Ringmauer:** Mauern, die nur bis 260 reichen, könnte man in der Randzone überfliegen. Deshalb:
+  - Alle Mauern reichen bis `ArenaConfig.MaxHeight + CeilingClearance` = 300 + 20 = **320**. Der Wert wird aus
+    `ArenaConfig` gerechnet (nur lesen). Ändert Patrick `MaxHeight`, wachsen die Mauern mit.
+  - Auf den Mauerkronen liegt ein **unsichtbarer Deckel** (Scheibe, kollidiert, `Transparency` 1, `CanQuery` false,
+    `CastShadow` false, kein Tag `ArenaSolid`). Er ist Teil der Karte (Fabians Bereich) und wirkt **unabhängig von
+    T-011**: Auch ohne Rückdruck kommt niemand über die Mauern. Nach T-011 erreicht ihn im Normalfall niemand mehr.
+  - Weil die Mauer bis 360 Studs Radius reicht, wird die seitliche Randzone nie erreicht. Die Aussenmauer ist die
+    echte Grenze.
+- **Keine Änderung in Patricks Bereich nötig.** Eine niedrigere Decke nur für diese Karte wäre ein Patrick-Task
+  (`ArenaConfig` pro Karte), siehe M12.
+- `ArenaValidator` verbietet heute feste Teile über 260. Für Mauern „bis zur Decke“ kommt eine eigene Regel (T-047).
+
+### Grundform und Masse
+Draufsicht: Winkel θ in Grad in der X/Z-Ebene, 0° = +X, 90° = +Z („Nord“). Hälfte A (Team A) liegt bei x < 0, also
+θ 90°–270°, Heimrichtung θ = 180° (West). Spiegelung an x = 0 (`MirrorPlane = "X"`): θ wird zu 180° − θ.
+
+| Ring / Gang (unser Name) | Radius innen–aussen (Mittellinie) | Inhalt |
+|---|---|---|
+| **Kern** (offene Mitte) | 0–124 | Kernsäule, Kernreihe, Kernsturz. Hauptkampfplatz |
+| **Innenring** (Mauer) | 124–140 (132) | 6 Tore |
+| **Innengang** | 140–196 (168) | Innenriegel mit Hochtor, Innenbogen |
+| **Mittelring** (Mauer) | 196–212 (204) | 6 Tore, 6 Fenster |
+| **Mittelgang** | 212–268 (240) | Hort (in der Hortkammer), Kammerriegel mit Tieftor, Tief- und Hochbogen, Frontkanzeln |
+| **Aussenring** (Mauer) | 268–284 (276) | 6 Tore |
+| **Aussengang** („Heimgang“) | 284–340 (312) | Spawn-Balkon, Grenzriegel, Heimbrücken, Eckkristalle |
+| **Aussenmauer** | 340–356 (348) | geschlossen, echte Grenze (≤ 360 = rückdruckfreie Zone) |
+
+Höhe: Boden der Gänge Oberkante **Y 100** (Scheibe Ø 712, 4 dick). Frei fliegbar bis 260, Randzone 260–300, Mauerkrone
+und Deckel bei **Y 320**. Kein Abgrund (M3 spielt hier keine Rolle, kein Sicherheitsboden, F32 tritt nicht auf).
+
+**Begründung der Masse (Annahmen, aus `FlightConfig`)**
+- **Gangbreite 56:** Der Haken-Impuls legt 28 Studs zurück (140 × 0,2 s). Aus der Gangmitte passt er bis zur Wand,
+  nur der Auslauf (≈ 22) stösst an. Eine Kehrtkurve braucht bei Grundtempo 2 × 21 = 42 Studs und passt. Mit
+  Schwung 85 braucht sie 2 × 42 = 84 und passt **nicht**: Wer im Gang mit Schwung umdrehen will, nutzt Kehre oder
+  Bremse. Das ist gewollt und lernbar. Die Kamera (14 + 2 Studs hinter dem Spieler) bleibt in der Gangmitte frei.
+  Die Recherche nennt 25–30 als Minimum für Engstellen; Gänge sind hier die Hauptroute, also etwa das Doppelte.
+- **Krümmung:** Ein Gang mit Mittellinie r verlangt beim Folgen v² / r Querbeschleunigung. Engster Gang (Innengang,
+  r 168): Schub 110 → 72, absolutes Höchsttempo 150 → 134 Studs/s², beides unter `MaxLateralAccel` 171. Mit Schub
+  folgt man also jedem Gang ohne Wandkontakt. Kleinster sinnvoller Radius wäre 115² / 171 ≈ 77.
+- **Mauerdicke 16:** massiv lesbar, Tore wirken wie 16 Studs tiefe Durchgänge, kein Durchsehen.
+- **Torbreite 40** (an der schmalsten Stelle, der Innenseite des Rings): deutlich über 25–30. Bei 110 Studs/s dauert
+  die Durchfahrt ≈ 0,15 s, seitlicher Spielraum ≈ ±18 Studs. Fenster und Riegel-Durchlässe sind 40 hoch.
+- **Drei Ringe plus Aussenmauer:** Platz radial 356 = Kern + n · (16 + 56) + 16. Bei n = 3 hat der Kern Radius 124
+  (Ø 248, Platz für einen 4v4-Kampf). Bei n = 4 wäre der Kern nur Ø 104, bei n = 2 wäre er Ø 392 und das Labyrinth
+  hätte nur zwei Schichten.
+- **Boden auf Y 100:** 160 Studs freie Höhe = zweimal die 80 Studs, die für das Sturz-Höchsttempo reichen. Steigen
+  über die ganze Höhe dauert 160 / 45 ≈ 3,6 s.
+
+### Tore, Fenster, Riegel (Hälfte A; Hälfte B gespiegelt, „Mitte“ = liegt auf der Mittelebene)
+Alle Durchgänge: Breite 40 an der Ring-Innenseite, Kanten radial. Fenster und Durchlässe: nur in dem genannten
+Höhenband offen, darüber und darunter ist Mauer.
+| Bauteil | Ring/Gang | θ | Höhe | Zweck |
+|---|---|---|---|---|
+| Kerntor | Innenring | 180 | ganz | Hortseite ↔ Kern |
+| Seitentor Nord / Süd | Innenring | 110 / 250 | ganz | Innengang-Front ↔ Kern |
+| Kammertor Nord / Süd | Mittelring | 160 / 200 | ganz | Hortkammer ↔ Innengang |
+| Fronttor Nord / Süd (Mitte) | Mittelring | 90 / 270 | ganz | Front: Mittelgang ↔ Innengang |
+| Fensterflucht | Mittelring | 180 | Y 200–240 | gerader Hochweg Kern → Hort → Spawn |
+| Flankenfenster Nord / Süd | Mittelring | 110 / 250 | Y 200–240 | gerader Hochweg Aussengang → Kern |
+| Heimtor | Aussenring | 180 | ganz | Spawn ↔ Hortkammer |
+| Flankentor Nord / Süd | Aussenring | 110 / 250 | ganz | Heimgang ↔ Mittelgang-Front |
+| Grenzriegel Nord / Süd (Mitte) | Aussengang | 90 / 270 | ganz, geschlossen | trennt die beiden Heimgänge |
+| Kammerriegel Nord / Süd | Mittelgang | 135 / 225 | Mauer ab Y 140, darunter **Tieftor** Y 100–140 | Hortkammer ↔ Front nur unten |
+| Innenriegel Nord / Süd | Innengang | 135 / 225 | Mauer Y 100–200 und 240–320, **Hochtor** Y 200–240 | Innengang-Abschnitte nur oben verbunden |
+
+Riegel: 16 dick, reichen von Wand zu Wand (je 1 Stud in die Ringmauern hinein, keine Lichtspalte). Kleinster
+Abstand Riegel ↔ Torkante: 25,9 Studs (Kammerriegel ↔ Kammertor, gemessen an der Ringaussenseite) – knapp über 25,
+bei Änderungen dort zuerst nachmessen.
+
+**Designidee: „Unten windet es sich, oben ist es gerade.“** Am Boden führt jeder Weg über mehrere Knicke. Im oberen
+Band (Y 200–240) liegen Tore und Fenster in einer radialen Linie (θ 180 und θ 110/250). Wer Höhe investiert, fliegt
+gerade und stürzt mit Schwung auf den Hort. Er ist dort aber auch auf langer Sichtlinie sichtbar (M15).
+
+### Spawn, Hort, Wege
+| Objekt | Code | Lage | Begründung |
+|---|---|---|---|
+| Team-Spawn („Spawn-Balkon“) | `SpawnPosition` | (−330, 160, 0), Plattform 20 × 1 × 20 an der Aussenmauer | Erhöht, im eigenen Heimgang, Blick durchs Heimtor auf Hort und Fensterflucht |
+| Hort | `VaultOffset` | (90, −56, 0) → Hort-Mitte (−240, 104, 0), steht auf dem Gangboden | In der Hortkammer des Mittelgangs, direkt hinter dem Heimtor. Abstand 106 > Einlagerzone 12 und Abwehr 25 |
+| Hortkammer | – | Mittelgang zwischen den Kammerriegeln (θ 135–225, ≈ 377 lang) | Zugänge: Heimtor, 2 Kammertore, 2 Tieftore (unten), Fensterflucht (oben) |
+
+Weglängen (entlang der Gangmitten, Annahme, Grundtempo 60 ohne Schub/Schwung):
+| Weg | Länge | Zeit | Vergleich Kreuzwind |
+|---|---|---|---|
+| Spawn → Hort (Flug durchs Heimtor) | ≈ 106 | ≈ 1,8 s | ≈ 60 |
+| Hort → Rand des Kerns (Kammertor, Innengang, Kerntor) | ≈ 259 | ≈ 4,3 s | – |
+| Hort → Kernmitte | ≈ 383 | ≈ 6,4 s | Hort → Achsturm ≈ 250 (4,2 s) |
+| Hort → Kern über die Fensterflucht (schräg steigen) | ≈ 157 | ≈ 2,6 s | – |
+| Hort → Tiefbogen (durch das Tieftor) | ≈ 235 | ≈ 3,9 s | – |
+| Hort → Fronttor (Mittelgang, durch das Tieftor) | ≈ 377 | ≈ 6,3 s | – |
+| Spawn → Mittelgang-Front (Heimgang, Flankentor) | ≈ 453 | ≈ 7,5 s | – |
+| Hort A ↔ Hort B am Boden (über den Kern) | ≈ 766 | ≈ 12,8 s | 500 (8,3 s) |
+| Hort A ↔ Hort B oben (Fensterfluchten, inkl. Steigen und Sturz) | ≈ 650 | ≈ 10–11 s | – |
+
+Die Karte ist damit **langsamer als Kreuzwind** (Hort zu Hort etwa +50 %). Das ist bei einem Labyrinth erwartbar.
+Ob das Spieltempo reicht, zeigt der Playtest (M15).
+
+**Fluchtwege:** Jeder Abschnitt hat mindestens zwei Ausgänge. Sackgassen gibt es nur als kurze Ecknischen,
+höchstens **80 Studs** vom geschlossenen Ende bis zur nächsten Öffnung (Heimgang-Ecken an den Grenzriegeln: 77).
+Werte: Hortkammer-Ecken 71, Innengang-Ecken 38–48, Mittelgang-Front-Ecken 78. Geprüft wird das in T-048 (M16).
+
+### Höhenschichten
+| Schicht | Höhe (Y) | Inhalt |
+|---|---|---|
+| Unten | 100–150 | Gangböden (Laufen, Landen), Hort (104), Tieftore (100–140), Eckkristalle (120), Tiefbogen (135), Innenbogen und Heimbrücken (150) |
+| Mitte | 150–200 | Spawn-Balkon (160), Frontkanzeln (166–170), Kernreihe (180) |
+| Oben | 200–260 | Fenster und Hochtore (200–240), Hochbogen (215), Fensterkristall (220), Kernsäule-Plattform (234), Kernsturz (240 → 226) |
+| Randzone | 260–300 | nach T-011 Rückdruck nach unten. Schleier-Decke bei 260 bleibt sichtbar |
+| Krone | 300–320 | Mauerkrone, unsichtbarer Deckel bei 320 |
+
+Zusätzliche Ebenen in den Gängen (T-050):
+| Bauteil | Lage (Hälfte A) | Masse | Zweck |
+|---|---|---|---|
+| Heimbrücke Nord / Süd | Aussengang, θ 145 / 215, von Wand zu Wand | 20 breit, Y 150–154 | Landeplatz, Deckung gegen Stürze, Unter-/Überflug |
+| Frontkanzel Nord / Süd (Mitte) | Mittelgang, θ 90 / 270, an der Innenseite des Aussenrings | Bogen 40 lang, 12 tief (r 256–268), Y 166–170 | Aussichtspunkt vor dem Fronttor, Landeplatz. Abstand zum Mittelring 44 |
+| Kernsäule (Mittelstück) | (0, 100, 0) | Ø 24, Y 100–230, Plattform Ø 40 × 4 (Oberkante 234) | Deckung im Kern, Sturz-Start, Orientierung (T-046) |
+
+### Kristall-Fundorte (Hälfte A, 25 pro Hälfte)
+| Name | Lage | Anzahl | Spielidee |
+|---|---|---|---|
+| Kernreihe | Start (−30, 180, −9), Richtung +Z | 4 | Umkämpfte Mitte, Reihe der Gegner 60 Studs daneben |
+| Kernsturz | Start (−40, 240, 0), Richtung (−0,6; −0,8; 0) | 4 | Sammeln im Sturz von der Kernsäule Richtung Kerntor |
+| Tiefbogen | Start (−144,1; 135; −191,9), Richtung (0,829; 0; −0,559) | 5 | Mittelgang Süd, tief, direkt hinter dem Tieftor |
+| Hochbogen | Start (−124,0; 215; 205,5), Richtung (−0,829; 0; −0,559) | 5 | Mittelgang Nord, hoch, vor dem Flankenfenster |
+| Innenbogen | Start (−79,1; 150; −148,2), Richtung (0,906; 0; −0,423) | 4 | Innengang Süd vor dem Seitentor |
+| Eckkristall Nord / Süd | (−43,4; 120; ±309,0) | 2 | Belohnung in den Heimgang-Ecken (Sackgasse) |
+| Fensterkristall | (−204, 220, 0) | 1 | Mitten im Fenster der Fensterflucht |
+
+Reihen sind gerade Sehnen der Gangkrümmung (Abweichung vom Bogen < 0,5 Studs), ein neuer Reihentyp ist nicht nötig.
+Verteilung: Kern 32 %, Front-Gänge 56 %, Heimgang 8 %, Fenster 4 % (M17). Alle Fundorte liegen in `BoundsRadius` 334,
+mindestens 6 Studs von Geometrie und mindestens 26 Studs von Riegeln.
+
+### Sichtlinien und Deckung (M7)
+Alle Mauern, Riegel, Boden und Plattformen tragen den Tag `ArenaSolid`. Längste gerade Sicht innerhalb eines Gangs
+(Linie tangential an die Innenwand, 2 · √(r_aussen² − r_innen²)): Innengang ≈ 274, Mittelgang ≈ 328, Aussengang
+≈ 374; Riegel kürzen das weiter. Kern ≈ 248. Nur die Hochwege (Fensterflucht, Flankenfenster) erlauben lange
+Sichtlinien bis ≈ 660 (Spawn zu Spawn). Wenn das Lock-on Sichtlinie verlangt (M7), ist Deckung hier überall. Der
+Deckel hat `CanQuery` false und blockiert nichts.
+
+### Performance (Graybox)
+Gebogene Mauern bestehen wie das Windtor aus geraden Segmenten (Erweiterung von `RingGeometry`). Segmentlänge
+höchstens 40 Studs und höchstens 10° pro Segment. Das gibt einen Knick von höchstens 10° und eine Abweichung vom
+Kreis ≤ 1,3 Studs. Bögen werden an Toren und an der Mittelebene geteilt, damit beide Hälften exakt gespiegelt sind.
+Schätzung: Aussenmauer 56, Aussenring 40, Mittelring 48 (inkl. Fensterstücke), Innenring 30, Riegel 14, Boden,
+Deckel, Kernsäule 2, Spawns 2, Horte 2 → **≈ 200 Teile**, nach T-050 ≈ 206 (Kreuzwind ≈ 40). Grenze für die
+Prüfung: ≤ 300 Teile in `Workspace.Arena.Geometry`. Finale Optik bevorzugt über ein kachelndes Material auf den
+Parts statt einzelner Meshes (A-012), Bauteile als wenige Meshes (A-013, A-014).
+
+### Orientierung
+In 160 Studs tiefen, 56 Studs breiten Gängen sieht man vom Boden nur einen Himmelsstreifen direkt über sich.
+Landmarken über den Mauern helfen deshalb kaum. Orientierung kommt aus: (1) der Krümmung (innen/aussen), (2)
+Torzeichen an beiden Seiten jedes Tors (Teamfarbe der Hälfte, Anzahl Streifen = Ring: 1 Innen, 2 Mittel, 3 Aussen;
+Mitte neutral), (3) einem eigenen Grauton pro Ring im Blockout, (4) der Kernsäule mit einer hohen Lichtsäule
+(„Kernfeuer“), die durch Tore und von oben sichtbar ist, (5) der Minimap mit Ringen (T-049). Umsetzung T-052.
+
+### Daten und Code (Schnittstelle)
+- `src/shared/Data/Arenas/ArenaLayout.luau`: neue optionale Felder (alte Layouts bleiben gültig):
+  - `RingWalls: { RingWall }` – `{ Name, Radius (Mittellinie), Thickness, Gaps: {{ Name, Angle, Width }},
+    Windows: {{ Name, Angle, Width, YMin, YMax }} }`, Höhe immer Boden bis Decke. Winkel nur für Hälfte A
+    (90–270); Tore genau auf 90/270 sind Mitteltore. Der Builder spiegelt die Liste.
+  - `Spokes` (gespiegelt) / `CenterSpokes` (auf der Ebene): `{ Name, Angle, RadiusFrom, RadiusTo, Thickness, YMin?,
+    YMax?, Openings: {{ YMin, YMax }}? }`. Ohne YMin/YMax: Boden bis Decke. Auch Brücken sind Spokes (mit YMin/YMax).
+  - `Ledges` / `CenterLedges` (T-050): Bogen-Plattform `{ Name, Angle, ArcLength, RadiusFrom, RadiusTo, YMin, YMax }`.
+  - `Floor: { Radius, TopY, Thickness }`, `Lid: { Enabled, Thickness }`, `CeilingClearance`, `BoundsRadius`
+    (horizontaler Radius des Modus-Bereichs; die Bounds-Box ist dann nur das umschliessende Quadrat),
+    `SegmentMaxLength`, `SegmentMaxAngle`, `MinGateWidth`, `ContactTolerance`, `MaxDeadEndLength`.
+- `src/server/Match/RingGeometry.luau`: zusätzlich waagrechte Bögen (Segmente um die Hochachse).
+- `ArenaBuilder`, `ArenaValidator`, `BoundaryVisual` (neuer Schalter `ShowWalls`), `Minimap`, `CrystalDrops` lesen
+  nur `Active`. `ArenaConfig` (Patrick) wird nur gelesen.
+
+### Balancing-Startwerte Ringmauer (alle: Annahmen P)
+`src/shared/Data/Arenas/Ringwall.luau`
+| Wert | Start | Quelle |
+|---|---|---|
+| `MirrorPlane` | "X" | K-11 |
+| `Bounds` / `BoundsRadius` | Min (−340, 102, −340), Max (340, 255, 340) / 334 | P (Innenseite Aussenmauer 340 − 6) |
+| `Floor` | Radius 356, TopY 100, Thickness 4 | P |
+| `Lid` / `CeilingClearance` | Enabled, Thickness 2 / 20 (Decke = 300 + 20 = 320) | P (M12) |
+| Ringe (Mittellinie, Dicke) | Innenring 132, Mittelring 204, Aussenring 276, Aussenmauer 348; Dicke je 16 | P |
+| Gangbreite (abgeleitet) | 56 | P |
+| `MinGateWidth` (Tore, Fenster, Durchlässe) | 40 | P |
+| Fenster / Hochtor / Tieftor | Y 200–240 / Y 200–240 / Y 100–140 | P |
+| Riegel-Dicke | 16 (Brücken 20) | P |
+| `SpawnPosition` / `SpawnMarkerSize` | (−330, 160, 0) / 20 × 1 × 20 | P / F33 |
+| `VaultOffset` / `VaultSize` | (90, −56, 0) / 10 × 8 × 10 | P |
+| `CenterPieces` Kernsäule | Ø 24, Y 100–230, Plattform Ø 40 × 4 | P |
+| `CrystalSpacing` | 6 | T-016 |
+| Kristall-Fundorte | 25 pro Hälfte (5 Reihen 4/4/5/5/4 + 3 Einzelne) | P (M17) |
+| `SegmentMaxLength` / `SegmentMaxAngle` | 40 Studs / 10° | P |
+| `MinObstacleGap` / `MinCrystalClearance` | 25 / 6 | wie Kreuzwind |
+| `ContactTolerance` (Teile gelten als „verbunden“) | 1,0 Studs | P |
+| `MaxDeadEndLength` | 80 Studs | P (M16) |
+| `SafetyFloor` | fehlt (echter Boden) | – |
+| `BoundaryVisual` | Enabled, `ShowWalls` false, `ShowCeiling` true, Transparenz 0,85 | P (Wand läge hinter der Aussenmauer) |
+| Farben Blockout | Ringe abgestuft grau (innen dunkler, aussen heller), Boden mittelgrau | P (bis M19/M5) |
+
+### Geplante Tasks (Owner Fabian)
+| Task | Inhalt | Abhängig von |
+|---|---|---|
+| T-046 | Graybox-Blockout „Ringmauer“: Datentypen, Bögen in `RingGeometry`, Builder für Ringe/Tore/Fenster/Riegel/Boden/Deckel, `BoundsRadius`, Daten, `ShowWalls` | T-040–T-044 (auf dem Branch) |
+| T-047 | Layout-Prüfung für Mauern: genaue Abstände gedrehter Teile, Spalt-Regel, Torregeln, Decken-Regel, Horte in der Prüfung | T-046 |
+| T-048 | Labyrinth-Prüfung: Erreichbarkeit, Fluchtwege, Sackgassen, Ausgabe der Weglängen | T-047 |
+| T-049 | Minimap: Ringe, Tore, Fenster und Riegel zeichnen | T-046 |
+| T-050 | Höhenschichten: Heimbrücken, Frontkanzeln (Bogen-Plattformen) | T-047 |
+| T-051 | Kristall-Drops in der Ringmauer: Kreis-Bounds, nicht in Mauern | T-046 |
+| T-052 | Orientierung: Torzeichen, Ring-Grautöne, Kernfeuer | T-046 |
+
+Empfohlene Reihenfolge: T-046 → T-047 und T-049 und T-051 (parallel) → T-050, T-052 → T-048. Spielbar (ohne
+Prüfung) ist die Karte nach T-046. **Für Patrick gibt es keinen Task.** Ihn betreffen nur M12 (Decke pro Karte,
+optional), M20 (Kamera in Gängen, Beobachtung im Playtest) und M7 (Lock-on und Deckung).
+
+**Später (nicht jetzt planen):** finale Assets (A-012 bis A-014, nach M19/M5 und ip-checker), Licht pro Karte (M21),
+Assets für Brücken/Kanzeln/Spawn-Balkon (neue Briefs oder A-008 erweitern), Rotation (M9), Ambient/Ton.
 
 ## Game-UI im Match (Prototyp)
 Stand 2026-12-15, geplant vom planner. Grundlage: `docs/research/game-ui-und-menues.md`, Entscheidungen U1–U3.
@@ -834,13 +1069,60 @@ Die Tasks T-040 bis T-045 setzen jeweils den **Vorschlag** um. Alle Werte sind D
       Mitte. *Alternative:* mehr Kristalle in die Mitte (mehr Kampf früh), weniger in die Nähe des eigenen Horts.
 - [ ] **M9 – Kartenwahl und Rotation.** *Vorschlag:* vorerst eine Karte. `Arenas/Active.luau` wählt fest
       „Kreuzwind“, die Testarena bleibt per Ein-Zeilen-Änderung verfügbar. Rotation und Auswahl kommen später mit
-      dem Lobby-Place (U3) und einer zweiten Karte.
+      dem Lobby-Place (U3) und einer zweiten Karte. **Stand 2026-12-16:** Die zweite Karte „Ringmauer“ ist geplant
+      (T-046 ff.), Umschalten vorerst manuell, siehe M18.
 - [ ] **M10 – Höhe auf der Minimap.** *Vorschlag:* Karten-Umrisse werden nach Höhe abgestuft (höher = heller,
       T-044). Marker von Spielern und Kristallen bleiben ohne Höhe (wie T-030). *Alternative:* Pfeil hoch/runter
       an Markern relativ zur eigenen Höhe (später, falls im Playtest nötig).
 - [ ] **M11 – Sichtbarkeit des Randschleiers.** *Vorschlag Blockout:* immer sichtbar, sehr blass (Transparenz
       0,85). *Alternative für die finale Optik (A-010):* nur sichtbar, wenn der Spieler näher als ca. 80 Studs ist
       (clientseitig, eigener Task).
+
+### Arena 2: Ringmauer (neu, 2026-12-16)
+Die Tasks T-046 bis T-052 setzen jeweils den **Vorschlag** um. Alle Werte sind Daten in
+`src/shared/Data/Arenas/Ringwall.luau`. Begründungen im Abschnitt „Arena 2: Ringmauer (Arbeitsname)“.
+- [ ] **M12 – Obergrenze im Labyrinth.** Heute setzt nichts eine Obergrenze durch (T-011 nicht umgesetzt, Randschleier
+      nur optisch). *Vorschlag:* Mauern bis `ArenaConfig.MaxHeight` + 20 = 320, darauf ein unsichtbarer, kollidierender
+      Deckel als Teil der Karte (Fabian). Wirkt sofort und auch nach T-011, ohne Movement-Änderung. *Alternative A:*
+      niedrigere Decke nur für diese Karte (z. B. `MaxHeight` 220 über eine Karten-Überschreibung in `ArenaConfig`).
+      Das wäre ein Patrick-Task in `ArenaBounds`/`FlightValidator`, spart 100 Studs Mauerhöhe und macht die Gänge
+      weniger schluchtartig. *Alternative B:* sichtbarer Deckel (überdachtes Labyrinth). Nicht empfohlen: dunkel,
+      und das Kamera-/Schattenverhalten ändert sich.
+- [ ] **M13 – Grundmasse.** *Vorschlag:* 3 Ringe + Aussenmauer, Gang 56, Mauer 16, Tor 40, Boden Y 100 (Rechnung im
+      Abschnitt). *Alternativen:* Gang 48 (enger, mehr Wandkontakt bei Haken) oder 64 (Kehrtkurve mit Schwung passt
+      fast); 2 Ringe mit grösserem Kern. Nach dem ersten Playtest von T-046 bewerten (Wandkontakte zählen).
+- [ ] **M14 – Lage von Hort und Spawn.** *Vorschlag:* Spawn als Balkon im Heimgang (Aussengang), Hort in der
+      Hortkammer des Mittelgangs direkt hinter dem Heimtor (Spawn → Hort ≈ 1,8 s). *Alternative:* Hort im Aussengang
+      unter dem Spawn. Er wäre sicherer, aber gegnerische Angriffswege würden ≈ 16 s lang (Halbkreis im Aussengang),
+      Hort-Angriffe in der Spätphase kaum möglich.
+- [ ] **M15 – Spieltempo und gerade Hochwege.** Hort ↔ Hort ≈ 12,8 s am Boden und ≈ 10–11 s oben (Kreuzwind 8,3 s).
+      *Vorschlag:* so lassen und im Playtest messen. Gerade Hochwege (Fensterflucht θ 180, Flankenfenster θ 110/250)
+      bleiben als schnelle, aber gut sichtbare Route. *Alternative:* Fenster versetzen (reines Labyrinth, noch
+      langsamer) oder zusätzliche Tore (schneller, weniger Labyrinth).
+- [ ] **M16 – Sackgassen und Fluchtwege.** *Vorschlag:* Jeder Abschnitt hat ≥ 2 Ausgänge. Sackgassen nur als Ecknischen
+      ≤ 80 Studs, dort liegt ein Kristall als Belohnung (Heimgang-Ecken an den Grenzriegeln). *Alternative:* keine
+      Grenzriegel, der Aussengang läuft ganz herum. Dann gibt es keine Sackgassen, aber eine offene Ringstrasse zum
+      gegnerischen Spawn.
+- [ ] **M17 – Kristall-Verteilung Ringmauer.** *Vorschlag:* Kern 8, Front-Gänge 14, Heimgang-Ecken 2, Fenster 1 pro
+      Hälfte (Kern 32 %). Kein Kristall in der Hortkammer selbst. *Alternative:* weniger im Kern, mehr in den
+      Front-Gängen (mehr Labyrinth-Jagd, weniger Mitte-Kampf).
+- [ ] **M18 – Standardkarte und Umschalten.** *Vorschlag:* `Active.luau` bleibt auf „Kreuzwind“. Die Ringmauer wird zum
+      Testen per Zeile umgestellt. Nach dem ersten Playtest mit 4+ Spielern entscheidet Fabian. Rotation weiterhin mit
+      U3 (M9). *Alternative:* Ringmauer sofort Standard, sobald T-046 gemerged ist.
+- [ ] **M19 – Thema, Name und Optik der Ringmauer (Mensch).** Fabian hat die Optik vorgegeben (monumentale,
+      verwitterte Betonplatten mit Fugen, Moos, Flechten, Ranken, Feuchtespuren). Offen: endgültiger Name, Palette
+      (M5), und wie sich das mit dem Thema von Kreuzwind (M4) verträgt; beides gehört in `STYLE.md`. **IP-Hinweis:**
+      Hohe, bewachsene Labyrinthmauern sind ein bekanntes Motiv aus Film und Fernsehen. Der ip-checker prüft die
+      Entwürfe ausdrücklich auch darauf (Briefs A-012 bis A-014). Bei „mittel“ entscheidet ein Mensch. *Vorschlag:*
+      eigene, wiedererkennbare Elemente einplanen (z. B. Torzeichen, Ringfarben, Stosspfeiler), damit die Karte nicht
+      nur „Betonmauer mit Efeu“ ist.
+- [ ] **M20 – Kamera in engen Gängen (Patrick).** Die Kamera weicht Mauern per Spherecast aus (`FlightCamera`). In
+      56 Studs breiten Gängen erwarten wir keine Probleme. An Toren (16 tief) und bei Rücken zur Wand kann sie kurz
+      heranziehen. *Vorschlag:* keine Änderung, Beobachtung im Playtest von T-046 (Kriterium dort). Falls es stört:
+      Patrick-Task (z. B. weicheres Heranziehen oder Mauern nahe der Kamera ausblenden).
+- [ ] **M21 – Licht in tiefen Gängen.** 220 Studs hohe Mauern werfen bei normalem Sonnenstand lange Schatten, die
+      Gangböden liegen meist im Schatten (Sonne 60° hoch → Schatten ≈ 127 Studs, Gang 56). *Vorschlag:* später Licht
+      pro Karte (Sonne fast senkrecht, aufgehellte Umgebung), zusammen mit A-011. Im Blockout bleibt das Standardlicht.
 
 ### Offene Entscheidungen Kristall-Modus
 Die Tasks setzen jeweils den **Vorschlag** um; alle Werte sind Daten und lassen sich ohne Codeänderung
