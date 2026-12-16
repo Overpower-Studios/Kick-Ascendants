@@ -68,6 +68,7 @@ export type DashConfig = {
 	EndDecel: number,
 	ExcessLoss: number,
 	ForwardFactor: number,
+	InputDeadzone: number,
 	EnergyCost: number,
 	InvulnerableTime: number,
 	CounterWindow: number,
@@ -244,7 +245,8 @@ local config: FlightConfig = {
 		Cooldown = 1.0, -- s; Abklingzeit Haken -- Tuning (P)
 		EndDecel = 450, -- Studs/s^2; Auslauf-Rate nach dem Haken in allen Zustaenden (140 -> 0 in ca. 0,31 s, GDD F25, T-007) -- Tuning (P)
 		ExcessLoss = 0.1, -- Anteil des gehaltenen Schwung-Ueberschusses, den ein Haken kostet (T-007) -- Tuning (P)
-		ForwardFactor = 0, -- Faktor 0..1 auf den Vorwaertsanteil der Haken-Richtung (relativ zur Flug-/Bewegungsrichtung, ohne Bewegung zur Kamera); 0 = Haken nur seitlich/vertikal/rueckwaerts (Ausweichmanoever, kein Tempo-Werkzeug; Orchestrator-Entscheidung, Patrick entscheidet endgueltig) -- Tuning (P)
+		ForwardFactor = 0, -- NUR 0 oder 1 (Schalter): 0 = Haken ohne Vorwaertsanteil (nur seitlich/vertikal/rueckwaerts; Ausweichmanoever, kein Tempo-Werkzeug; Patrick bestaetigt), 1 = Haken in jede Richtung. Werte dazwischen waeren nicht monoton (die skalierte Richtung wird neu normiert, bei reinem W ergibt jeder Wert > 0 den vollen Vorwaerts-Haken) -- Tuning (P)
+		InputDeadzone = 0.3, -- Betrag; Seiten-/Vertikalanteil der Bewegungseingabe darunter zaehlt als "nur vorwaerts" (Analogstick, T-008) -- Tuning (P)
 		EnergyCost = 0, -- Energie; Haken kostet keine Schubenergie (F3) -- Tuning (P)
 		InvulnerableTime = 0.2, -- s; Unverwundbarkeit beim Haken (fuer Kampf, ungenutzt) -- Tuning (R)
 		CounterWindow = 0.15, -- s; Konter-Haken-Zeitfenster vor Treffer (fuer Kampf, ungenutzt) -- Tuning (R)
@@ -426,12 +428,13 @@ assert(
 		and config.Dash.EndDecel <= config.Debug.MaxSmoothAcceleration
 		and config.Dash.ExcessLoss >= 0
 		and config.Dash.ExcessLoss < 1
-		and config.Dash.ForwardFactor >= 0
-		and config.Dash.ForwardFactor <= 1
+		and (config.Dash.ForwardFactor == 0 or config.Dash.ForwardFactor == 1)
+		and config.Dash.InputDeadzone > 0
+		and config.Dash.InputDeadzone < 1
 		and config.Walk.ExitForceHeadroom >= 1
 		and config.Dash.EnergyCost >= 0
 		and config.Dash.EnergyCost <= config.Boost.MaxEnergy,
-	"FlightConfig: Dash.Speed/Duration/EndDecel > 0, Dash.GroundSpeed > Walk.Speed, beide Tempi <= Momentum.AbsoluteMaxSpeed, Dash.Cooldown >= Dash.Duration, Dash.EndDecel <= Debug.MaxSmoothAcceleration (sonst zaehlt der Sprung-Zaehler den Auslauf), Dash.ExcessLoss in [0, 1), Dash.ForwardFactor in [0, 1], Walk.ExitForceHeadroom >= 1, Dash.EnergyCost in [0, Boost.MaxEnergy] erwartet"
+	"FlightConfig: Dash.Speed/Duration/EndDecel > 0, Dash.GroundSpeed > Walk.Speed, beide Tempi <= Momentum.AbsoluteMaxSpeed, Dash.Cooldown >= Dash.Duration, Dash.EndDecel <= Debug.MaxSmoothAcceleration (sonst zaehlt der Sprung-Zaehler den Auslauf), Dash.ExcessLoss in [0, 1), Dash.ForwardFactor genau 0 oder 1, Dash.InputDeadzone in (0, 1), Walk.ExitForceHeadroom >= 1, Dash.EnergyCost in [0, Boost.MaxEnergy] erwartet"
 )
 
 return table.freeze(config)

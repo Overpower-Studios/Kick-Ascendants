@@ -66,7 +66,7 @@ end
 
 -- Skaliert den Vorwaertsanteil von `direction` (relativ zur Bezugsrichtung `reference`: Flug-/Bewegungsrichtung, ohne Bewegung die
 -- Kamera) mit Dash.ForwardFactor und normiert neu (Ausweichmanoever, kein Tempo-Werkzeug). Rueckwaerts-Anteile bleiben. Nullvektor
--- bei reinem Vorwaerts (Eingabe nur W, `pureForward`, bzw. nichts uebrig): der Aufrufer nimmt dann "nach hinten" wie ohne Eingabe.
+-- bei reinem Vorwaerts (Eingabe nur W, `pureForward`: Seiten-/Vertikalanteil unter Dash.InputDeadzone, bzw. nichts uebrig): der Aufrufer nimmt dann "nach hinten" wie ohne Eingabe.
 local function applyForwardFactor(direction: Vector3, reference: Vector3, pureForward: boolean): Vector3
 	local factor = FlightConfig.Dash.ForwardFactor
 	if reference == Vector3.zero then
@@ -106,7 +106,8 @@ local function horizontalDirection(camera: Camera, velocity: Vector3): Vector3
 	local right = horizontalUnit(camera.CFrame.RightVector)
 	local direction = right * move.X + forward * move.Z
 	if direction.Magnitude >= DIRECTION_EPSILON then
-		local pureForward = move.X == 0 and move.Z > 0
+		local deadzone = FlightConfig.Dash.InputDeadzone
+		local pureForward = math.abs(move.X) < deadzone and move.Z > 0
 		local scaled = applyForwardFactor(direction.Unit, forwardReference(velocity, camera, true), pureForward)
 		if scaled ~= Vector3.zero then
 			return scaled
@@ -143,7 +144,8 @@ local function triggerFlight(): boolean
 	local direction = FlightController.GetInputDirection()
 	if direction ~= Vector3.zero then
 		local move = FlightInput.GetMove()
-		local pureForward = move.X == 0 and move.Y == 0 and move.Z > 0
+		local deadzone = FlightConfig.Dash.InputDeadzone
+		local pureForward = math.abs(move.X) < deadzone and math.abs(move.Y) < deadzone and move.Z > 0
 		direction = applyForwardFactor(direction, forwardReference(FlightController.GetVelocity(), camera, false), pureForward)
 	end
 	if direction == Vector3.zero then

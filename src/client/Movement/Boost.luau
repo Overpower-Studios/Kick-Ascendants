@@ -44,6 +44,7 @@ local alive = false -- true, solange eine Session (lebender Charakter) laeuft
 local boosting = false
 local boostEndsAt = 0
 local lastEndedAt = -math.huge -- os.clock() des letzten Schub-Endes; Regeneration startet RegenDelay danach
+local lastEndedBeforeSpend = -math.huge -- lastEndedAt vor dem letzten SpendEnergy (RefundEnergy stellt es wieder her)
 local started = false
 local startedCallbacks: { () -> () } = {}
 
@@ -270,6 +271,7 @@ function Boost.SpendEnergy(cost: number): boolean
 	if not alive or energy < cost then
 		return false
 	end
+	lastEndedBeforeSpend = lastEndedAt
 	setEnergy(energy - cost)
 	lastEndedAt = os.clock()
 	return true
@@ -279,6 +281,7 @@ end
 function Boost.RefundEnergy(cost: number)
 	if cost > 0 then
 		setEnergy(energy + cost)
+		lastEndedAt = lastEndedBeforeSpend -- ein abgelehnter Haken verschiebt die Regeneration nicht (R2-5)
 	end
 end
 
@@ -374,10 +377,10 @@ local function onStateChanged(newState: string, oldState: string)
 			local landedFromDash = now < dashTailUntil
 			local landingLimit = math.max(FlightConfig.Move.BaseSpeed + lastStored, FlightConfig.Walk.Speed)
 			carry = { limit = landingLimit, fast = landedFromDash }
-			-- Landen waehrend eines Luft-Hakens (T-007, M2): Der Bodengang uebernimmt hoechstens die Grenze (Grundtempo + gehaltener
-			-- Schwung); ein Rest baut mit Dash.EndDecel ab, nicht mit Walk.OverspeedDecel (kein "Haken-Rutschen").
+			-- Landen waehrend eines Luft-Hakens (T-007, M2/R2-1): Das Tempo bleibt (kein Sprung, F22) und baut ab hier stetig mit
+			-- Dash.EndDecel ab, nicht mit Walk.OverspeedDecel (kein "Haken-Rutschen"). Ein Schub dort startet von carry.limit (M1).
 			if landedFromDash then
-				GroundMovement.LimitSpeed(landingLimit, FlightConfig.Dash.EndDecel)
+				GroundMovement.SetExitRate(FlightConfig.Dash.EndDecel)
 			end
 		end
 		tailUntil = -math.huge

@@ -414,19 +414,12 @@ function GroundMovement.SetImpulse(speed: number, direction: Vector3?, duration:
 	return true
 end
 
--- Begrenzt das waagrechte Tempo auf `maxSpeed` (Studs/s) und setzt die Auslauf-Rate fuer den Abbau ueber Walk.Speed (Haken, T-007):
--- Landen waehrend eines Luft-Hakens. Betrag und Richtung des Ist-Tempos bleiben, nur der Betrag sinkt (nie ein Gewinn). Gibt false
--- ausserhalb von Ground oder bei ungueltigen Werten zurueck.
-function GroundMovement.LimitSpeed(maxSpeed: number, endRate: number): boolean
-	local currentRoot = root
-	local valid = maxSpeed == maxSpeed and maxSpeed >= 0 and maxSpeed < math.huge and endRate == endRate and endRate > 0 and endRate < math.huge
-	if not active or currentRoot == nil or not valid then
+-- Setzt die Auslauf-Rate fuer den Abbau des waagrechten Tempos ueber Walk.Speed (Haken, T-007): Landen waehrend eines Luft-Hakens.
+-- Das Tempo selbst bleibt unveraendert (kein Sprung, GDD F22); es laeuft ab hier stetig mit `endRate` auf Walk.Speed aus. Gibt false
+-- ausserhalb von Ground oder bei ungueltiger Rate zurueck.
+function GroundMovement.SetExitRate(endRate: number): boolean
+	if not active or not (endRate == endRate and endRate > 0 and endRate < math.huge) then
 		return false
-	end
-	if velocity.Magnitude > maxSpeed and velocity.Magnitude > SPEED_EPSILON then
-		velocity = velocity.Unit * maxSpeed
-		local actual = currentRoot.AssemblyLinearVelocity
-		currentRoot.AssemblyLinearVelocity = Vector3.new(velocity.X, actual.Y, velocity.Z)
 	end
 	exitRate = endRate
 	return true
