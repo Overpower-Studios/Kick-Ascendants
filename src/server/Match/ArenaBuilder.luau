@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ArenaConfig = require(Shared.Data.ArenaConfig)
 local ArenaLayout = require(Shared.Data.Arenas.ArenaLayout)
 local ActiveArena: ArenaLayout.ArenaLayout = require(Shared.Data.Arenas.Active)
 local CrystalMode = require(Shared.Data.CrystalMode)
@@ -25,6 +26,10 @@ local ROW_NONE = 0 -- Row-Attribut der Einzelnen
 local MARKER_TRANSPARENCY_HIDDEN = 1
 local BEACON_HEAD_MATERIAL = Enum.Material.Neon -- leuchtet auf Distanz
 local CYLINDER_UPRIGHT = CFrame.Angles(0, 0, math.pi / 2) -- Roblox-Zylinder liegt auf der X-Achse
+local ANGLE_TOLERANCE = 1e-6 -- Grad; Vergleich von Winkeln
+local FULL_TURN = 360 -- Grad
+local SPOKE_RING_OVERLAP = 1 -- Studs, die ein Riegel in die Ringe hineinragt (keine Lichtspalte)
+local LID_TRANSPARENCY = 1 -- Deckel ist unsichtbar
 
 local ArenaBuilder = {}
 
@@ -138,6 +143,221 @@ local function buildRing(name: string, center: Vector3, ring: ArenaLayout.Ring, 
 	model.Parent = parent
 end
 
+-- ---------------------------------------------------------------------------------------------
+-- Ringmauer (T-046): Mauerringe mit Toren/Fenstern, Riegel, Boden, Deckel. Hälfte A wird gebaut,
+-- Hälfte B ist die exakte Spiegelung der Teile von A (gleicher Index, gleiche Grösse).
+-- ---------------------------------------------------------------------------------------------
+
+local function ceilingHeight(): number
+	local clearance = ActiveArena.CeilingClearance
+	assert(clearance, "Arena: CeilingClearance fehlt (nötig für Ringmauern, Riegel und Deckel)")
+	return ArenaConfig.MaxHeight + clearance
+end
+
+local function floorTopY(): number
+	local floor = ActiveArena.Floor
+	assert(floor, "Arena: Floor fehlt (nötig für Ringmauern und Riegel)")
+	return floor.TopY
+end
+
+local function mirrorCFrame(cframe: CFrame): CFrame
+	return CFrame.fromMatrix(mirror(cframe.Position), mirror(cframe.RightVector), mirror(cframe.UpVector))
+end
+
+local function newSolidBox(name: string, segment: RingGeometry.Segment, color: Color3, parent: Instance): Part
+	local part = newPart(name, segment.CFrame.Position, segment.Size, color, parent)
+	part.CFrame = segment.CFrame
+	return markSolid(part)
+end
+
+type Arc = {
+	From: number,
+	To: number,
+	YMin: number,
+	YMax: number,
+	CutStart: boolean,
+	CutEnd: boolean,
+}
+
+type Blocked = { From: number, To: number, Window: ArenaLayout.RingWindow? }
+
+local function checkGateWidth(kind: string, ring: ArenaLayout.RingWall, name: string, width: number)
+	local minWidth = ActiveArena.MinGateWidth
+	assert(not minWidth or width >= minWidth, string.format("Arena: %s %s/%s Breite %.1f unter MinGateWidth", kind, ring.Name, name, width))
+end
+
+-- Zerlegt einen Ring der Hälfte A in Bögen: Wand zwischen den Durchgängen (Tore und Fenster enden mit
+-- Torkante) plus Stücke unter und über jedem Fenster (stossen an die Wand, keine Lichtspalte).
+local function planRingArcs(ring: ArenaLayout.RingWall, bottomY: number, topY: number): { Arc }
+	local low, high = RingGeometry.halfRange(ActiveArena.MirrorPlane)
+	local innerRadius = ring.Radius - ring.Thickness / 2
+	local blocked: { Blocked } = {}
+
+	for _, gap in ring.Gaps do
+		checkGateWidth("Tor", ring, gap.Name, gap.Width)
+		local halfAngle = math.deg(gap.Width / 2 / innerRadius)
+		local from, to = gap.Angle - halfAngle, gap.Angle + halfAngle
+		local onLow = math.abs(gap.Angle - low) < ANGLE_TOLERANCE
+		local onHigh = math.abs(gap.Angle - high) < ANGLE_TOLERANCE
+		assert(onLow or onHigh or (from >= low and to <= high), "Arena: Tor " .. ring.Name .. "/" .. gap.Name .. " ragt über die Hälfte hinaus")
+		assert(gap.Angle >= low - ANGLE_TOLERANCE and gap.Angle <= high + ANGLE_TOLERANCE, "Arena: Tor " .. gap.Name .. " liegt nicht in Hälfte A")
+		table.insert(blocked, { From = math.max(from, low), To = math.min(to, high) })
+	end
+	for _, window in ring.Windows do
+		checkGateWidth("Fenster", ring, window.Name, window.Width)
+		local halfAngle = math.deg(window.Width / 2 / innerRadius)
+		local from, to = window.Angle - halfAngle, window.Angle + halfAngle
+		assert(from >= low and to <= high, "Arena: Fenster " .. ring.Name .. "/" .. window.Name .. " ragt über die Hälfte hinaus")
+		table.insert(blocked, { From = from, To = to, Window = window })
+	end
+	table.sort(blocked, function(a: Blocked, b: Blocked)
+		return a.From < b.From
+	end)
+
+	local arcs: { Arc } = {}
+	local cursor = low
+	local cursorIsCut = false
+	for _, block in blocked do
+		assert(block.From >= cursor - ANGLE_TOLERANCE, "Arena: Durchgänge in Ring " .. ring.Name .. " überlappen")
+		if block.From > cursor + ANGLE_TOLERANCE then
+			table.insert(arcs, { From = cursor, To = block.From, YMin = bottomY, YMax = topY, CutStart = cursorIsCut, CutEnd = true })
+		end
+		local window = block.Window
+		if window then
+			if window.YMin > bottomY then
+				table.insert(arcs, { From = block.From, To = block.To, YMin = bottomY, YMax = window.YMin, CutStart = false, CutEnd = false })
+			end
+			if window.YMax < topY then
+				table.insert(arcs, { From = block.From, To = block.To, YMin = window.YMax, YMax = topY, CutStart = false, CutEnd = false })
+			end
+		end
+		cursor = block.To
+		cursorIsCut = true
+	end
+	if high > cursor + ANGLE_TOLERANCE then
+		table.insert(arcs, { From = cursor, To = high, YMin = bottomY, YMax = topY, CutStart = cursorIsCut, CutEnd = false })
+	end
+	return arcs
+end
+
+local function buildRingWall(ring: ArenaLayout.RingWall, colors: ArenaLayout.Colors, parent: Instance)
+	local bottomY, topY = floorTopY(), ceilingHeight()
+	local maxLength = ActiveArena.SegmentMaxLength or ArenaLayout.DefaultSegmentMaxLength
+	local maxAngle = ActiveArena.SegmentMaxAngle or ArenaLayout.DefaultSegmentMaxAngle
+	local color = ring.Color or colors.Geometry
+
+	local model = Instance.new("Model")
+	model.Name = "Ring_" .. ring.Name
+
+	local index = 0
+	for _, arc in planRingArcs(ring, bottomY, topY) do
+		local segments = RingGeometry.arcSegments({
+			Center = ArenaConfig.Center,
+			Radius = ring.Radius,
+			Thickness = ring.Thickness,
+			AngleFrom = arc.From,
+			AngleTo = arc.To,
+			YMin = arc.YMin,
+			YMax = arc.YMax,
+			MaxLength = maxLength,
+			MaxAngle = maxAngle,
+			CutStart = arc.CutStart,
+			CutEnd = arc.CutEnd,
+		})
+		for _, segment in segments do
+			index += 1
+			newSolidBox(string.format("Seg_A_%02d", index), segment, color, model)
+			newSolidBox(
+				string.format("Seg_B_%02d", index),
+				{ Index = segment.Index, CFrame = mirrorCFrame(segment.CFrame), Size = segment.Size },
+				color,
+				model
+			)
+		end
+	end
+	model.Parent = parent
+end
+
+-- Höhenstücke eines Riegels: Gesamthöhe minus die Durchlässe (Openings), von unten nach oben.
+local function spokeHeightPieces(spoke: ArenaLayout.Spoke, bottomY: number, topY: number): { { YMin: number, YMax: number } }
+	local yMin, yMax = spoke.YMin or bottomY, spoke.YMax or topY
+	local openings = table.clone(spoke.Openings or {})
+	table.sort(openings, function(a: ArenaLayout.SpokeOpening, b: ArenaLayout.SpokeOpening)
+		return a.YMin < b.YMin
+	end)
+	local pieces: { { YMin: number, YMax: number } } = {}
+	local cursor = yMin
+	for _, opening in openings do
+		if opening.YMin > cursor then
+			table.insert(pieces, { YMin = cursor, YMax = math.min(opening.YMin, yMax) })
+		end
+		cursor = math.max(cursor, opening.YMax)
+	end
+	if yMax > cursor then
+		table.insert(pieces, { YMin = cursor, YMax = yMax })
+	end
+	return pieces
+end
+
+-- Riegel stehen 1 Stud tief in den Ringen (keine Lichtspalte).
+local function buildSpoke(spoke: ArenaLayout.Spoke, onPlane: boolean, color: Color3, parent: Instance)
+	if onPlane then
+		local delta = (RingGeometry.mirrorAngle(ActiveArena.MirrorPlane, spoke.Angle) - spoke.Angle) % FULL_TURN
+		assert(
+			delta < ANGLE_TOLERANCE or FULL_TURN - delta < ANGLE_TOLERANCE,
+			"Arena: Mittelriegel " .. spoke.Name .. " liegt nicht auf der Mittelebene"
+		)
+	end
+	local bottomY, topY = floorTopY(), ceilingHeight()
+	for k, piece in spokeHeightPieces(spoke, bottomY, topY) do
+		local box = RingGeometry.spokeBox(
+			ArenaConfig.Center,
+			spoke.Angle,
+			spoke.RadiusFrom - SPOKE_RING_OVERLAP,
+			spoke.RadiusTo + SPOKE_RING_OVERLAP,
+			spoke.Thickness,
+			piece.YMin,
+			piece.YMax
+		)
+		if onPlane then
+			newSolidBox(string.format("CenterSpoke_%s_%d", spoke.Name, k), box, color, parent)
+		else
+			newSolidBox(string.format("Spoke_A_%s_%d", spoke.Name, k), box, color, parent)
+			newSolidBox(
+				string.format("Spoke_B_%s_%d", spoke.Name, k),
+				{ Index = box.Index, CFrame = mirrorCFrame(box.CFrame), Size = box.Size },
+				color,
+				parent
+			)
+		end
+	end
+end
+
+local function buildFloor(colors: ArenaLayout.Colors, parent: Instance)
+	local floor = ActiveArena.Floor
+	if not floor then
+		return
+	end
+	local center = Vector3.new(ArenaConfig.Center.X, floor.TopY - floor.Thickness / 2, ArenaConfig.Center.Z)
+	markSolid(newUprightCylinder("Floor", center, floor.Thickness, floor.Radius * 2, floor.Color or colors.Platform, parent))
+end
+
+-- Unsichtbarer Deckel auf den Mauerkronen: kollidiert, ist aber nicht abfragbar und wirft keinen Schatten.
+local function buildLid(colors: ArenaLayout.Colors, parent: Instance)
+	local lid, floor = ActiveArena.Lid, ActiveArena.Floor
+	if not lid or not lid.Enabled then
+		return
+	end
+	assert(floor, "Arena: Lid braucht Floor (Radius)")
+	local center = Vector3.new(ArenaConfig.Center.X, ceilingHeight() + lid.Thickness / 2, ArenaConfig.Center.Z)
+	local part = newUprightCylinder("Lid", center, lid.Thickness, floor.Radius * 2, colors.Geometry, parent)
+	part.Transparency = LID_TRANSPARENCY
+	part.CanCollide = true
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+end
+
 type CrystalEntry = ArenaValidator.CrystalSpawnInfo
 
 -- Alle Fundorte der Hälfte A (Reihen + Einzelne).
@@ -158,14 +378,19 @@ local function collectCrystals(): { CrystalEntry }
 	return entries
 end
 
-local function inBounds(position: Vector3): boolean
+-- Liegt die Position im Modus-Bereich? Mit BoundsRadius: Kreis um ArenaConfig.Center (nur Y aus der Box),
+-- sonst die Bounds-Box.
+function ArenaBuilder.inBounds(position: Vector3): boolean
 	local min, max = ActiveArena.Bounds.Min, ActiveArena.Bounds.Max
-	return position.X >= min.X
-		and position.X <= max.X
-		and position.Y >= min.Y
-		and position.Y <= max.Y
-		and position.Z >= min.Z
-		and position.Z <= max.Z
+	if position.Y < min.Y or position.Y > max.Y then
+		return false
+	end
+	local radius = ActiveArena.BoundsRadius
+	if radius then
+		local dx, dz = position.X - ArenaConfig.Center.X, position.Z - ArenaConfig.Center.Z
+		return dx * dx + dz * dz <= radius * radius
+	end
+	return position.X >= min.X and position.X <= max.X and position.Z >= min.Z and position.Z <= max.Z
 end
 
 local function validate(crystalEntries: { CrystalEntry }, vaultPosition: Vector3)
@@ -190,7 +415,7 @@ local function validate(crystalEntries: { CrystalEntry }, vaultPosition: Vector3
 		table.insert(all, c)
 	end
 	for _, p in all do
-		assert(inBounds(p) and inBounds(mirror(p)), "Arena: Position ausserhalb Bounds: " .. tostring(p))
+		assert(ArenaBuilder.inBounds(p) and ArenaBuilder.inBounds(mirror(p)), "Arena: Position ausserhalb Bounds: " .. tostring(p))
 	end
 	for _, c in crystals do
 		assert(mirror(c) ~= c, "Arena: Fundort liegt auf der Mittelebene: " .. tostring(c))
@@ -319,6 +544,19 @@ function ArenaBuilder.build(): Folder
 		local floorPosition = Vector3.new((bounds.Min.X + bounds.Max.X) / 2, floor.Y, (bounds.Min.Z + bounds.Max.Z) / 2)
 		markSolid(newPart("SafetyFloor", floorPosition, floor.Size, colors.SafetyFloor, geometry))
 	end
+
+	-- Ringmauer (T-046): Boden, Ringe, Riegel, Deckel (alles optional).
+	buildFloor(colors, geometry)
+	for _, ring in ActiveArena.RingWalls or {} do
+		buildRingWall(ring, colors, geometry)
+	end
+	for _, spoke in ActiveArena.Spokes or {} do
+		buildSpoke(spoke, false, colors.Geometry, geometry)
+	end
+	for _, spoke in ActiveArena.CenterSpokes or {} do
+		buildSpoke(spoke, true, colors.Geometry, geometry)
+	end
+	buildLid(colors, geometry)
 
 	BoundaryVisual.build(ActiveArena, arena)
 

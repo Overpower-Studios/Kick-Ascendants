@@ -1,6 +1,6 @@
 # T-046: Graybox-Blockout der Arena „Ringmauer“
 
-- **Status:** geplant
+- **Status:** umgesetzt
 - **Owner:** Fabian
 - **Branch:** feature/T-046-ringmauer-blockout
 - **Abhängig von:** T-040 bis T-044 (auf dem Branch vorhanden: `ArenaLayout`, `Active`, `ArenaBuilder`,
@@ -122,10 +122,34 @@ In `src/shared/Data/Arenas/Ringwall.luau` (vollständige Liste im GDD, „Balanc
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien** (shared: `ArenaLayout.luau`, `Ringwall.luau` neu, `Active.luau` nur Kommentar; ArenaConfig/Movement/Camera/Combat nur gelesen):
+- `src/shared/Data/Arenas/ArenaLayout.luau`: Typen `RingGap`, `RingWindow`, `RingWall`, `SpokeOpening`, `Spoke`, `FloorDisc`, `Lid`; neue optionale Layout-Felder (`RingWalls`, `Spokes`, `CenterSpokes`, `Floor`, `Lid`, `CeilingClearance`, `BoundsRadius`, `SegmentMaxLength`, `SegmentMaxAngle`, `MinGateWidth`, `ContactTolerance`), `BoundaryVisual.ShowWalls`, Defaults für Segmentgrenzen; Winkel-Konvention als Kommentar.
+- `src/shared/Data/Arenas/Ringwall.luau` (neu): alle GDD-Werte, Hälfte A.
+- `src/shared/Data/Arenas/Active.luau`: nur Kommentar (committet: Crosswind).
+- `src/server/Match/RingGeometry.luau`: `arcSegments`, `arcSegmentCount`, `spokeBox`, `halfRange`, `mirrorAngle` (Windtor-Funktion unverändert).
+- `src/server/Match/ArenaBuilder.luau`: Ringe (Bögen an Toren/Fenstern/Mittelebene geteilt, Hälfte B als Spiegelung der Teile von A), Riegel mit Openings, Boden, Deckel, `ArenaBuilder.inBounds` mit `BoundsRadius`.
+- `src/server/Match/ArenaValidator.luau`: bei `BoundsRadius` Kreis statt Bounds-Ecken; neue Bauteile werden nicht geprüft (T-047).
+- `src/server/Match/BoundaryVisual.luau`: `ShowWalls` (Rückfall true).
+
+**Geometrie-Entscheidung:** Zwischen Bogensegmenten und an der Mittelebene schliessen die Aussenkanten ohne Lücke (Windtor-Prinzip). An Torkanten endet das Segment mit der Innenecke auf der radialen Kante, damit die Öffnung innen genau die Sollbreite hat und nach aussen nur breiter wird. Fensterstücke (unter/über dem Fenster) stossen mit Aussenkanten-Regel an die Wand, so entsteht kein Lichtspalt.
+
+**Test** (Local Playtest, `Active` lokal auf Ringwall, vor dem Commit zurückgesetzt; Messung per Command-Bar-Skript auf dem Server, kein Spieler-Flug):
+- [x] Playtest startet ohne Error; Geometry: `Ring_Innenring` (32), `Ring_Mittelring` (48), `Ring_Aussenring` (40), `Ring_Aussenmauer` (56), 14 Riegel-Teile, `Floor`, `Lid`, Kernsäule + Plattform; 194 Teile in `Geometry` (≤ 300), plus 2 Spawn-Plattformen in `Spawns`. Console: keine Errors/Warnings aus diesem Task.
+- [x] Tore: Radial-Sweep auf Y 110/150/310 in jedem Ring: Innenring 6, Mittelring 6, Aussenring 6 Öffnungen, Aussenmauer 0. Schmalste Torbreite (Raycast tangential, über die Ringdicke, Y 150): Innen 40,66, Mittel 40,31, Aussen 40,18 (alle ≥ 39).
+- [x] Fenster/Durchlässe: Mittelring bei θ 180/110/250 und gespiegelt (70/290) nur zwischen Y 200 und 240 offen (Y 195 und 245 blockiert, 205 bis 235 frei). Kammerriegel (135): Y 139 frei, Y 141 blockiert. Innenriegel (135): Y 199 blockiert, 201 bis 239 frei, 241 blockiert.
+- [x] Spiegelung: 94 Paare `_A_`/`_B_`, keine fehlenden, max. Abweichung (Position, Grösse, Drehung) 0,00000. Grenzriegel x ≈ 1e-14, Kernsäule x = 0, je einmal vorhanden.
+- [ ] Nicht überfliegbar: nur statisch geprüft (alle Mauern bis Y 320, Deckel Y 320–322 `CanCollide` true). Flugtest mit Leertaste/Schub nicht durchgeführt (Flugsteuerung per MCP nicht bedienbar; der Versuch, den Charakter per Skript hochzuschiessen, ist wegen des Client-Movements nicht aussagekräftig).
+- [x] Deckel: Transparency 1, CanQuery/CanTouch/CastShadow false, kein Tag. Blick nach oben und Schattenfreiheit **nicht** visuell geprüft.
+- [ ] Spawn/Einlagern, [ ] Wege-Stoppuhr, [ ] Durchflug mit Schub, [ ] Krümmung folgen, [ ] Kamera (M20), [ ] FPS: nicht geprüft (brauchen manuellen Flug am Gerät). Hort (-240,104,0) und Spawns (±330,160,0) stehen laut Skript an den GDD-Positionen; der Test-Spieler stand beim Messen nicht auf dem Spawn (Match nicht gestartet).
+- [x] Kristalle: 50 Fundorte, keiner innerhalb 6 Studs von Geometrie (`GetPartBoundsInRadius`). Abfliegen/Zähler 25 nicht geprüft.
+- [x] Mit `Active = Crosswind`: Start ohne Error, 41 Teile, Randschleier-Wände (Wall_01 ...) und SafetyFloor vorhanden, kein Ring. Validator unverändert. Die Console zeigt nur bekannte Infinite-Yield-Meldungen aus `MovementState` (nicht dieser Task).
+- [x] `Active.luau` zurückgesetzt: Diff nur Kommentar.
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- Flug- und Gefühls-Kriterien (Wege-Zeiten, Schub durch Tore, Kamera M20, FPS, Überfliegen) brauchen einen Menschen mit Gerät; Reviewer/Fabian bitte per Hand testen.
+- Torbreite ist an der Ring-Innenseite 40, nach aussen wächst sie bis ca. 42 (Segmentende endet an der Innenecke). Für T-047: Torkante ist also nicht exakt radial.
+- Verbraucher von `Bounds`, die den Kreis (`BoundsRadius`) noch nicht kennen: `client/UI/Minimap.luau` (T-049), `server/Modes/CrystalMode/CrystalDrops.luau` `clampToBounds` (T-051). Auf der Ringmauer klemmt Letzteres bis dahin auf das Quadrat.
+- Der Validator kennt Ringe, Riegel, Boden, Deckel nicht (T-047); Spawn-Plattform und Kernsäule werden weiter geprüft und bestehen.
 
 ## Review
 <!-- reviewer -->

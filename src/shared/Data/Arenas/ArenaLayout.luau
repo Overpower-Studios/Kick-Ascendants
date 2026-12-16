@@ -47,6 +47,68 @@ export type Ring = {
 	Segments: number,
 }
 
+-- Ringmauer (T-046). Winkel-Konvention für alle Ring-Typen: Grad, X/Z-Ebene, 0° = +X, 90° = +Z.
+-- Position = Center + (r·cos θ, y, r·sin θ), Center = X/Z von ArenaConfig.Center.
+-- Hälfte A bei MirrorPlane "X": θ 90–270 (Spiegelung θ -> 180 - θ), bei "Z": θ 180–360 (Spiegelung θ -> -θ).
+-- Radien beziehen sich auf die Mittellinie der Mauer. Ohne YMin/YMax: Boden (Floor.TopY) bis Decke.
+
+-- Durchgang in einem Ring: Breite gilt an der Ring-Innenseite, Kanten radial. Angle auf der Mittelebene
+-- (90/270 bei "X") ist ein Mitteltor: Hälfte A baut nur ihre Hälfte, die Spiegelung ergänzt den Rest.
+export type RingGap = {
+	Name: string,
+	Angle: number,
+	Width: number,
+}
+
+-- Fenster: wie RingGap, aber nur zwischen YMin und YMax offen.
+export type RingWindow = {
+	Name: string,
+	Angle: number,
+	Width: number,
+	YMin: number,
+	YMax: number,
+}
+
+export type RingWall = {
+	Name: string,
+	Radius: number, -- Mittellinie
+	Thickness: number,
+	Gaps: { RingGap },
+	Windows: { RingWindow },
+	Color: Color3?, -- Rückfall Colors.Geometry
+}
+
+-- Offener Bereich eines Riegels in der Höhe (z. B. Tieftor, Hochtor).
+export type SpokeOpening = {
+	YMin: number,
+	YMax: number,
+}
+
+-- Riegel: radiales Mauerstück (gedrehter Quader) zwischen zwei Ringen, 1 Stud in die Ringe hinein.
+export type Spoke = {
+	Name: string,
+	Angle: number,
+	RadiusFrom: number, -- Innenseite (Aussenfläche des inneren Rings)
+	RadiusTo: number,
+	Thickness: number,
+	YMin: number?,
+	YMax: number?,
+	Openings: { SpokeOpening }?,
+}
+
+export type FloorDisc = {
+	Radius: number,
+	TopY: number,
+	Thickness: number,
+	Color: Color3?, -- Rückfall Colors.Platform
+}
+
+-- Unsichtbarer Deckel auf den Mauerkronen (Teil der Karte, kein Tag ArenaSolid).
+export type Lid = {
+	Enabled: boolean,
+	Thickness: number,
+}
+
 export type SafetyFloor = {
 	Enabled: boolean,
 	Y: number, -- Mitte des Bodens
@@ -68,6 +130,7 @@ export type BoundaryVisual = {
 	ShowCeiling: boolean,
 	Thickness: number, -- Dicke von Wand und Decke in Studs
 	SegmentOverlap: number, -- Studs, die Segmente breiter sind als die Fuge, damit keine Lücke bleibt
+	ShowWalls: boolean?, -- Rückfall true; false: nur die Decke (Ringmauer: Aussenmauer ist die Grenze)
 }
 
 export type ArenaLayout = {
@@ -92,6 +155,18 @@ export type ArenaLayout = {
 	BoundaryVisual: BoundaryVisual?, -- fehlt oder Enabled = false: kein Schleier
 	MinObstacleGap: number?, -- Mindestabstand feste Objekte (Quader); Rückfall DefaultMinObstacleGap
 	MinCrystalClearance: number?, -- Mindestabstand Fundort zu festen Objekten; Rückfall DefaultMinCrystalClearance
+	-- Ringmauer (T-046), alle optional
+	RingWalls: { RingWall }?, -- Hälfte A, werden gespiegelt
+	Spokes: { Spoke }?, -- Hälfte A, werden gespiegelt
+	CenterSpokes: { Spoke }?, -- liegen auf der Mittelebene, werden einmal gebaut
+	Floor: FloorDisc?, -- Bodenscheibe, nötig für RingWalls/Spokes/Lid
+	Lid: Lid?,
+	CeilingClearance: number?, -- Decke = ArenaConfig.MaxHeight + CeilingClearance; nötig für RingWalls/Spokes/Lid
+	BoundsRadius: number?, -- horizontaler Radius des Modus-Bereichs; Bounds ist dann nur das umschliessende Quadrat
+	SegmentMaxLength: number?, -- Rückfall DefaultSegmentMaxLength (Bogenlänge auf der Mittellinie)
+	SegmentMaxAngle: number?, -- Grad; Rückfall DefaultSegmentMaxAngle
+	MinGateWidth: number?, -- kleinste erlaubte Breite von Toren und Fenstern (Builder prüft, Validator ab T-047)
+	ContactTolerance: number?, -- Studs, bis zu der Teile als verbunden gelten (Validator ab T-047)
 }
 
 local DEFAULT_COLORS: Colors = {
@@ -104,4 +179,6 @@ return {
 	DefaultColors = DEFAULT_COLORS,
 	DefaultMinObstacleGap = 25, -- Studs -- Tuning (P)
 	DefaultMinCrystalClearance = 6, -- Studs (Einsammel-Radius 4 + 2) -- Tuning (P)
+	DefaultSegmentMaxLength = 40, -- Studs -- Tuning (P)
+	DefaultSegmentMaxAngle = 10, -- Grad -- Tuning (P)
 }
