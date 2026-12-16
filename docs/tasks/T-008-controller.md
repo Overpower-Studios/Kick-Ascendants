@@ -1,6 +1,6 @@
 # T-008: Controller-Steuerung für den Flug
 
-- **Status:** umgesetzt
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-008-controller
 - **Abhängig von:** T-003, T-004, T-006, T-007, T-103 (Zustände, Doppeltipp-Logik aus T-101, Sturzflug/Anbremsen)
@@ -201,3 +201,52 @@ Unverändert geblieben (statisch geprüft): A1, W2–W5, K1, T-103, T-105 sowie 
 
 ### Für Runde 2
 M1–M3 beheben und K1/K2 nach Ermessen. Danach Playtest mit Controller nach der ergänzten Prüfanleitung, mindestens die Schritte 1, 3, 4, 6, 9, 12, 16 und die neuen Schritte (a)–(c).
+
+## Review Runde 2 (2026-12-16)
+Urteil: **ÄNDERUNGEN NÖTIG**. Es fehlt nur noch eine kleine, defensive Ergänzung bei den Triggern (R2-W1). Alles andere ist erledigt oder Kosmetik bzw. eine Playtest-Auflage.
+
+Geprüft: `git diff 6b9ddc8 1a797ff` (FlightInput, FlightCamera, Dash, InputConfig, Task-Datei). `rojo build` ist fehlerfrei. Den merge-tree gegen `origin/main` habe ich nicht selbst ausgeführt. Statisch passt die Angabe: Die neuen InputConfig-Einträge stehen am Ende von Typ und Tabelle, Fabians Einträge liegen in den Keyboard-/Gamepad-Blöcken. Weiterhin kein Playtest und kein Controller.
+
+### Runde-1-Mängel
+| Mangel | Urteil | Begründung |
+|---|---|---|
+| M1 Haken relativ | behoben | `Dash.luau:111` und `:150-152` prüfen relativ zur Planar- bzw. Gesamtlänge. Die Tastatur bleibt identisch: Die Werte sind 0/±1, W ist rein, W+D (0,707) und W+Leertaste (1 > 0,42) nicht, genau wie vorher. Stick (0,25/0,10) ergibt einen Haken nach rechts. |
+| M2 Stick-Drift | behoben, Restrisiko R2-K1 | Sticks zählen nur bei aktivem Gamepad. Ein liegender Controller mit Rauschen unter 0,5 bewegt und dreht nichts. Tasten und Buttons beider Quellen lösen weiter immer aus, die Tastatur wird nie gesperrt. |
+| M3 Kamera-Stick | behoben | `FlightCamera.luau:126-131` steht hinter dem Maus-If/Else. Nach dem Merge gilt das auch bei Fabians `freeMouse`. Menü und Chat liefern über `GetCameraStick` weiter 0. |
+| K1 Thumbstick-Ende | behoben | `InputEnded` setzt Thumbstick1/2 auf 0 (`FlightInput.luau:375-384`). |
+| K2 GUI-Auswahl | behoben, Hinweis R2-K2 | `isTextInputActive` enthält `GuiService.SelectedObject` (`:37`). |
+| K3 Trigger-Hysterese | umgesetzt, **nicht robust** | siehe R2-W1 |
+| K4 Prüfanleitung | behoben | Schritte 24–29 sind ergänzt, Schritt 2 hat eine Toleranz. Zwei Schritte fehlen noch (R2-K3). |
+| K5 Merge-Hinweis | behoben | im PR-Abschnitt |
+
+**Regressionen:** keine gefunden.
+- Doppeltipp und Ausklinken laufen unverändert über `NotifyActionPressed("Ascend")`. `pressedAction` nimmt für Tastatur und A dieselben Pfade wie in Runde 1. `setSource` setzt nur Stickwerte zurück, nicht `lastAscendTap`/`ascendSuppressed`.
+- A1, W2–W5, K1, T-103, T-105, T-004, T-006 und T-011 sind unverändert, weil kein Verbraucher außer Dash angefasst wurde. Für die Tastatur ist Dash (T-007) wertgleich.
+- Kein Mehrtempo durch Tastatur plus Stick (Klemme je Achse plus Längenbegrenzung bei den Verbrauchern, wie in Runde 1).
+
+### Zu den Schwerpunkten
+- **Trigger nur über Position.Z:** Roblox dokumentiert `Position.Z` als Analogwert für ButtonL2/R2 in InputChanged, der Normalfall funktioniert also. Robust ist es trotzdem nicht. Siehe R2-W1.
+- **Quellenwechsel Tastatur → Gamepad über den Stick:** Das Ereignis, das 0,5 überschreitet, wird übernommen (`setSource` und danach `moveStick = position`), die Bewegung geht in diesem Frame nicht verloren. Verloren geht nur der Bereich 0,15–0,5 vor dem Wechsel. Das ist so gewollt und kostet ein paar Frames Anlauf. Ein zweiter, ruhig gehaltener Stick unter 0,5 bleibt bis zur nächsten Änderung bei 0. Das ist vernachlässigbar.
+- **Mausklick während des Controller-Spiels:** verschluckt Eingaben, siehe R2-K1.
+
+### Mängel
+
+**Wichtig**
+
+1. **R2-W1 – Trigger: InputBegan/InputEnded ignoriert, kein Fallback** – `src/client/Movement/FlightInput.luau:312-325`, `:371`, `:375-384`. Trigger werden nur dann gedrückt oder losgelassen, wenn InputChanged einen Z-Wert jenseits der Schwellen liefert. Zwei Fehlerfälle:
+   - (a) Beim schnellen Loslassen ist das letzte InputChanged z. B. 0,5 (über 0,4), das eigentliche Ende kommt als InputEnded und wird ignoriert. Dann bleibt `triggerDown[L2]` auf true: **Die Vollbremsung hängt** (BrakeAndTurn bremst dauerhaft, Schub und Haken werden im Flug verweigert, weil `IsActionDown("Brake")`). Ein neuer Schub mit R2 ist erst nach einem erneuten Durchdrücken über 0,6 und dem Fallen unter 0,4 möglich.
+   - (b) Geräte oder Plattformen, die R2/L2 digital melden (manche generischen bzw. DirectInput-Controller, Treiber-Mappings), liefern kein oder nur 0/1-Z. Ohne Z geht am Controller weder Schub noch Bremse.
+
+   Der Fehler bricht Kriterium 9 und ist ohne Controller nicht auszuschließen. **Lösung**, wenige Zeilen:
+   - In `InputEnded` für `isTrigger(code)` `triggerDown[code] = false` setzen.
+   - In `InputBegan` für einen Trigger: Liegt `input.Position.Z >= TriggerPressThreshold` vor oder hat dieser Trigger noch nie einen Analogwert geliefert (Merker `hasAnalog[code]`, gesetzt beim ersten InputChanged mit 0 < Z < 1), dann `onTriggerChanged(code, 1)` als digitalen Druck werten.
+   - Alternativ bzw. zusätzlich in `isActionHeld` für Trigger: `triggerDown[code] == true and UserInputService:IsGamepadButtonDown(GAMEPAD, code)` (gedrückt nur, solange auch Roblox „unten“ meldet). Das hebt (a) sicher auf.
+
+**Kosmetisch / Auflagen**
+
+2. **R2-K1 – Wechsel zur Tastatur verwirft gehaltene Sticks** – `FlightInput.luau:85-87` (`setSource` → `resetSticks`), `:342`, `:359-363`. Ein Mausklick oder Tastendruck mitten im Controller-Spiel (z. B. versehentlich, später Kampf-Maustasten, Tab für die Punktetafel) setzt beide Sticks auf 0. Sie zählen erst wieder ab einem InputChanged mit ≥ 0,5. Ein ruhig am Anschlag gehaltener Stick kann dann ohne neue Ereignisse stehen bleiben, und ein Stick bei 0,4 (langsamer Flug) bleibt tot, bis er weiter ausgelenkt wird. Das ist selten und durch Bewegen des Sticks behebbar. **Vorschlag:** Rohwerte immer speichern (nicht beim Wechsel löschen, nicht unter der Schwelle verwerfen) und nur beim Lesen begrenzen: `readStick` liefert bei aktiver Tastatur 0, wenn `raw.Magnitude < StickActivation`, sonst den Wert nach Totzone. Prüfschritt ergänzen: Flug mit Stick voll vor, kurz Maustaste klicken → Flug läuft weiter.
+3. **R2-K2 – `SelectedObject` sperrt auch die Tastatur** – `FlightInput.luau:37`. Bleibt eine GUI-Auswahl stehen (Gamepad-Navigation, „\“-Taste auf der Tastatur), sind auch Tastatur-Flug und Doppeltipp aus. Das ist als UI-Modus vertretbar, sollte aber im Playtest mit Fabians HUD einmal geprüft werden (ButtonSelect bzw. „\“ drücken und wieder verlassen).
+4. **R2-K3 – Prüfanleitung und Doku** – Task-Datei. In der Umsetzung (Abschnitt „Geänderte Dateien“, `IsActionDown` mit `IsGamepadButtonDown`, Zeile 60, und die `Start()`-Beschreibung) ist der Trigger- und Quellenpfad veraltet, das bitte nachziehen. In der Prüfanleitung fehlen: (a) L2 kurz und schnell antippen bzw. loslassen → Bremse endet sofort, danach sind Schub und Haken wieder möglich (R2-W1a); (b) Mausklick bei gehaltenem Stick (R2-K1).
+
+### Für Runde 3
+R2-W1 beheben. R2-K1 bis R2-K3 nach Ermessen. Danach ist eine Freigabe mit der Auflage Controller-Playtest (Schritte 9, 15, 17, 29 und die neuen Schritte) zu erwarten.
