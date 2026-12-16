@@ -136,6 +136,11 @@ function BrakeAndTurn.IsTurning(): boolean
 	return turn ~= nil
 end
 
+-- Verbleibende Abklingzeit der Kehre in Sekunden (0 = bereit). Nur zur Anzeige (Touch-Button, T-010).
+function BrakeAndTurn.GetTurnCooldownLeft(): number
+	return math.max(FlightConfig.Turn.Cooldown - (os.clock() - lastTurnAt), 0)
+end
+
 -- Einmal starten (init.client, nach Boost.Start und vor FlightController.Start, damit der Session-Rueckruf die erste Session sieht).
 function BrakeAndTurn.Start()
 	if started then

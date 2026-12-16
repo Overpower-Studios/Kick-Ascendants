@@ -47,6 +47,17 @@ export type DebugBindings = {
 	RefillBoostEnergy: Enum.KeyCode,
 }
 
+-- Ein Touch-Button im Cluster rechts unten (T-010). Alle Masse in "Einheiten" u: 1 u = Kantenlaenge eines normalen Buttons.
+-- X/Y = Abstand der Button-Mitte vom rechten bzw. unteren Rand (nach rechts bzw. oben positiv gezaehlt, ohne TouchButtonEdgeInset).
+-- Action/Label sind bei reservierten Plaetzen nil.
+export type TouchButtonSlot = {
+	Action: string?,
+	Label: string?,
+	X: number,
+	Y: number,
+	Size: number,
+}
+
 export type InputConfig = {
 	Keyboard: KeyboardBindings,
 	Gamepad: GamepadBindings,
@@ -54,6 +65,22 @@ export type InputConfig = {
 	StickDeadzone: number,
 	DoubleTapWindow: number,
 	TouchJoystickRadius: number,
+	TouchLeftZoneWidth: number,
+	TouchKnobFraction: number,
+	TouchEdgeMargin: number,
+	TouchDisplayOrder: number,
+	TouchMouseEchoWindow: number,
+	TouchButtonDisplayOrder: number,
+	TouchButtonSizeFraction: number,
+	TouchButtonMinSize: number,
+	TouchButtonMaxSize: number,
+	TouchButtonTextFraction: number,
+	TouchButtonEdgeInset: number,
+	TouchButtons: { TouchButtonSlot },
+	TouchReservedSlots: { TouchButtonSlot },
+	StickActivation: number,
+	TriggerPressThreshold: number,
+	TriggerReleaseThreshold: number,
 }
 
 local config: InputConfig = {
@@ -104,7 +131,85 @@ local config: InputConfig = {
 
 	StickDeadzone = 0.15, -- Anteil 0..1 des Stick-Ausschlags -- Tuning (P)
 	DoubleTapWindow = 0.3, -- s; max. Abstand zweier Ascend-Tipps fuer den Doppeltipp (Flug an/aus) -- Tuning (P)
-	TouchJoystickRadius = 60, -- Pixel -- Tuning (P)
+	TouchJoystickRadius = 60, -- Pixel (virtuell); Auslenkung = Abstand zum Aufsetzpunkt / Radius -- Tuning (P)
+	TouchLeftZoneWidth = 0.5, -- Anteil 0..1 der Bildschirmbreite; Touches links davon = Joystick, rechts davon = Kamera-Ziehen (T-009) -- Tuning (P)
+	TouchKnobFraction = 0.45, -- Anteil des Joystick-Radius; Radius des Griffs (nur Optik, T-009) -- Tuning (P)
+	TouchEdgeMargin = 12, -- Pixel; Mindestabstand des Joystick-Kreises zum Bildschirmrand (Mittelpunkt wird nach innen geschoben, T-009) -- Tuning (P)
+	TouchDisplayOrder = 2, -- ScreenGui.DisplayOrder des Joysticks; unter allen HUD-Elementen (Lebensleiste 3, Schub 4, Minimap 5, CrystalHud 6), damit er sie nie verdeckt (T-009)
+	TouchMouseEchoWindow = 0.5, -- s; Maus-Button-Druecke bis so lange nach dem letzten Touch-Ereignis gelten als Touch-Echo und schalten nicht auf Tastatur (T-009) -- Tuning (P)
+	TouchButtonDisplayOrder = 2, -- ScreenGui.DisplayOrder der Touch-Buttons; wie der Joystick unter dem HUD (3-6), die Buttons liegen unten rechts und verdecken nichts (T-010)
+	TouchButtonSizeFraction = 0.15, -- Anteil der kuerzeren Bildschirmseite = 1 u (Querformat: Hoehe); danach auf Min/Max begrenzt -- Tuning (P)
+	TouchButtonMinSize = 44, -- Pixel; kleinster Wert fuer 1 u (Mindestgroesse 44 x 44 pt, T-010)
+	TouchButtonMaxSize = 72, -- Pixel; groesster Wert fuer 1 u (Tablets; bei 80 beruehrte die Bremse auf dem iPad den Einlager-Hinweis des HUD)
+	TouchButtonTextFraction = 0.4, -- Anteil der Button-Kantenlaenge = Schriftgroesse der Platzhalter-Buchstaben -- Tuning (P)
+	TouchButtonEdgeInset = 0.5, -- u; Abstand des ganzen Clusters zum rechten und unteren Rand; haelt den Randstreifen fuer Ziel-Icons/Lock-Button (Kampf, GDD U2) frei -- Tuning (P)
+	-- Cluster fuer den rechten Daumen. Schub gross unten rechts; Aufwaerts/Abwaerts daneben; Haken ueber Schub; Bremse/Kehre aussen.
+	TouchButtons = table.freeze({
+		table.freeze({ Action = "Boost", Label = "S", X = 1.0, Y = 1.0, Size = 1.6 }),
+		table.freeze({ Action = "Dash", Label = "H", X = 1.0, Y = 2.5, Size = 1.0 }),
+		table.freeze({ Action = "Ascend", Label = "UP", X = 2.45, Y = 0.7, Size = 1.0 }),
+		table.freeze({ Action = "Descend", Label = "DN", X = 2.45, Y = 1.85, Size = 1.0 }),
+		table.freeze({ Action = "Brake", Label = "B", X = 3.6, Y = 0.7, Size = 1.0 }),
+		table.freeze({ Action = "Turn", Label = "K", X = 3.6, Y = 1.85, Size = 1.0 }),
+	}),
+	-- Freigehaltene Plaetze fuer 2 Kampf-Buttons (Lock-Button u. a., spaeterer Task); hier wird nichts gezeichnet.
+	TouchReservedSlots = table.freeze({
+		table.freeze({ X = 2.45, Y = 3.0, Size = 1.0 }),
+		table.freeze({ X = 3.6, Y = 3.0, Size = 1.0 }),
+	}),
+	StickActivation = 0.5, -- Anteil 0..1; so weit muss ein Stick ausgelenkt sein, damit das Gamepad als aktive Quelle zaehlt (Ruherauschen/Drift ignorieren, T-008); > StickDeadzone -- Tuning (P)
+	TriggerPressThreshold = 0.6, -- Anteil 0..1; Trigger (R2/L2) gilt ab diesem Wert als gedrueckt (T-008) -- Tuning (P)
+	TriggerReleaseThreshold = 0.4, -- Anteil 0..1; Trigger gilt unter diesem Wert wieder als losgelassen (Hysterese gegen Prellen, T-008); < TriggerPressThreshold -- Tuning (P)
 }
+
+assert(
+	config.StickActivation > config.StickDeadzone and config.StickActivation <= 1,
+	"InputConfig: StickActivation muss groesser als StickDeadzone und hoechstens 1 sein"
+)
+assert(
+	config.TriggerReleaseThreshold > 0
+		and config.TriggerReleaseThreshold < config.TriggerPressThreshold
+		and config.TriggerPressThreshold <= 1,
+	"InputConfig: Trigger-Schwellen muessen 0 < TriggerReleaseThreshold < TriggerPressThreshold <= 1 erfuellen"
+)
+
+assert(
+	config.TouchLeftZoneWidth > 0 and config.TouchLeftZoneWidth < 1,
+	"InputConfig: TouchLeftZoneWidth muss zwischen 0 und 1 liegen"
+)
+assert(
+	config.TouchJoystickRadius > 0 and config.TouchKnobFraction > 0 and config.TouchKnobFraction <= 1,
+	"InputConfig: TouchJoystickRadius muss > 0 und TouchKnobFraction in (0, 1] sein"
+)
+assert(config.TouchEdgeMargin >= 0, "InputConfig: TouchEdgeMargin darf nicht negativ sein")
+assert(config.TouchMouseEchoWindow > 0, "InputConfig: TouchMouseEchoWindow muss groesser als 0 sein")
+assert(
+	config.TouchButtonSizeFraction > 0
+		and config.TouchButtonMinSize >= 44
+		and config.TouchButtonMaxSize >= config.TouchButtonMinSize
+		and config.TouchButtonTextFraction > 0
+		and config.TouchButtonTextFraction <= 1
+		and config.TouchButtonEdgeInset >= 0,
+	"InputConfig: Touch-Button-Werte ungueltig (Fraction > 0, Min >= 44, Max >= Min, EdgeInset >= 0)"
+)
+-- Alle Buttons und reservierten Plaetze: Groesse >= 1 u (44 pt bei Min) und keine Ueberlappung untereinander.
+do
+	local all: { TouchButtonSlot } = {}
+	for _, slot in config.TouchButtons do
+		table.insert(all, slot)
+	end
+	for _, slot in config.TouchReservedSlots do
+		table.insert(all, slot)
+	end
+	for index, slot in all do
+		assert(slot.Size >= 1 and slot.X - slot.Size / 2 >= 0 and slot.Y - slot.Size / 2 >= 0, "InputConfig: Touch-Button zu klein oder ausserhalb des Randes")
+		for other = index + 1, #all do
+			local b = all[other]
+			local overlapX = math.abs(slot.X - b.X) < (slot.Size + b.Size) / 2
+			local overlapY = math.abs(slot.Y - b.Y) < (slot.Size + b.Size) / 2
+			assert(not (overlapX and overlapY), "InputConfig: Touch-Buttons ueberlappen sich")
+		end
+	end
+end
 
 return table.freeze(config)

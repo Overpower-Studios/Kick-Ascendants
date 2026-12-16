@@ -1,9 +1,11 @@
 --!strict
 -- Spielerwerte-Tabelle eines Teams (T-036): Kopfzeile (Teamname + Teamscore), Spaltenkoepfe, eine Zeile pro Spieler.
--- Wiederverwendbar: die Punktetafel (Scoreboard) nutzt sie jetzt, der Ergebnis-Bildschirm (T-037) spaeter ebenfalls.
--- Spalten: Lebenszustand (HP-Mini-Leiste bzw. Respawn-Sekunden), Getragen, Eingelagert, Tode, optional K.O./Kicks.
--- Werte kommen aus Player-Attributen (CarriedCrystals, Stat*, RespawnAt) und dem Humanoid; reine Anzeige.
--- Rebuild() = Spielerliste/Werte/Sortierung neu (bei Ereignissen), Tick() = nur HP/Respawn (periodisch).
+-- Wiederverwendbar, zwei Varianten:
+--   "Live" (Punktetafel, T-036): Lebenszustand (HP-Mini-Leiste bzw. Respawn-Sekunden), Getragen, Eingelagert, Tode,
+--     optional K.O./Kicks. Werte aus Player-Attributen (CarriedCrystals, Stat*, RespawnAt) und dem Humanoid.
+--   "Result" (Ergebnis-Bildschirm, T-037): Eingelagert, Eingesammelt, Herausgeschlagen, Tode, optional K.O./Kicks.
+--     Werte aus dem MatchEnded-Payload (SetResult), nicht aus Live-Attributen; Zeile des besten Spielers hervorgehoben.
+-- Reine Anzeige. Rebuild() = Spielerliste/Werte/Sortierung neu (bei Ereignissen), Tick() = nur HP/Respawn (Live).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -26,6 +28,10 @@ local TEXT = {
 	Deaths = "Tode",
 	Knockouts = "K.O.",
 	Kicks = "Kicks",
+	ResultDeposited = "Einge-\nlagert",
+	ResultCollected = "Einge-\nsammelt",
+	ResultVaultReleased = "Heraus-\ngeschlagen",
+	BestTag = "★ Bester Spieler",
 	NoValue = "-",
 	Ellipsis = "…",
 	DebugName = "Platzhalter %d",
@@ -39,11 +45,20 @@ local TEXT_SIZE = 14
 local HEADING_TEXT_SIZE = 10 -- fest (kein Skalieren), damit alle Spaltenkoepfe gleich gross sind
 local HEADER_TEXT_SIZE = 18
 local COLUMN_HEADING_HEIGHT = 18
+local RESULT_HEADING_HEIGHT = 28 -- zweizeilige Spaltenkoepfe im Ergebnis
+local BEST_TAG_TEXT_SIZE = 10
+local BEST_NAME_HEIGHT = 0.6 -- Anteil der Zeilenhoehe: Name oben, Kennzeichnung darunter
+local BEST_TAG_Y = 0.58
+local BEST_TAG_HEIGHT = 0.38
+local OWN_MARKER_INSET = 3 -- Innenrahmen der eigenen Zeile, wenn sie zugleich die beste ist
+local OWN_MARKER_THICKNESS = 1.5
+local BEST_ROW_TRANSPARENCY = 0.3
 local BAR_HEIGHT = 10
 local ROW_TRANSPARENCY = 0.55
 local HEADER_TRANSPARENCY = 0.25
 local OWN_STROKE_THICKNESS = 2
 local MIN_NAME_WIDTH = 128 -- reicht fuer NameMaxChars = 16 (GothamBold 14) -- virtuelle px, schmalste sinnvolle Namensspalte
+local MIN_RESULT_NAME_WIDTH = 100 -- Ergebnis: Name wird bei Bedarf gekuerzt, damit zwei Teams nebeneinander passen
 local DEBUG_LONG_NAME_EVERY = 3 -- jede n-te Platzhalterzeile bekommt den langen Namen
 
 local COLUMN_WIDTH = {
@@ -53,6 +68,13 @@ local COLUMN_WIDTH = {
 	Deaths = 36,
 	Knockouts = 36,
 	Kicks = 36,
+}
+
+local RESULT_COLUMN_WIDTH = {
+	Deposited = 56,
+	Collected = 56,
+	VaultReleased = 64,
+	Deaths = 36,
 }
 
 local ROW_COLOR = Color3.fromRGB(15, 18, 25)
@@ -65,14 +87,29 @@ local BAR_LOW_COLOR = Color3.fromRGB(255, 90, 70)
 local DEAD_COLOR = Color3.fromRGB(255, 130, 110)
 local OWN_STROKE_COLOR = Color3.fromRGB(255, 255, 255)
 local FALLBACK_TEAM_COLOR = Color3.fromRGB(120, 120, 130)
+local BEST_COLOR = Color3.fromRGB(255, 205, 60)
+local BEST_ROW_COLOR = Color3.fromRGB(70, 55, 10)
 
 local Config = HudConfig.Scoreboard
+local ResultConfig = HudConfig.Result
 
 local PlayerStatsTable = {}
+
+export type Variant = "Live" | "Result"
+
+-- Spielereintrag aus dem MatchEnded-Payload (siehe Remotes.luau).
+export type ResultPlayer = {
+	UserId: number,
+	Name: string,
+	DisplayName: string,
+	TeamName: string?,
+	Stats: { [string]: number },
+}
 
 export type TeamTable = {
 	Frame: Frame,
 	SetTeam: (team: Team?, ownTeam: Team?) -> (),
+	SetResult: (team: Team?, ownTeam: Team?, score: number, players: { ResultPlayer }, bestUserId: number?) -> (),
 	Rebuild: () -> (),
 	Tick: () -> (),
 	Destroy: () -> (),
@@ -81,9 +118,13 @@ export type TeamTable = {
 type Entry = {
 	key: string,
 	player: Player?,
+	userId: number?,
 	name: string,
 	carried: number,
 	deposited: number,
+	collected: number,
+	vaultReleased: number,
+	best: boolean,
 	deaths: number,
 	knockouts: number,
 	kicks: number,
@@ -93,11 +134,15 @@ type RowGui = {
 	frame: Frame,
 	stroke: UIStroke,
 	name: TextLabel,
-	barBack: Frame,
-	barFill: Frame,
-	stateText: TextLabel,
+	bestTag: TextLabel?,
+	ownMarker: UIStroke?,
+	barBack: Frame?,
+	barFill: Frame?,
+	stateText: TextLabel?,
 	carried: TextLabel,
 	deposited: TextLabel,
+	collected: TextLabel,
+	vaultReleased: TextLabel,
 	deaths: TextLabel,
 	knockouts: TextLabel,
 	kicks: TextLabel,
@@ -106,13 +151,23 @@ type RowGui = {
 
 type Column = { id: string, width: number, heading: string }
 
-local function columns(showCombat: boolean): { Column }
-	local list: { Column } = {
-		{ id = "State", width = COLUMN_WIDTH.State, heading = "" },
-		{ id = "Carried", width = COLUMN_WIDTH.Carried, heading = TEXT.Carried },
-		{ id = "Deposited", width = COLUMN_WIDTH.Deposited, heading = TEXT.Deposited },
-		{ id = "Deaths", width = COLUMN_WIDTH.Deaths, heading = TEXT.Deaths },
-	}
+local function columns(showCombat: boolean, variant: Variant): { Column }
+	local list: { Column }
+	if variant == "Result" then
+		list = {
+			{ id = "Deposited", width = RESULT_COLUMN_WIDTH.Deposited, heading = TEXT.ResultDeposited },
+			{ id = "Collected", width = RESULT_COLUMN_WIDTH.Collected, heading = TEXT.ResultCollected },
+			{ id = "VaultReleased", width = RESULT_COLUMN_WIDTH.VaultReleased, heading = TEXT.ResultVaultReleased },
+			{ id = "Deaths", width = RESULT_COLUMN_WIDTH.Deaths, heading = TEXT.Deaths },
+		}
+	else
+		list = {
+			{ id = "State", width = COLUMN_WIDTH.State, heading = "" },
+			{ id = "Carried", width = COLUMN_WIDTH.Carried, heading = TEXT.Carried },
+			{ id = "Deposited", width = COLUMN_WIDTH.Deposited, heading = TEXT.Deposited },
+			{ id = "Deaths", width = COLUMN_WIDTH.Deaths, heading = TEXT.Deaths },
+		}
+	end
 	if showCombat then
 		table.insert(list, { id = "Knockouts", width = COLUMN_WIDTH.Knockouts, heading = TEXT.Knockouts })
 		table.insert(list, { id = "Kicks", width = COLUMN_WIDTH.Kicks, heading = TEXT.Kicks })
@@ -121,9 +176,10 @@ local function columns(showCombat: boolean): { Column }
 end
 
 -- Breite, die ein Teamblock mindestens braucht (Spalten + Namensspalte).
-function PlayerStatsTable.minWidth(showCombat: boolean): number
-	local total = MIN_NAME_WIDTH + ROW_PADDING * 2
-	for _, column in columns(showCombat) do
+function PlayerStatsTable.minWidth(showCombat: boolean, variant: Variant?): number
+	local kind: Variant = variant or "Live"
+	local total = (if kind == "Result" then MIN_RESULT_NAME_WIDTH else MIN_NAME_WIDTH) + ROW_PADDING * 2
+	for _, column in columns(showCombat, kind) do
 		total += column.width
 	end
 	return total
@@ -201,6 +257,10 @@ local function debugEntries(team: Team, existing: number): { Entry }
 		table.insert(list, {
 			key = "debug:" .. team.Name .. index,
 			player = nil,
+			userId = nil,
+			collected = index * 2,
+			vaultReleased = index % 2,
+			best = false,
 			name = if long then TEXT.DebugLongName else string.format(TEXT.DebugName, index),
 			carried = (index * 4) % (CrystalData.HeavyCarryThreshold + 3),
 			deposited = index * 3,
@@ -212,13 +272,19 @@ local function debugEntries(team: Team, existing: number): { Entry }
 	return list
 end
 
-function PlayerStatsTable.new(parent: Instance, showCombat: boolean): TeamTable
-	local list = columns(showCombat)
+function PlayerStatsTable.new(parent: Instance, showCombat: boolean, variantArg: Variant?): TeamTable
+	local variant: Variant = variantArg or "Live"
+	local isResult = variant == "Result"
+	local list = columns(showCombat, variant)
 	local offsets = columnRightOffsets(list)
-	local rowHeight = Config.RowHeight
+	local rowHeight = if isResult then ResultConfig.RowHeight else Config.RowHeight
+	local nameRightInset = (offsets[list[1].id] :: number) + ROW_PADDING * 2 -- Platz rechts der Namensspalte
 
 	local team: Team? = nil
 	local ownTeam: Team? = nil
+	local resultScore = 0
+	local resultPlayers: { ResultPlayer } = {}
+	local resultBest: number? = nil
 	local rows: { [string]: RowGui } = {}
 
 	local frame = Instance.new("Frame")
@@ -261,12 +327,13 @@ function PlayerStatsTable.new(parent: Instance, showCombat: boolean): TeamTable
 	headings.Name = "Headings"
 	headings.LayoutOrder = 2
 	headings.BackgroundTransparency = 1
-	headings.Size = UDim2.new(1, 0, 0, COLUMN_HEADING_HEIGHT)
+	headings.Size = UDim2.new(1, 0, 0, if isResult then RESULT_HEADING_HEIGHT else COLUMN_HEADING_HEIGHT)
 	headings.Parent = frame
 	for _, column in list do
 		if column.heading ~= "" then
 			local label = newLabel("Heading" .. column.id, headings, HEADING_TEXT_SIZE, Enum.TextXAlignment.Center)
 			label.Text = column.heading
+			label.TextWrapped = true
 			label.TextColor3 = MUTED_COLOR
 			placeColumn(label, offsets, column)
 		end
@@ -289,39 +356,72 @@ function PlayerStatsTable.new(parent: Instance, showCombat: boolean): TeamTable
 
 		local name = newLabel("Name", row, TEXT_SIZE, Enum.TextXAlignment.Left)
 		name.Position = UDim2.fromOffset(ROW_PADDING, 0)
-		name.Size = UDim2.new(1, -(offsets.State :: number) - ROW_PADDING * 2, 1, 0)
+		name.Size = UDim2.new(1, -nameRightInset, 1, 0)
 
-		local stateColumn = list[1]
-		local barBack = Instance.new("Frame")
-		barBack.Name = "BarBack"
-		barBack.BackgroundColor3 = BAR_BACK_COLOR
-		barBack.BorderSizePixel = 0
-		barBack.AnchorPoint = Vector2.new(0, 0.5)
-		barBack.Position = UDim2.new(1, -(offsets.State :: number) + ROW_PADDING / 2, 0.5, 0)
-		barBack.Size = UDim2.new(0, stateColumn.width - ROW_PADDING, 0, BAR_HEIGHT)
-		barBack.Parent = row
-		newRound(barBack)
-		local barFill = Instance.new("Frame")
-		barFill.Name = "Fill"
-		barFill.BackgroundColor3 = BAR_NORMAL_COLOR
-		barFill.BorderSizePixel = 0
-		barFill.Size = UDim2.fromScale(1, 1)
-		barFill.Parent = barBack
-		newRound(barFill)
-		local stateText = newLabel("Respawn", row, TEXT_SIZE, Enum.TextXAlignment.Center)
-		stateText.TextColor3 = DEAD_COLOR
-		stateText.Visible = false
-		stateText.TextScaled = true
-		local stateLimit = Instance.new("UITextSizeConstraint")
-		stateLimit.MaxTextSize = TEXT_SIZE
-		stateLimit.Parent = stateText
-		placeColumn(stateText, offsets, stateColumn)
+		local barBack: Frame? = nil
+		local barFill: Frame? = nil
+		local stateText: TextLabel? = nil
+		local bestTag: TextLabel? = nil
+		local ownMarker: UIStroke? = nil
+		if isResult then
+			bestTag = newLabel("BestTag", row, BEST_TAG_TEXT_SIZE, Enum.TextXAlignment.Left)
+			bestTag.Text = TEXT.BestTag
+			bestTag.TextColor3 = BEST_COLOR
+			bestTag.Position = UDim2.new(0, ROW_PADDING, BEST_TAG_Y, 0)
+			bestTag.Size = UDim2.new(1, -nameRightInset, BEST_TAG_HEIGHT, 0)
+			bestTag.Visible = false
+			local marker = Instance.new("Frame")
+			marker.Name = "OwnMarker"
+			marker.BackgroundTransparency = 1
+			marker.BorderSizePixel = 0
+			marker.Position = UDim2.fromOffset(OWN_MARKER_INSET, OWN_MARKER_INSET)
+			marker.Size = UDim2.new(1, -OWN_MARKER_INSET * 2, 1, -OWN_MARKER_INSET * 2)
+			marker.Parent = row
+			newRound(marker)
+			ownMarker = Instance.new("UIStroke")
+			ownMarker.Color = OWN_STROKE_COLOR
+			ownMarker.Thickness = OWN_MARKER_THICKNESS
+			ownMarker.Enabled = false
+			ownMarker.Parent = marker
+		else
+			local stateColumn = list[1]
+			local back = Instance.new("Frame")
+			back.Name = "BarBack"
+			back.BackgroundColor3 = BAR_BACK_COLOR
+			back.BorderSizePixel = 0
+			back.AnchorPoint = Vector2.new(0, 0.5)
+			back.Position = UDim2.new(1, -(offsets.State :: number) + ROW_PADDING / 2, 0.5, 0)
+			back.Size = UDim2.new(0, stateColumn.width - ROW_PADDING, 0, BAR_HEIGHT)
+			back.Parent = row
+			newRound(back)
+			local fill = Instance.new("Frame")
+			fill.Name = "Fill"
+			fill.BackgroundColor3 = BAR_NORMAL_COLOR
+			fill.BorderSizePixel = 0
+			fill.Size = UDim2.fromScale(1, 1)
+			fill.Parent = back
+			newRound(fill)
+			local text = newLabel("Respawn", row, TEXT_SIZE, Enum.TextXAlignment.Center)
+			text.TextColor3 = DEAD_COLOR
+			text.Visible = false
+			text.TextScaled = true
+			local stateLimit = Instance.new("UITextSizeConstraint")
+			stateLimit.MaxTextSize = TEXT_SIZE
+			stateLimit.Parent = text
+			placeColumn(text, offsets, stateColumn)
+			barBack = back
+			barFill = fill
+			stateText = text
+		end
 
+		-- Wertelabel einer Spalte; Spalten, die es in dieser Variante nicht gibt, bleiben unsichtbar.
 		local function value(id: string): TextLabel
 			local label = newLabel(id, row, TEXT_SIZE, Enum.TextXAlignment.Center)
+			label.Visible = false
 			for _, column in list do
 				if column.id == id then
 					placeColumn(label, offsets, column)
+					label.Visible = true
 				end
 			end
 			return label
@@ -330,11 +430,15 @@ function PlayerStatsTable.new(parent: Instance, showCombat: boolean): TeamTable
 			frame = row,
 			stroke = stroke,
 			name = name,
+			bestTag = bestTag,
+			ownMarker = ownMarker,
 			barBack = barBack,
 			barFill = barFill,
 			stateText = stateText,
 			carried = value("Carried"),
 			deposited = value("Deposited"),
+			collected = value("Collected"),
+			vaultReleased = value("VaultReleased"),
 			deaths = value("Deaths"),
 			knockouts = value("Knockouts"),
 			kicks = value("Kicks"),
@@ -344,19 +448,23 @@ function PlayerStatsTable.new(parent: Instance, showCombat: boolean): TeamTable
 		return gui
 	end
 
-	-- HP bzw. Respawn-Sekunden einer Zeile.
+	-- HP bzw. Respawn-Sekunden einer Zeile (nur Variante Live).
 	local function updateState(gui: RowGui, entry: Entry)
+		local stateText, barBack, barFill = gui.stateText, gui.barBack, gui.barFill
+		if not stateText or not barBack or not barFill then
+			return
+		end
 		local player = entry.player
 		local respawnAt = if player then player:GetAttribute(ATTR_RESPAWN_AT) else nil
 		if type(respawnAt) == "number" then
 			local seconds = math.max(0, math.ceil(respawnAt - workspace:GetServerTimeNow()))
-			gui.stateText.Text = string.format(TEXT.Respawn, seconds)
-			gui.stateText.Visible = true
-			gui.barBack.Visible = false
+			stateText.Text = string.format(TEXT.Respawn, seconds)
+			stateText.Visible = true
+			barBack.Visible = false
 			return
 		end
-		gui.stateText.Visible = false
-		gui.barBack.Visible = true
+		stateText.Visible = false
+		barBack.Visible = true
 		local fraction = 1
 		if player then
 			local character = player.Character
@@ -367,8 +475,8 @@ function PlayerStatsTable.new(parent: Instance, showCombat: boolean): TeamTable
 				fraction = 0
 			end
 		end
-		gui.barFill.Size = UDim2.fromScale(fraction, 1)
-		gui.barFill.BackgroundColor3 = if fraction < HudConfig.Health.LowHealthFraction
+		barFill.Size = UDim2.fromScale(fraction, 1)
+		barFill.BackgroundColor3 = if fraction < HudConfig.Health.LowHealthFraction
 			then BAR_LOW_COLOR
 			else BAR_NORMAL_COLOR
 	end
@@ -377,17 +485,45 @@ function PlayerStatsTable.new(parent: Instance, showCombat: boolean): TeamTable
 
 	local function collect(): { Entry }
 		local entries: { Entry } = {}
-		if not team then
+		local currentTeam = team
+		if not currentTeam then
 			return entries
 		end
+		if isResult then
+			for _, data in resultPlayers do
+				if data.TeamName == currentTeam.Name then
+					local function stat(id: string): number
+						return math.floor(data.Stats[id] or 0)
+					end
+					table.insert(entries, {
+						key = "player:" .. data.UserId,
+						player = nil,
+						userId = data.UserId,
+						name = data.DisplayName,
+						carried = 0,
+						deposited = stat("Deposited"),
+						collected = stat("Collected"),
+						vaultReleased = stat("VaultReleased"),
+						best = data.UserId == resultBest,
+						deaths = stat("Deaths"),
+						knockouts = stat("Knockouts"),
+						kicks = stat("Kicks"),
+					})
+				end
+			end
+		end
 		for _, player in Players:GetPlayers() do
-			if player.Team == team then
+			if not isResult and player.Team == team then
 				table.insert(entries, {
 					key = "player:" .. player.UserId,
 					player = player,
+					userId = player.UserId,
 					name = player.DisplayName,
 					carried = math.max(0, math.floor(readNumber(player, ATTR_CARRIED))),
 					deposited = math.floor(readNumber(player, MatchData.Stats.Attributes.Deposited)),
+					collected = math.floor(readNumber(player, MatchData.Stats.Attributes.Collected)),
+					vaultReleased = math.floor(readNumber(player, MatchData.Stats.Attributes.VaultReleased)),
+					best = false,
 					deaths = math.floor(readNumber(player, MatchData.Stats.Attributes.Deaths)),
 					knockouts = math.floor(readNumber(player, MatchData.Stats.Attributes.Knockouts)),
 					kicks = math.floor(readNumber(player, MatchData.Stats.Attributes.Kicks)),
@@ -418,7 +554,11 @@ function PlayerStatsTable.new(parent: Instance, showCombat: boolean): TeamTable
 		header.BackgroundColor3 = color
 		headerStroke.Enabled = team ~= nil and team == ownTeam
 		teamName.Text = if team then team.Name else TEXT.NoValue
-		teamScore.Text = if team then tostring(math.floor(readNumber(team, ATTR_SCORE))) else TEXT.NoValue
+		if isResult then
+			teamScore.Text = tostring(resultScore)
+		else
+			teamScore.Text = if team then tostring(math.floor(readNumber(team, ATTR_SCORE))) else TEXT.NoValue
+		end
 
 		local entries = collect()
 		currentEntries = entries
@@ -429,10 +569,29 @@ function PlayerStatsTable.new(parent: Instance, showCombat: boolean): TeamTable
 			gui.player = entry.player
 			gui.frame.LayoutOrder = index + 2
 			gui.name.Text = truncateName(entry.name, Config.NameMaxChars)
-			gui.stroke.Enabled = entry.player == Players.LocalPlayer
+			local own = entry.userId ~= nil and entry.userId == Players.LocalPlayer.UserId
+			if isResult then
+				-- Bester Spieler: goldener Rahmen + getoenter Grund + Kennzeichnung; eigene Zeile: weisser Innenrahmen.
+				gui.stroke.Color = BEST_COLOR
+				gui.stroke.Thickness = ResultConfig.BestRowStroke
+				gui.stroke.Enabled = entry.best
+				gui.frame.BackgroundColor3 = if entry.best then BEST_ROW_COLOR else ROW_COLOR
+				gui.frame.BackgroundTransparency = if entry.best then BEST_ROW_TRANSPARENCY else ROW_TRANSPARENCY
+				if gui.ownMarker then
+					gui.ownMarker.Enabled = own
+				end
+				if gui.bestTag then
+					gui.bestTag.Visible = entry.best
+				end
+				gui.name.Size = UDim2.new(1, -nameRightInset, if entry.best then BEST_NAME_HEIGHT else 1, 0)
+			else
+				gui.stroke.Enabled = own
+			end
 			gui.carried.Text = tostring(entry.carried)
 			gui.carried.TextColor3 = if entry.carried >= CrystalData.HeavyCarryThreshold then HEAVY_COLOR else TEXT_COLOR
 			gui.deposited.Text = tostring(entry.deposited)
+			gui.collected.Text = tostring(entry.collected)
+			gui.vaultReleased.Text = tostring(entry.vaultReleased)
 			gui.deaths.Text = tostring(entry.deaths)
 			gui.knockouts.Visible = showCombat
 			gui.kicks.Visible = showCombat
@@ -449,6 +608,9 @@ function PlayerStatsTable.new(parent: Instance, showCombat: boolean): TeamTable
 	end
 
 	local function tick()
+		if isResult then
+			return
+		end
 		for _, entry in currentEntries do
 			local gui = rows[entry.key]
 			if gui then
@@ -465,6 +627,14 @@ function PlayerStatsTable.new(parent: Instance, showCombat: boolean): TeamTable
 		SetTeam = function(newTeam: Team?, newOwnTeam: Team?)
 			team = newTeam
 			ownTeam = newOwnTeam
+			rebuild()
+		end,
+		SetResult = function(newTeam: Team?, newOwnTeam: Team?, score: number, players: { ResultPlayer }, bestUserId: number?)
+			team = newTeam
+			ownTeam = newOwnTeam
+			resultScore = math.floor(score)
+			resultPlayers = players
+			resultBest = bestUserId
 			rebuild()
 		end,
 		Rebuild = rebuild,

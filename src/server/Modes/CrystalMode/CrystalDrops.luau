@@ -109,12 +109,15 @@ local function dropCarried(player: Player, position: Vector3?)
 	local value = player:GetAttribute(ATTR_CARRIED)
 	local carried = if type(value) == "number" then math.floor(value) else 0
 	if carried <= 0 then
+		player:SetAttribute(CrystalData.LostOnDeathAttribute, 0) -- auch 0, damit kein alter Wert stehen bleibt
 		return
 	end
 	player:SetAttribute(ATTR_CARRIED, 0)
 	if not MatchService.isFightPhase() then
+		player:SetAttribute(CrystalData.LostOnDeathAttribute, 0)
 		return -- ausserhalb der Runde ist das Feld leer, nichts zu verteilen
 	end
+	player:SetAttribute(CrystalData.LostOnDeathAttribute, carried)
 	CrystalDrops.spawnDrops(position, carried)
 end
 

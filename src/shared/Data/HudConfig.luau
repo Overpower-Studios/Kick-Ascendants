@@ -23,19 +23,32 @@ export type ScoreboardConfig = {
 	DebugFillRows: number, -- nur Studio: jedes Team mit Platzhalterzeilen auf diese Anzahl auffuellen (0 = aus)
 }
 
-export type MinimapConfig = {
-	ShowArenaShapes: boolean, -- Umrisse der Karte (T-044) unter den Markern
-	ShapeColor: Color3, -- Platzhalter, finale Farbe nach M5
-	ShapeTransparencyLow: number, -- Transparenz auf Hoehe Bounds.Min.Y (dunkel)
-	ShapeTransparencyHigh: number, -- Transparenz auf Hoehe Bounds.Max.Y (hell)
-	MinShapePx: number, -- Mindestgroesse eines Umrisses in px
-	BeaconStrokePx: number, -- Randstaerke der Leuchtfeuer in Teamfarbe
+export type ResultConfig = {
+	TableMaxWidth: number, -- virtuelle px, Gesamtbreite der Tabellen im Ergebnis-Bildschirm im Querformat
+	BestRowStroke: number, -- virtuelle px, Rahmen der Zeile des besten Spielers
+	RowHeight: number, -- virtuelle px, Spielerzeile (hoeher als in der Punktetafel: Platz fuer die Kennzeichnung)
+}
+
+export type RespawnConfig = {
+	DimTransparency: number, -- Transparenz der Abdunkelung waehrend der Wartezeit
+	BarWidth: number, -- virtuelle px
+	BarHeight: number, -- virtuelle px
+	MaxHoldAfterRespawn: number, -- s, so lange bleibt die Anzeige nach Ablauf hoechstens, bis CharacterAdded kommt
+}
+
+export type OverheadConfig = {
+	HealthBarWidth: number, -- Billboard-px
+	HealthBarHeight: number, -- Billboard-px
+	HideAtFullHealth: boolean, -- Leiste bei voller HP ausblenden
+	ShowEnemyHealth: boolean, -- Leiste auch ueber Gegnern (Entscheidung beim Kampf-Feature, U6)
 }
 
 export type HudConfig = {
 	Health: HealthConfig,
 	Scoreboard: ScoreboardConfig,
-	Minimap: MinimapConfig,
+	Result: ResultConfig,
+	Respawn: RespawnConfig,
+	Overhead: OverheadConfig,
 }
 
 local config: HudConfig = {
@@ -59,13 +72,24 @@ local config: HudConfig = {
 		DebugFillRows = 0,
 	},
 
-	Minimap = {
-		ShowArenaShapes = true,
-		ShapeColor = Color3.fromRGB(190, 190, 195),
-		ShapeTransparencyLow = 0.75,
-		ShapeTransparencyHigh = 0.35,
-		MinShapePx = 3,
-		BeaconStrokePx = 1,
+	Result = {
+		TableMaxWidth = 720,
+		BestRowStroke = 3,
+		RowHeight = 32,
+	},
+
+	Respawn = {
+		DimTransparency = 0.55,
+		BarWidth = 280,
+		BarHeight = 10,
+		MaxHoldAfterRespawn = 2,
+	},
+
+	Overhead = {
+		HealthBarWidth = 60,
+		HealthBarHeight = 6,
+		HideAtFullHealth = true,
+		ShowEnemyHealth = false,
 	},
 }
 
