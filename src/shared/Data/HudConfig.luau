@@ -23,9 +23,16 @@ export type ScoreboardConfig = {
 	DebugFillRows: number, -- nur Studio: jedes Team mit Platzhalterzeilen auf diese Anzahl auffuellen (0 = aus)
 }
 
+export type ResultConfig = {
+	TableMaxWidth: number, -- virtuelle px, Gesamtbreite der Tabellen im Ergebnis-Bildschirm im Querformat
+	BestRowStroke: number, -- virtuelle px, Rahmen der Zeile des besten Spielers
+	RowHeight: number, -- virtuelle px, Spielerzeile (hoeher als in der Punktetafel: Platz fuer die Kennzeichnung)
+}
+
 export type HudConfig = {
 	Health: HealthConfig,
 	Scoreboard: ScoreboardConfig,
+	Result: ResultConfig,
 }
 
 local config: HudConfig = {
@@ -47,6 +54,12 @@ local config: HudConfig = {
 		NameMaxChars = 16,
 		ShowCombatColumns = false,
 		DebugFillRows = 0,
+	},
+
+	Result = {
+		TableMaxWidth = 720,
+		BestRowStroke = 3,
+		RowHeight = 32,
 	},
 }
 

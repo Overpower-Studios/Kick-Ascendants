@@ -3,7 +3,10 @@
 -- (und ergänzt fehlende Remotes einzeln), Client wartet darauf.
 -- Neues Remote eintragen: Feld in `RemotesMap` UND Eintrag im Literal unten (PascalCase).
 -- Der Strict-Typecheck meldet es, falls beides auseinanderläuft.
---   MatchEnded      Server -> Client: Ergebnis (Sieger-Team/Unentschieden, Endscores)
+--   MatchEnded      Server -> Client: Ergebnis { winner: string?, scores: { [Teamname]: number }, reason: string,
+--                   players: { { UserId, Name, DisplayName, TeamName: string?, Stats: { [StatId]: number } } }
+--                   (Werte beim Abpfiff, inkl. waehrend des Matches gegangener Spieler),
+--                   best: number? (UserId des besten Spielers, nil = keiner) }
 --   CrystalFeedback Server -> Client: Art (Pickup/Deposit/Dropped/Released) + Menge + Position
 --   VaultAlert      Server -> Team-Clients: eigener Hort nimmt Schaden
 
