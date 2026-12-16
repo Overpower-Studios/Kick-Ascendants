@@ -40,6 +40,17 @@ export type Colors = {
 	SafetyFloor: Color3,
 }
 
+-- Sichtbarer Randschleier (T-042, Platzhalter). Lage kommt aus ArenaConfig, hier nur Optik.
+export type BoundaryVisual = {
+	Enabled: boolean,
+	Segments: number, -- Anzahl senkrechter Wandsegmente (regelmässiges Vieleck)
+	Transparency: number,
+	Color: Color3,
+	ShowCeiling: boolean,
+	Thickness: number, -- Dicke von Wand und Decke in Studs
+	SegmentOverlap: number, -- Studs, die Segmente breiter sind als die Fuge, damit keine Lücke bleibt
+}
+
 export type ArenaLayout = {
 	MirrorPlane: "X" | "Z", -- "X": x -> -x, "Z": z -> -z
 	Teams: { A: TeamInfo, B: TeamInfo },
@@ -57,6 +68,7 @@ export type ArenaLayout = {
 	CenterPieces: { Pillar }?, -- liegen auf der Mittelebene, werden nicht gespiegelt
 	SafetyFloor: SafetyFloor?,
 	Colors: Colors?,
+	BoundaryVisual: BoundaryVisual?, -- fehlt oder Enabled = false: kein Schleier
 	MinObstacleGap: number?, -- Mindestabstand feste Objekte (Quader); Rückfall DefaultMinObstacleGap
 	MinCrystalClearance: number?, -- Mindestabstand Fundort zu festen Objekten; Rückfall DefaultMinCrystalClearance
 }

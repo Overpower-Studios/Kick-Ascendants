@@ -1,6 +1,6 @@
 # T-042: Sichtbarer Randschleier (Platzhalter)
 
-- **Status:** geplant
+- **Status:** umgesetzt
 - **Owner:** Fabian
 - **Branch:** feature/T-042-randschleier-platzhalter
 - **Abhängig von:** T-040 (Ordnerstruktur `Workspace.Arena`, Layout-Daten). Unabhängig von T-011. Der Schleier
@@ -72,10 +72,34 @@ In `src/shared/Data/Arenas/Crosswind.luau`, Abschnitt `BoundaryVisual`:
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien**
+- `src/server/Match/BoundaryVisual.luau` (neu): baut Wand (32 Segmente, Vieleck) und Decke unter `Arena.Boundary`
+- `src/server/Match/ArenaBuilder.luau`: ruft `BoundaryVisual.build` vor `arena.Parent = Workspace` auf
+- `src/shared/Data/Arenas/ArenaLayout.luau` (shared): Typ `BoundaryVisual`, optionales Feld im Layout
+- `src/shared/Data/Arenas/Crosswind.luau` (shared): Abschnitt `BoundaryVisual` (zusätzlich Thickness = 1,
+  SegmentOverlap = 1 als Daten). TestArena setzt das Feld nicht, dort wird nichts gebaut.
+
+**Entscheidung Material:** `SmoothPlastic` (kein ForceField): Transparenz und Farbe exakt steuerbar, keine animierte
+Textur. Kein Screenshot erstellt (siehe unten).
+
+**Test** (Playtest per Studio-MCP, Server-Skript):
+- [x] 32 Wandsegmente + 1 Decke unter `Workspace.Arena.Boundary`.
+- [x] Innenfläche aller Segmente bei horizontal 359,99 bis 360,00 Studs von (0, z 0); Decke bei Y 260, Durchmesser 720.
+- [ ] Sichtprüfung der Fugen aus 20 Studs: nicht geprüft (kein Kamerazugriff). Rechnerisch geschlossen: Segmentbreite
+      71,9 = 2·360·tan(π/32) + 1.
+- [ ] `ArenaConfig.Radius` auf 380: nicht geprüft. Die Änderung an Patricks Datei hat der Auto-Mode-Check
+      blockiert, ich habe sie nicht anders umgangen. Der Builder liest nur `ArenaConfig.Radius − SoftZoneWidth`.
+- [ ] Durchfliegen/Kamera: nicht im Flug geprüft. Alle Teile haben `CanCollide/CanQuery/CanTouch = false`, es gibt
+      keinen Code, der den Schleier liest.
+- [x] Raycast von (0,150,0) nach +X (500 Studs): `nil`. Alle Teile `CanQuery = false`, kein Tag (0 getaggt).
+- [ ] Sichtbarkeit hinter dem Spawn / Screenshot: nicht geprüft.
+- [ ] FPS-Vergleich: nicht gemessen.
+- [x] `Enabled = false` (testweise, danach zurückgesetzt): `Arena` vorhanden, kein `Boundary`.
+- [x] Console: keine neuen Errors/Warnings (nur bekannte: Assistant-Plugin, ContentId 203785492, PlayerModule-Yield).
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- Nicht geprüfte Kriterien (Radius 380, Fugen/Screenshot, Flug/Kamera, FPS) brauchen einen Menschen oder den Reviewer
+  mit Spielersteuerung.
 
 ## Review
 <!-- reviewer -->

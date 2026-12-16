@@ -77,6 +77,17 @@ local layout: ArenaLayout.ArenaLayout = {
 
 	Colors = ArenaLayout.DefaultColors,
 
+	-- Platzhalter-Schleier am Beginn der Randzone (T-042), Werte (P)
+	BoundaryVisual = {
+		Enabled = true,
+		Segments = 32,
+		Transparency = 0.85,
+		Color = Color3.fromRGB(215, 230, 255),
+		ShowCeiling = true,
+		Thickness = 1,
+		SegmentOverlap = 1,
+	},
+
 	-- Prüfwerte des ArenaBuilder (ArenaValidator)
 	MinObstacleGap = 25, -- Studs -- Tuning (P)
 	MinCrystalClearance = 6, -- Studs (Einsammel-Radius 4 + 2) -- Tuning (P)
