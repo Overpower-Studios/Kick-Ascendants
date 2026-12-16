@@ -12,7 +12,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local MatchData = require(Shared.Data.Match)
-local TestArena = require(Shared.Data.Arenas.TestArena)
+local ActiveArena = require(Shared.Data.Arenas.Active)
 
 export type Phase = "Waiting" | "Countdown" | "Running" | "SuddenDeath" | "Ended"
 export type TimeUpResult = "Ended" | "SuddenDeath"
@@ -83,7 +83,7 @@ end
 
 -- Team-Objekte aus den Arena-Daten (einzige Definition von Name/Farbe).
 local function createTeams()
-	for _, info in { TestArena.Teams.A, TestArena.Teams.B } do
+	for _, info in { ActiveArena.Teams.A, ActiveArena.Teams.B } do
 		local team = Instance.new("Team")
 		team.Name = info.Name
 		team.TeamColor = BrickColor.new(info.Color)

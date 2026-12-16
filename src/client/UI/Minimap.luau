@@ -12,7 +12,7 @@ local Teams = game:GetService("Teams")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrystalData = require(Shared.Data.CrystalMode)
-local TestArena = require(Shared.Data.Arenas.TestArena)
+local ActiveArena = require(Shared.Data.Arenas.Active)
 
 local TAG_CRYSTAL = "Crystal"
 local TAG_VAULT = "Vault"
@@ -78,7 +78,7 @@ local connections: { RBXScriptConnection } = {}
 local gui: ScreenGui? = nil
 local mapFrame: Frame? = nil
 
-local bounds = TestArena.Bounds
+local bounds = ActiveArena.Bounds
 local minX = bounds.Min.X - MAP_PADDING
 local maxX = bounds.Max.X + MAP_PADDING
 local minZ = bounds.Min.Z - MAP_PADDING

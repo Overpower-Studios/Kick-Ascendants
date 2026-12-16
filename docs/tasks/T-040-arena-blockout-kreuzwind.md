@@ -1,6 +1,6 @@
 # T-040: Graybox-Blockout der Arena „Kreuzwind“
 
-- **Status:** geplant
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-040-arena-blockout-kreuzwind
 - **Abhängig von:** – (baut auf T-016 ArenaBuilder und T-017 MatchService auf, beide gemerged)
@@ -119,10 +119,100 @@ In `src/shared/Data/Arenas/Crosswind.luau` (alle: Annahmen des Planners, P), vol
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Geänderte Dateien**
+- Neu (shared): `src/shared/Data/Teams.luau`, `src/shared/Data/Arenas/ArenaLayout.luau` (Typ `ArenaLayout`, `Pillar`,
+  `Colors`, plus `DefaultColors` als Rückfall für Layouts ohne `Colors`, z. B. TestArena), `Arenas/Crosswind.luau`,
+  `Arenas/Active.luau`.
+- Geändert (shared): `Arenas/TestArena.luau` (Typen aus `ArenaLayout`, `Teams = Teams`).
+- `src/server/Match/ArenaBuilder.luau` (Ordner `Geometry` statt `Islands`, Pfeiler, Mittelstücke, Sicherheitsboden,
+  Tag `ArenaSolid`, Farben aus Daten). Nur `require`/Variablenname: `MatchService`, `CrystalDrops`, `CrystalHud`, `Minimap`
+  (Variable heisst jetzt `ActiveArena`).
+- Spawn-Plattformen bleiben in `Workspace.Arena.Spawns` (Attribut `Team`) und tragen zusätzlich `ArenaSolid`, wie im
+  Umfang verlangt; sie liegen deshalb nicht in `Geometry`.
+
+**Test** (Studio-Playtest, 1 Spieler, Server-Command per MCP):
+- 2 Spawns, 2 Horte (Tag `Vault`), 50 `CrystalSpawn`, Ordner `Geometry`: erfüllt. `ArenaSolid` gesamt 23 = 8 Inseln,
+  8 Pfeiler + 2 Hochwarte-Plattformen, Achsturm + Plattform, Sicherheitsboden, 2 Spawns: erfüllt.
+- Spiegelung: alle `_A_`-Teile in Geometry und CrystalSpawns haben `_B_`-Gegenstück, max. Abweichung 0, nichts fehlt.
+  Achsturm einmal, bei x = 0: erfüllt.
+- Spawn: Spieler im Team Rot bei (−300, 113.5, 0), Blick +X (zur Mitte). Spawn zu Spawn 600, Hort zu Hort 500: erfüllt.
+- Hochwarte-Plattform Oberkante 226, Achsturm-Plattform Oberkante 232, Sicherheitsboden Oberkante 21: per Masse geprüft.
+- Umschalten `Active` auf TestArena: 50 Fundorte, 14 `ArenaSolid` (12 Inseln + 2 Spawns), Hort-Abstand 336 (wie T-016),
+  Spawn (−150, 100, 0): erfüllt. Danach zurückgestellt auf Crosswind.
+- Console: keine Errors durch diese Änderung. Vorhandene Meldungen: „Infinite yield … PlayerModule“ (MovementState) und
+  „ContentId … Asset type does not match“, nicht aus T-040.
+- **Nicht geprüft** (braucht manuelles Fliegen): Flugzeit 7–10 s, Weg Spawn → Hort ohne Flug, Sturz-Tempo von der
+  Hochwarte (95 Studs/s), Einsammeln aller 50 Kristalle im Flug, Fall auf den Sicherheitsboden, Minimap (Marker/Bounds,
+  Device-Emulator), Kamera am Pfeiler, Ändern einer Position in `Crosswind.luau` (nur indirekt über den Active-Wechsel
+  gezeigt).
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- Der Pfeiler-Fuss `Position` und `Height` sind in `Pillar` getrennt statt Y-Bereich von/bis; bei T-041 beachten.
+- Die Spawn-Plattformen liegen in `Spawns`, nicht in `Geometry` (siehe oben). Raycasts gegen `ArenaSolid` per Tag
+  funktionieren trotzdem, nur `Geometry:GetChildren()` enthält sie nicht.
 
-## Review
+## Review (2026-12-16)
 <!-- reviewer -->
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff plan/arena...HEAD` (alle 11 Dateien), Playtest per Studio-MCP (1 Spieler, Server- und Client-Abfragen,
+Teleport-Tests, Screenshot). Rojo-Stand in Studio = Branch (Active → Crosswind, ArenaLayout vorhanden).
+
+### Akzeptanzkriterien
+- Zählung: **erfüllt.** 2 Spawns (`Team` Rot/Blau), 2 `Vault` in Teamfarbe, 50 `CrystalSpawn`, Ordner `Geometry`.
+  `ArenaSolid` = 23: in `Geometry` 21 (8 Inseln, 8 Pfeiler, 2 Hochwarte-Plattformen, Achsturm + Plattform,
+  Sicherheitsboden), dazu 2 Spawn-Plattformen in `Spawns`. Das Kriterium nennt die Spawn-Plattformen „in Geometry“,
+  der Umfang verlangt ausdrücklich, sie in `Spawns` zu lassen. Die Umsetzung folgt dem Umfang, das ist richtig (K5).
+- Spiegelung: **erfüllt.** Alle `_A_`-Teile in Geometry und CrystalSpawns haben ein `_B_`-Gegenstück, max. Abweichung
+  0 (Position und Grösse), nichts fehlt. Spawns ±300, Horte ±250. Achsturm genau einmal, bei x = 0.
+- Spawn/Abstände: **erfüllt.** Spieler (Team Rot) bei (−300, 113,5, 0), Blick +X zur Mitte. Spawn–Spawn 600,
+  Hort–Hort 500.
+- Flugzeit 7–10 s: **nicht prüfbar** (manuelles Fliegen). Rechnerisch: Inselkante zu Inselkante 420 Studs bei
+  BaseSpeed 60 → 7,0 s, Hortmitte zu Hortmitte 8,3 s. Liegt am unteren Rand, vor Merge einmal per Hand fliegen.
+- Spawn → Hort ohne Flug: **nicht prüfbar** (manuell). Rechnerisch plausibel: Segeln 20/−12, von der Kante x = −290
+  bis Oberkante 72 ca. 63 Studs waagrecht → Landung bei x ≈ −227 auf der Hortinsel (−290 … −210).
+- Hochwarte: **teilweise erfüllt.** Landen auf der Plattform per Teleport geprüft (Stand HRP Y 229, Zustand Running,
+  Oberkante 226). Sturz-Tempo ≥ 95 vor Y 120: nicht prüfbar (manuell; MaxDiveSpeed 100, Fallhöhe 106).
+- Kristalle: **teilweise erfüllt.** Landen auf Deckungsinsel Süd sammelt den Deckungs-Kristall (0 → 1). Teleport an
+  Höhenkristall, Steilreihe, Scheitelreihe: Zähler auf 6, 44 Kristalle übrig. Volle Runde (25 im Flug) nicht geprüft.
+- Sicherheitsboden: **erfüllt.** Teleport unter die Inseln (−200, 45, 120): nach 2 s HRP auf Y 24 (Füsse ≈ 21),
+  Zustand Running, Health 100, kein Endlosfall.
+- Minimap: **erfüllt** (Desktop). Gezielt geprüft, weil der Implementer 0 Marker fand: `PlayerGui.Minimap.Map`
+  254 × 127 px (Seitenverhältnis 680 : 340 = Bounds + Rand, korrekt), 50 Kristall-Marker sichtbar, beide Horte
+  bei u = 0,132 / 0,868 (= (∓250 + 340) / 680), kein Marker ausserhalb 0..1. Screenshot: keine Überlappung mit
+  Timer/Scores/Overlay/Leisten. Device-Emulator Phone quer: **nicht prüfbar** per MCP.
+- Kamera am Pfeiler: **nicht prüfbar** (Sichtprüfung im Flug).
+- Umschalten auf TestArena: **nicht selbst geprüft** (bräuchte Codeänderung; Reviewer ändert keinen Code).
+  Implementer meldet 50 Fundorte, 14 Solids, Hort-Abstand 336, Spawn (−150, 100, 0). Code-Lesung bestätigt: alle
+  neuen Felder optional, Farben fallen auf `DefaultColors` (= altes `ISLAND_COLOR`) zurück.
+- Position in Crosswind ändern: **erfüllt per Code-Lesung.** Builder liest alle Positionen/Farben aus `ActiveArena`
+  (Ausnahme K3).
+- Console: **erfüllt.** Keine Errors/Warnings aus T-040. Vorhanden und älter: „Infinite yield … PlayerModule“
+  (MovementState:151), „ContentId 203785492 … Asset type does not match“, Assistant-Plugin-Hinweis.
+
+Regeln: `--!strict` in allen neuen Modulen, Services via `GetService`, keine deprecated APIs, kein `wait/spawn`,
+keine Remotes betroffen, keine neuen Connections (keine Leaks). Ownership: nur Fabians Bereiche plus `src/shared/`
+(im PR-Text erwähnen). Kein Movement-/Camera-Code, `ArenaConfig` unberührt. IP: nur eigene Namen (Kreuzwind,
+Hochwarte, Achsturm …), keine Original-Inhalte.
+
+### Mängel
+**kritisch:** keine
+
+**wichtig:** keine
+
+**klein:**
+- K1 `src/shared/Data/Arenas/ArenaLayout.luau` – nicht im Task geplant. Sinnvoll (gemeinsamer Typ ohne zirkuläres
+  require zwischen TestArena/Crosswind), kein echter Scope-Zuwachs. – Im PR-Text als neue Shared-Datei nennen.
+- K2 `src/shared/Data/Arenas/ArenaLayout.luau:62-66` und `Crosswind.luau:78-82` – identische Farbwerte an zwei Stellen.
+  – Crosswind setzt `Colors = ArenaLayout.DefaultColors`, oder TestArena bekommt eigene `Colors` und der Rückfall entfällt.
+- K3 `src/server/Match/ArenaBuilder.luau:241` – Sicherheitsboden-X/Z fest `0, …, 0` im Builder (Kriterium „Builder
+  enthält keine Positionswerte“). Fachlich korrekt (Arena-Mitte), aber implizit. – `SafetyFloor.Position` in die Daten
+  oder Mitte aus `Bounds` ableiten; spätestens mit T-041/T-045.
+- K4 `src/server/Match/ArenaBuilder.luau:235` – Mittelstücke werden nicht auf Lage auf der Mittelebene geprüft
+  (`mirror(p) == p`). – In T-041 als Prüfung aufnehmen.
+- K5 Task-Text – Akzeptanzkriterium 1 und Umfang widersprechen sich bei den Spawn-Plattformen (Geometry vs. Spawns).
+  – Planner: Kriterium auf „Tag `ArenaSolid`, Spawns bleiben in `Spawns`“ korrigieren.
+
+### Vor Merge manuell prüfen (Mensch, ca. 5 min)
+Flugzeit Hort → Hort (rechnerisch knapp 7 s), Sturz von der Hochwarte (≥ 95 Studs/s vor Y 120), Kamera eng am
+Pfeiler, Minimap im Device-Emulator Phone quer.

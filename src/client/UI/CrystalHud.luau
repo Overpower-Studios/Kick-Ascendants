@@ -14,7 +14,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrystalData = require(Shared.Data.CrystalMode)
 local HudConfig = require(Shared.Data.HudConfig)
 local MatchData = require(Shared.Data.Match)
-local TestArena = require(Shared.Data.Arenas.TestArena)
+local ActiveArena = require(Shared.Data.Arenas.Active)
 local Remotes = require(Shared.Remotes)
 
 local ATTR_TIME_LEFT = "MatchTimeLeft"
@@ -178,7 +178,7 @@ end
 
 -- Teamfarbe aus den Arena-Daten (Roblox rundet TeamColor auf BrickColor), Rueckfall auf TeamColor.
 local function teamColor(team: Team): Color3
-	for _, info in { TestArena.Teams.A, TestArena.Teams.B } do
+	for _, info in { ActiveArena.Teams.A, ActiveArena.Teams.B } do
 		if info.Name == team.Name then
 			return info.Color
 		end
