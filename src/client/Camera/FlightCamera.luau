@@ -13,6 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = game:GetService("ReplicatedStorage").Shared
 local CameraConfig = require(Shared.Data.CameraConfig)
 local FlightConfig = require(Shared.Data.FlightConfig)
+local FlightInput = require(script.Parent.Parent.Movement.FlightInput)
 
 local BINDING_NAME = "KickAscendantsFlightCamera"
 -- Numerische Schwelle (kein Balancing-Wert)
@@ -95,7 +96,7 @@ local function setCharacterHidden(current: Session, hidden: boolean)
 	end
 end
 
-local function update(_dt: number)
+local function update(dt: number)
 	local current = active
 	local camera = workspace.CurrentCamera
 	if current == nil or camera == nil then
@@ -120,6 +121,12 @@ local function update(_dt: number)
 			local delta = UserInputService:GetMouseDelta()
 			-- Mausdelta nach rechts/unten ist positiv; Blick nach unten = negativer Pitch.
 			addLook(current, delta.X * CameraConfig.MouseSensitivity, -delta.Y * CameraConfig.MouseSensitivity)
+		end
+		-- Rechter Stick (T-008): Auslenkung (nach Totzone, Laenge <= 1) x GamepadTurnSpeed x dt; Stick rechts = Yaw +,
+		-- Stick oben = Pitch + (Blick nach oben). Entspricht AddRotation. Gilt auch in settleFrames (kein Zeigersprung).
+		local stick = FlightInput.GetCameraStick()
+		if stick ~= Vector2.zero then
+			addLook(current, stick.X * CameraConfig.GamepadTurnSpeed * dt, stick.Y * CameraConfig.GamepadTurnSpeed * dt)
 		end
 	end
 
