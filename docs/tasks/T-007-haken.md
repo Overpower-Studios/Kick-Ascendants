@@ -1,6 +1,6 @@
 # T-007: Haken (Ausweich-Dash) in allen Zuständen
 
-- **Status:** umgesetzt
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-007-haken
 - **Abhängig von:** T-004 (Zusammenspiel mit Schub-Zustand; bringt T-104/T-105 mit)
@@ -482,3 +482,67 @@ Die Reihenfolge stimmt: `MovementState.setState` ruft `GroundMovement.Enter` **v
 - R2-2 bis R2-6 sind optional, R2-3 spätestens mit T-008.
 - M4 und Annahme 11 sind entschieden (Patrick: nur Ausweichmanöver, `ForwardFactor` = 0). Offen ist nur noch K2 (Gleitbewegung im Segelabstieg) beim Planner.
 - Vor der Freigabe des PRs ist ein Playtest nötig, mit den Prüfschritten 1–25, besonders 5, 22 und 23 (Bodenkraft).
+
+### Review Runde 3 (2026-12-16)
+Urteil: **FREIGEGEBEN** (mit Auflagen, siehe unten)
+
+Geprüft: Commits da7cac0 und 007b8fa gegen 69a7b1b, also `Boost`, `Dash`, `GroundMovement`, `FlightConfig` und die Task-Datei. Es gab wieder
+**kein Studio-MCP** und keinen Playtest, alle Urteile sind statisch. `rojo build -o .../scratchpad/t007r3.rbxlx` läuft ohne Fehler durch.
+`LimitSpeed` wird nirgends mehr verwendet.
+
+#### Mängel aus Runde 2
+| # | Stand | Begründung |
+|---|---|---|
+| R2-1 | behoben | `GroundMovement.SetExitRate` (`GroundMovement.luau:420`) setzt nur `exitRate`. Betrag und `AssemblyLinearVelocity` bleiben (F22). Aufruf in `Boost.luau:383`, nach `GroundMovement.Enter` (dort war `setState` schon in Runde 2 in der richtigen Reihenfolge). Rechnung: 140 → 16 mit 450 dauert 0,28 s, ≈ 21 Studs. 450 < 600, also kein Treffer im Sprung-Zähler. |
+| R2-2 | behoben | Der Assert erlaubt nur 0 oder 1, der Config-Kommentar beschreibt den Wert als Schalter. Patrick hat 0 bestätigt. |
+| R2-3 | behoben | `Dash.InputDeadzone` (0,3, Assert (0, 1)) in `Dash.luau:109` und `:147`. Bei Tastatur unverändert. |
+| R2-4 | behoben | Die Prüfschritte 2, 16 und 24 sagen jetzt „D nur mit Q antippen, W gehalten“. |
+| R2-5 | behoben | `lastEndedBeforeSpend` (`Boost.luau:274`, `:284`). Bei Kosten 0 passiert weder Abzug noch Rücknahme, also kein Effekt. |
+| R2-6 | behoben | Annahme 11 nennt +4–7 % schräg. |
+| K2 | entschieden (Orchestrator) | Die Gleitbewegung pausiert in der Impulsphase. Prüfschritt 7 und Annahme 12 passen dazu. |
+
+#### Geprüfte Schwerpunkte
+- **M1 hält weiterhin.**
+  - Landen im Haken setzt `carry.fast = true`. Ein Schub im Auslauf nimmt deshalb `before = min(before, carry.limit)`.
+  - `carry.limit` = max(60 + gemerkter Schwung, 16), also ≤ ≈ 96. Der Schub startet damit mit `max(110, …)` = 110.
+  - Sein `SetImpulse` setzt `exitRate = nil`. Danach baut er wie jeder Boden-Schub mit `OverspeedDecel` 100 ab.
+  - Boden-Haken plus Schub und Segelabstieg plus Schub sind gegenüber Runde 2 unverändert, also weiter in Ordnung.
+- **`SetExitRate` und die T-105-Logik:**
+  - Überschuss-Abbau: Im Zweig `speed > walk` gilt `exitRate` statt `OverspeedDecel`. Unter Lauftempo setzt der Zweig `exitRate = nil`, die Rate kann also nicht hängen bleiben.
+  - Blockade: Sie greift unverändert. Das begrenzte Soll fällt unter Lauftempo, damit endet die Rate.
+  - Zurückgesetzt wird die Rate bei `Enter`, `Exit`, `Reset`, `ApplyImpulse`, `SetImpulse` und bei Sitzen/Ragdoll.
+  - M3: Die erhöhte Kraft greift nur bei Ist ≥ Soll. Nach der Landung bremst sie, beim Schieben gilt `Walk.MaxForce`.
+- **Keine neuen Exploits und keine Regressionen gefunden.**
+  - Geprüft: Landen und Aufsetzen aus Flug und Segelabstieg im Haken, danach Schub bzw. Abheben (`carry.fast` mit 450).
+  - Haken-Spam mit Totzone.
+  - Abgelehnter Haken bei Kosten > 0.
+  - Flug-, Schub- und Kehre-Pfade sind gegenüber Runde 2 nicht angefasst.
+  - A1, W2–W5, K1, das T-103-Ausklinken, die T-105-Bodenlogik (außer der bekannten Kraftzeile aus M3 und der neuen Rate) sowie die T-004- und T-006-Regeln sind unverändert.
+- **Prüfschritte:** Die Rechnungen stimmen.
+  - 2: 0,36 s und 82,5.
+  - 16: 82,5 / 78 / 74.
+  - 19–21: 110, ≤ 115, ≈ 125 bzw. ≈ 164 Studs.
+  - 22: ≈ 21 Studs in ≤ 0,35 s, ohne Sprung.
+  - 24: 39 Studs/s vorwärts, 49 seitlich, 63–64 schräg.
+- **Konventionen, Ownership, IP:**
+  - Es wurden nur Patricks Bereiche und `src/shared` geändert. Für den PR notiert sind `InputDeadzone`, die Bedeutung von `ForwardFactor` und `ExitForceHeadroom`.
+  - `--!strict` ist gesetzt, es gibt keine Magic Numbers.
+  - Es kommen keine Original-Namen vor.
+
+#### Restliche Punkte (nicht blockierend)
+- **R3-1 (Kosmetisch / Risiko):** `Boost.luau:377-384`. Das Haken-Fenster (`dashTailUntil`, 0,2 s + Speed/450 ≈ 0,51 s) gilt ab dem Haken-Start, auch wenn der Auslauf schon fertig ist.
+  - Landet man in diesem Fenster mit normalem Flugtempo (z. B. 60 bzw. 82,5 mit Schwung), baut das Bodentempo mit 450 statt mit 100 ab. Der Landeschwung ist dann nach ≈ 0,1–0,15 s weg statt nach ≈ 0,5 s.
+  - Das ist nie ein Gewinn, nur etwas strenger. Gegen das Haken-Fenster sehr kurz vor dem Aufsetzen ist es kaum zu unterscheiden.
+  - Optional: das Fenster am tatsächlichen Auslauf-Ende festmachen (`FlightController.GetDashHeldSpeed() ~= nil` beim Landen).
+- **R3-2 (Kosmetisch):** Die Kopfzeile der Task-Datei stand nach Runde 2 schon auf `umgesetzt`. Bei FREIGEGEBEN ist das jetzt `freigegeben`.
+
+#### Auflagen
+1. **Playtest vor dem Merge**, mit den Prüfschritten 1–25. Bisher ist kein Kriterium im Spiel geprüft. Besonders wichtig sind:
+   - 5 und 23: Reicht die Bodenkraft für ≤ 0,35 s Auslauf, ohne dass Gegner oder Teile geschoben werden (M3)?
+   - 22: Landen im Haken ohne Tempo-Sprung.
+   - 19–21: Haken plus Schub.
+   - „Keine Errors/Warnings“.
+   - Schlägt 5 oder 23 fehl, gehen `Walk.ExitForceHeadroom` bzw. `Walk.MaxForce` an den Planner.
+2. Den PR-Text mit den Shared-Änderungen in `FlightConfig` (siehe „Hinweise für den PR-Text“) und der Zeile in `init.client.luau` (außerhalb der Ownership-Liste) erstellen.
+3. Merge-Reihenfolge: zuerst T-004 und T-006, dann T-007 (gestapelt).
+4. Die GDD-Nachträge aus den Notizen für den Planner einpflegen: F25-Ergänzungen, M4 „nur Ausweichmanöver“ und K2 „Gleitbewegung pausiert“.
