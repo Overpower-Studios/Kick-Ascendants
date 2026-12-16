@@ -1,6 +1,6 @@
 # T-011: Weiche Arena-Grenzen (Client)
 
-- **Status:** umgesetzt
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-011-arena-grenzen
 - **Abhängig von:** T-004 (Schub-Test; bringt T-101–T-106 mit)
@@ -123,4 +123,89 @@ Alle Kriterien: **nicht im Spiel geprüft** (kein Studio-MCP). Statische Herleit
 - Optionale sichtbare Grenz-Visualisierung (Debug) nicht gebaut.
 
 ## Review
-<!-- reviewer -->
+
+### Review Runde 1 (2026-12-16)
+Urteil: **ÄNDERUNGEN NÖTIG**
+
+Geprüft: `git diff 583afa9 0ac786d` (ArenaBounds.luau neu, FlightController.luau, ArenaConfig.luau, Task-Datei).
+`rojo build -o …/scratchpad/t011r.rbxlx` lief fehlerfrei durch. Es gibt kein Studio-MCP, deshalb habe ich **keinen
+Playtest** gemacht. Die Dynamik habe ich radial (1D) Frame für Frame nachgerechnet, mit einer awk-Simulation von
+Rampe, Rückdruck, Schwung-Deckel und Ausflug-Deckel inkl. `previous − A·dt`-Untergrenze, dt = 1/60.
+
+#### Akzeptanzkriterien
+Im Spiel konnte ich kein Kriterium prüfen. Die Einschätzung unten ist statisch bzw. aus der Simulation.
+| # | Kriterium | Ergebnis |
+|---|---|---|
+| 1 | Oben ≤ 305 | Statisch erfüllt. Der Ausflug-Deckel hält die Steig-Komponente auf v_max(s) (Simulation: max. Tiefe 40,3 → Höhe ≈ 300,3). |
+| 2 | Schub 110 seitlich ≤ 415 | Statisch erfüllt (Simulation: 40,3 Studs Tiefe, auch ohne das Zurückschreiben in `override.velocity`). |
+| 3 | Schwung + Schub 115 ≤ 415 | Statisch erfüllt. Selbst 150 (`AbsoluteMaxSpeed`) als Dauer-Override ab Zonenbeginn bleibt bei 40,3. |
+| 4 | Segelabstieg ≤ 405 | Statisch erfüllt (Segel- und Sturz-Ziele bleiben unter v_max, sonst greift der Deckel). |
+| 5 | Unten kein Rückdruck, Landen + Bodengang | Statisch erfüllt (`depths` kennt nur Seite und oben, `Ground` ruft `Apply` nicht auf). |
+| 6 | Sprung-Zähler 0 | Für die Tests der Kriterienliste statisch erfüllt (Spitze ≤ 360 bzw. 171 + 360 gegenläufig). **Nicht erfüllt** für Prüfschritt 5 (Haken), siehe W1. |
+| 7 | Loslassen → treibt zurück | Im Wesentlichen erfüllt. Ausnahme: In den ersten ≈ 2,2 Studs der Zone ist `CoastDecel` (20) stärker als A·s/W, dort kriecht der Spieler nur (≈ 0,15 Studs/s), siehe K1. |
+| 8 | Ausserhalb der Zone unverändert | Erfüllt. `Apply` kehrt ausserhalb sofort mit unverändertem Vektor zurück, sonst ist der Diff in `step()` leer. |
+| 9 | Bodengang ohne Rückdruck | Erfüllt (`step()` endet bei `not current.active` vor dem Aufruf, `Ground` steht nicht in `PUSHBACK_LABELS`). |
+| 10 | Kein Tod/HP | Erfüllt (kein Schadens-/Health-Code). |
+| 11 | Console sauber | Nicht prüfbar. Kein neues `warn`/`print`, der Build ist ok. |
+
+#### Schwerpunkte (Ergebnis)
+- **Zurückschreiben in `override.velocity`** (FlightController.luau:407–412): Ich habe keine schädliche Nebenwirkung gefunden.
+  Das Override-Ende (`expiresAt`), `endRate`, `hold`/`endExcess`, `keepRate`/`heldSpeed`, `GetHeldMomentum`,
+  `GetDashHeldSpeed` sowie die Boost-/Dash-Merker (`lastStored`, `tailUntil`) lesen `override.velocity` nicht. Die Kehre mit
+  Schub übernimmt `override.velocity` als `pendingInstant` und dreht jetzt konsistent das bereits gebremste Tempo. Der Auslauf
+  startet stetig ab dem gebremsten Tempo. Ist der Override in diesem Frame abgelaufen, ist das lokale `override` schon nil, es wird
+  also nichts geschrieben. Bei der Bremse ist der Override vorher gelöscht.
+- **Formel v_max(s) = √(A·(W² − s²)/W):** Sie ist korrekt (½v² = ∫ₛᵂ A·x/W dx). Bei s = 0 ergibt sie √(A·W) = 120. Wegen der Untergrenze
+  `previous·r − A·dt` bremst der Deckel höchstens mit A. Ab Zonenbeginn wird damit jedes Eintrittstempo bis √(2·A·W) ≈ 169,7
+  abgefangen. Die Klemme liegt bei 150, die Grenze hält also für Schub-/Haken-Ketten, Auslauf- und Segel-Ziele. Bei
+  Diskretisierung mit 60 FPS beträgt der Überschuss < 0,3 Studs. Bei Framezeit 0,1 s sind es ≈ 3 Studs, bei 0,5 s ≈ 14 Studs (K3). Teleport oder Respawn
+  ausserhalb: Im Flug wirken voller Rückdruck und Auswärts-Deckel 0, der Spieler kommt zurück. Im `Ground` passiert nichts, das ist so beabsichtigt.
+- **Zentrum:** `radialOf` liefert unter 1e-3 einen Nullvektor, die Seitentiefe ist dort 0. Es gibt keine Division durch null.
+- **Ground:** Landen ausserhalb wirkt nicht. Beim Abheben ausserhalb greift im ersten Flug-Frame voller Rückdruck (stetig, Takeoff-Rate 171).
+- **Exploits:** Abstossen bringt höchstens das Grundtempo, Rückdruck erzeugt keinen Überschuss (Schwung-Deckel). Entlangfliegen: siehe K4.
+- **PushbackAcceleration 320 → 360:** Der Task schreibt den Wert vor (Balancing-Tabelle, Herleitung 120 ≥ 115), ebenso das GDD. Der Wert wird nur in
+  ArenaBounds gelesen, Fabians Dateien bleiben unberührt. Der veraltete Kommentar in `TestArena.luau` („Y 10-300“) wird laut Task nur im PR erwähnt.
+- **Unverändert:** Der Diff berührt ausser dem neuen Block in `step()` und der Overlay-Zeile nichts. Keine Werte in FlightConfig sind geändert,
+  `Dash.ForwardFactor` bleibt 0. A1, W2–W5, K1, T-103, T-105 und die Regeln aus T-004/T-006/T-007 sind im Code nicht angefasst.
+- **Konventionen:** `--!strict`, Services per `GetService`, keine Magic Numbers (`DIRECTION_EPSILON` ist eine numerische Schwelle), keine neuen
+  Connections, Ownership eingehalten (Patrick-Bereich + shared nach Task). Neue Remotes gibt es nicht. Keine IP-Treffer.
+
+#### Mängel
+**Kritisch:** keine.
+
+**Wichtig**
+- **W1 – Sprung-Zähler: Der Haken-Auslauf und der Rückdruck addieren sich über 600.** ArenaBounds.luau:84–88 addiert den Rückdruck
+  bedingungslos zu der Änderung, die der Frame schon hatte. Endet ein Haken nach aussen in der Zone, bremst der Auslauf mit `Dash.EndDecel` = 450
+  die Auswärtskomponente nach innen. Dazu kommt Rückdruck 360·s/W in dieselbe Richtung. Ab s > 16,7 Studs sind das über 600. In der Simulation
+  (80 Studs/s aussen bei s = 25, Auslauf auf 0) ergab das 7 gezählte Frames mit einer Spitze von 717 Studs/s². Das betrifft Prüfschritt 5 (Haken nach aussen, bei
+  ForwardFactor 0 seitlich oder rückwärts leicht möglich), den Haken im Segelabstieg (keepRate, 450) und den schnellen Boden-Schub-Übertrag
+  (`max(rate, Dash.EndDecel)`, Boost.luau:396). Das GDD (GDD.md:33) nennt 171 + 360 ≈ 530 als höchste reguläre Rate. Die Notiz für den Planner
+  (Task:122) nennt nur die Bremse (240 + 360 ≤ 600, Simulation 540) und übersieht den Haken.
+  *Lösung:* Den Rückdruck um die Einwärtsänderung kürzen, die der Frame schon hat, z. B. je Achse
+  `push = max(0, a·dt − max(0, −(velocity − previous):Dot(radial)))` (oben analog mit Y). Dann ist die Einwärtsänderung pro Frame
+  `max(Quelle, a·dt)` ≤ 450. Die Halte-Garantie bleibt, weil die Verzögerung weiter ≥ A·s/W ist und der Ausflug-Deckel unverändert bleibt.
+  Danach Prüfschritt 12 und die Planner-Notiz korrigieren.
+- **W2 – Ungedämpftes Pendeln bei gehaltener Eingabe nach aussen.** ArenaBounds.luau:84–92: Rampe (171 nach aussen) und linearer
+  Rückdruck (9·s nach innen) bilden eine Feder ohne Dämpfung. Der Schwung-Deckel dämpft nicht, weil er nur über max(|v|, 60) greift. Hält man W gegen die Grenze, pendelt der Spieler
+  dauerhaft zwischen Abstand ≈ 360 und ≈ 398. Er fliegt dabei mit bis zu 60 Studs/s wieder nach innen, die Periode beträgt ≈ 2,1 s (Simulation: die letzten 3 s
+  zwischen s = 0,0 und 38,1). Das widerspricht „sanft zurückgedrückt“ (GDD.md:218) und der Erwartung „Stopp bei Abstand ≈ 400“ in Prüfschritt 2
+  (Task:99). Die Kriterien (≤ 415) verletzt es nicht, aber es fühlt sich wie ein Gummiband an.
+  *Lösung:* Den Rückdruck bei schon einwärts gerichteter Bewegung (v·r ≤ 0, bzw. v.Y ≤ 0 oben) begrenzen, z. B. nur bis zu einer
+  Rückdrift-Geschwindigkeit (neuer Wert in `ArenaConfig`, Planner) oder per Dämpfungsterm. Der Spieler kommt dann an der Gleichgewichtslage
+  (Rampe = Rückdruck) zur Ruhe, und ohne Eingabe gibt es weiterhin die Rückdrift (Kriterium 7). Den Wert mit Patrick/Planner abstimmen.
+
+**Kosmetisch**
+- **K1 – Prüfanleitung ungenau.** Task:109 (Schritt 12): „typisch ≤ 360–500“ stimmt nicht (Haken ≈ 720, Bremse ≈ 540; nach W1 neu angeben).
+  Task:104/107 (Schritte 7, 10): Im Bodengang zeigt das Overlay keine Randzone-Zeile, `momentumText` gibt es nur in Flug-Zuständen
+  (FlightController.luau:207–221). Erwartung deshalb „keine Randzone-Zeile“ statt `Randzone: nein`. Task:99 (Schritt 2): siehe W2. Task:105
+  (Schritt 8): Hinweis ergänzen, dass man tief in der Zone loslassen soll (in den ersten ≈ 2,2 Studs kriecht man wegen CoastDecel 20 > A·s/W nur).
+- **K2 – Die Halte-Garantie hängt still an `AbsoluteMaxSpeed`.** ArenaBounds.luau:24–30: Der Deckel hält nur bei Eintrittstempo ≤ √(2·A·W)
+  ≈ 169,7. Wird die Klemme über diesen Wert getunt, fliegt man trotz Deckel hinaus. *Lösung:* Assert
+  `AbsoluteMaxSpeed² ≤ 2 · PushbackAcceleration · SoftZoneWidth` mit Meldung ergänzen.
+- **K3 – Hohe Framezeit.** ArenaBounds.luau:96–103: Der Deckel nutzt die Tiefe am Frame-Anfang. Bei einem Ruckler (dt 0,5 s) schiesst man in der Simulation
+  ≈ 14 Studs über die Grenze, das liegt noch in der Toleranz. Optional die vorhergesagte Tiefe (s + v·dt) verwenden. Sonst fängt T-012 (harte Grenze) das ab. Vermerken.
+- **K4 – Kurvenfahrt am Rand ohne Kurvenkosten.** Der Rückdruck dreht die Flugrichtung ohne `TurnExcessLossPerRad`. Wer entlang der Grenze
+  kreist und die Kamera mitführt, behält seinen Überschuss, während er normal ≈ 85 % davon pro Vollkreis verlöre. Es gibt keinen Tempo-Gewinn. Unter
+  „Notizen für Planner“ als bewusst akzeptiert vermerken oder entscheiden lassen.
+- **K5 – Kopfkommentar veraltet.** FlightController.luau:6–8 („Jede Aenderung laeuft über moveToward() … oder ist ein Impuls“): ArenaBounds
+  ist jetzt ein weiterer stetiger Schreibzugriff. Einen Satz ergänzen.
