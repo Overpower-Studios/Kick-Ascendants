@@ -306,6 +306,8 @@ Kampf-Feature entschieden.
 - Harte Grenze nur serverseitig als Sicherheitsnetz: Wer deutlich ausserhalb ist (Exploit/Bug), wird zurückgesetzt.
 - Bis es eine echte Arena gibt, gilt ein Platzhalter-Volumen (Zylinder um einen Mittelpunkt) aus `ArenaConfig`.
   Fabians Testarena (`TestArena.Bounds`) liegt vollständig darin; Bounds begrenzen den Modus, nicht den Flug.
+  **Stand 2026-12-16:** Die erste echte Karte „Kreuzwind“ behält diesen Zylinder als Flug-Grenze (Vorschlag M1).
+  Ihre Bounds (X ±320, Z ±150, Y 40–250) liegen ebenfalls in der rückdruckfreien Zone. Siehe „Arena (erster Wurf)“.
 - Absturz mit getragenen Kristallen (entschieden, F32): Die Kristalle fallen wie beim Tod an der letzten Position
   (geklemmt auf `TestArena.Bounds`), der Spieler wird weiter ohne Tod zurückgesetzt. Umsetzung T-033.
 
@@ -544,6 +546,167 @@ Roblox-Standard 100, **ohne Lebensregeneration** (siehe [Kampf](#kampf), T-031).
 Wächter im Modus, Kristall-Nachschub über die 50 hinaus, rollenabhängiger Slowdown pro Charakter,
 Partikel-/Sound-Politur, Karten-Variationen.
 
+## Arena (erster Wurf)
+Stand 2026-12-16, geplant vom planner. Erste echte Karte für die Kristallhatz. Sie ersetzt die Graybox-Testarena
+aus T-016 als Standardkarte; die Testarena bleibt als umschaltbare Testkarte erhalten.
+
+**Arbeitsname der Karte: „Kreuzwind“** (Code-ID `Crosswind`). Thema und endgültiger Name: M4.
+
+**Quellenlage:** Die Recherche (`docs/research/maps-und-arena-assets.md`) belegt nur wenig: Die Karten sind
+schwebende Spielflächen, es gibt mehrere Karten mit festem Layout, Kristalle liegen oft in Reihen, und jedes Team
+hat ein Lager. Grösse, Höhen, Symmetrie, Deckung und Grenzen sind **nicht belegt**. Alle Zahlen in diesem Abschnitt
+sind deshalb **Annahmen des Planners (P)**. Sie sind aus unseren Flugwerten abgeleitet (Grundtempo 60, Schub bis 115,
+Sturz bis 100, Höhe → Tempo) und werden im Playtest getunt. Ein Original-Layout bauen wir nicht nach (IP-Richtlinie).
+Das Layout wurde aus den Flugwerten neu entworfen.
+
+### Grundgedanken
+- **Begegnung statt Wanderung:** Von Hort zu Hort sind es mit Grundtempo etwa 8 s, von Spawn zu Spawn etwa 10 s.
+  Bei 180 s Matchdauer kommt es so ständig zu Kontakt, und es bleibt trotzdem Strecke, um Schwung aufzubauen.
+- **Höhe ist eine Ressource:** Drei Höhenschichten, dazu hohe Startpunkte für den Sturz (Hochwarte, Achsturm). Wer
+  nach oben steigt, kann mit Schwung angreifen (Schwung-Modell).
+- **Routen lernen:** Feste Kristallreihen und feste Landmarken. Nach 1–2 Matches kennt man die eigene Route.
+- **Platz zum Manövrieren:** Zwischen festen Hindernissen bleiben mindestens 25 Studs frei. Haken (≈ 50 Studs Weg),
+  Kehre und Schub sollen nicht an Kanten hängen bleiben. Enge Stellen gibt es im ersten Wurf nicht.
+- **Graybox zuerst:** Alles wird erst aus Platzhalter-Parts gebaut, die aus Daten erzeugt werden. Finale Assets
+  kommen später über die Briefs A-006 bis A-011 und ersetzen die Platzhalter, ohne die Masse zu ändern.
+
+### Form und Masse
+- **Flug-Grenze bleibt der Zylinder aus `ArenaConfig`** (Radius 400 um (0, 150, 0), Obergrenze 300, Randzone 40,
+  T-011). Frei fliegbar ohne Rückdruck: horizontal bis 360, Höhe bis 260. Für die Karte ist **keine
+  Movement-Änderung** nötig (M1).
+- **Spielfläche des Modus (`Bounds`) ist ein längliches Rechteck** mit der Längsachse zwischen den Teams (X):
+  X −320 … 320, Z −150 … 150, Y 40 … 250. Die Ecke liegt horizontal bei √(320² + 150²) ≈ 353 Studs, also innerhalb
+  der rückdruckfreien Zone (≤ 360). Ausserhalb der Bounds ist freier Luftraum zum Ausholen und Kurven. Dort liegen
+  keine Kristalle, und Drops werden in die Bounds geklemmt.
+- **Symmetrie:** Spiegelung an der Ebene x = 0 (K-11, `MirrorPlane = "X"`, wie in T-016). Hälfte A (Team A) liegt
+  bei x < 0. Beschrieben wird nur Hälfte A, Hälfte B erzeugt der Builder. Objekte **auf** der Mittelebene
+  („Mittelstücke“, z. B. der Achsturm) werden nicht gespiegelt und müssen selbst symmetrisch sein. Alternative: M2.
+- **Unten offen (Abgrund):** Die Karte besteht aus schwebenden Inseln mit offenen Rändern. Wer unter die
+  Absturzgrenze (`ArenaConfig.MinHeight`) fällt, wird ohne Tod zurückgesetzt (F17), getragene Kristalle fallen (F32).
+  Solange T-012/T-033 nicht gemerged sind, fängt ein **Sicherheitsboden** auf Y 20 alle Stürze auf (M3, T-045).
+
+### Höhenschichten
+| Schicht | Höhe (Y) | Inhalt |
+|---|---|---|
+| Unten | 40–100 | Hortinseln (Oberkante 72), Tiefbahn-Insel (88), Tiefbahn-Kristalle (100). Landen, Einlagern, Verteidigen |
+| Mitte | 100–170 | Team-Spawns (110), Deckungsinseln (122 / 142), Scheitelreihe (130), Hochbahn (160), Pfeiler. Hauptkampfzone |
+| Oben | 170–250 | Windtor (190), Steilreihe (215 → 196), Hochwarte (226), Achsturm-Spitze (232), Höhenkristall (240), Leuchtfeuer-Spitzen (250). Überflug und Sturz-Start |
+
+Prüfwerte Schwung: Von der Hochwarte (226) bis zur Hortinsel (72) sind es 154 Studs Fallhöhe. Im Flug senkrecht
+nach unten reichen 80 Studs für das Sturz-Höchsttempo 100, im Segel-Sturzflug (40°) etwa 120 Studs. Beides passt
+in die Karte.
+
+### Lage von Spawn, Hort und Landmarken (Hälfte A, Hälfte B gespiegelt)
+| Objekt (unser Name) | Code | Position / Masse | Begründung |
+|---|---|---|---|
+| Team-Spawn | `SpawnPosition` | (−300, 110, 0), Plattform 20 × 20 (F33) | Erhöht und **hinter** dem Hort, weit weg von der Mitte. Wer von der Kante läuft, wird nach 8 Studs aufgefangen und segelt zum Hort |
+| Hort | `VaultOffset` | Hort-Mitte (−250, 76, 0), also Versatz (50, −34, 0) zum Spawn, Länge ≈ 60 Studs | Nahe am Spawn (K-11), aber weiter weg als Einlagerzone (12) und Hort-Abwehr (25). Hort zu Hort 500 Studs ≈ 8,3 s mit Grundtempo |
+| Hortinsel | Insel | Mitte (−250, 70, 0), 80 × 4 × 80, Oberkante 72 | Boden in der Einlagerzone: Man kann zum Einlagern landen (Problem aus F34) |
+| Hochwarte | Pfeiler mit Plattform | Pfeiler bei (−140, z 40), Ø 16, Y 50–224; Plattform 20 × 2 × 20 obenauf (Oberkante 226) | Startpunkt für den Sturz, Beginn der Steilreihe |
+| Achsturm (Landmarke 1, neutral) | Mittelstück | (0, z 0), Ø 20, Y 40–228; Plattform Ø 36 × 4 obenauf (Oberkante 232) | Sichtbar von überall, zeigt „Mitte“, Deckung für Kämpfe in der Mitte. Liegt auf der Mittelebene, ist selbst symmetrisch |
+| Leuchtfeuer (Landmarke 2/3, Teamfarbe) | `Beacons` | (−345, z 0), Ø 6, Y 40–240; Kopf 10 × 10 × 10 in Teamfarbe (Oberkante 250) | Zeigt aus der ganzen Karte, wo die eigene Seite ist. Horizontal ≈ 350 ≤ 360, 30 Studs hinter der Spawn-Plattform |
+| Windtor (Durchflugring) | `Rings` | Mitte (−120, 190, 110), Durchflug in X-Richtung, Innendurchmesser 30, Ringdicke 4 | Lohnender Umweg auf der Hochbahn (Kristall in der Mitte), Landmarke für die Nordseite |
+
+### Kristall-Fundorte (Kristall-Anker)
+25 pro Hälfte, gespiegelt sind es 50 = `CrystalsInCirculation` (K-4). Abstand in Reihen: `CrystalSpacing` 6 Studs.
+| Name | Lage (Hälfte A) | Anzahl | Spielidee |
+|---|---|---|---|
+| Scheitelreihe | Start (−24, 130, −12), Richtung +Z | 5 | Umkämpfte Mitte. Liegt 24 Studs vor dem Achsturm, die Reihe der Gegner 48 Studs daneben |
+| Hochbahn | Start (−190, 160, 110), Richtung +X | 6 | Nordflanke oben, führt zum Windtor |
+| Tiefbahn | Start (−170, 100, −110), Richtung +X | 6 | Südflanke unten, über der Tiefbahn-Insel, schnell vom Hort aus erreichbar |
+| Steilreihe | Start (−120, 215, 40), Richtung (0,6; −0,8; 0) | 5 | Sammeln im Sturz von der Hochwarte (Schwung aufbauen) |
+| Windtor-Kristall | (−120, 190, 110) | 1 | Belohnt den Flug durchs Windtor |
+| Deckungs-Kristall | (−100, 148, −75), 6 Studs über Deckungsinsel Süd | 1 | Zum Einsammeln landen, oder im Tiefflug mitnehmen |
+| Höhenkristall | (−60, 240, 0) | 1 | Belohnt den Aufstieg in die oberste Schicht |
+
+Alle Fundorte liegen in den Bounds, keiner auf der Mittelebene. Jeder ist mindestens 6 Studs von fester Geometrie
+entfernt (Einsammel-Radius 4 + Rand). Verteilung und Anzahl: M8.
+
+### Hindernisse und Deckung (Hälfte A)
+| Objekt | Code | Position / Masse |
+|---|---|---|
+| Deckungsinsel Nord | Insel | Mitte (−70, 120, 70), 30 × 4 × 30 |
+| Deckungsinsel Süd | Insel | Mitte (−100, 140, −75), 30 × 4 × 30 |
+| Tiefbahn-Insel | Insel | Mitte (−135, 86, −110), 60 × 4 × 40 |
+| Pfeiler Nord | Pfeiler | (−180, z 65), Ø 16, Y 50–190 |
+| Pfeiler Süd | Pfeiler | (−200, z −90), Ø 16, Y 50–170 |
+| Pfeiler Mitte | Pfeiler | (−60, z −20), Ø 16, Y 60–170 |
+| Hochwarte, Windtor, Achsturm | siehe oben | |
+
+- **Freier Abstand ≥ 25 Studs** zwischen zwei festen Objekten (Quader-zu-Quader gemessen, auch über die Mittelebene
+  hinweg). Ausnahme: Teile, die zusammengehören (Pfeiler + seine Plattform). Der Builder prüft das (T-041).
+- Formen im Blockout: Quader (Inseln, Plattformen), Zylinder (Pfeiler, Achsturm), Ring aus 8 Segmenten (Windtor).
+  Die finalen Assets sollen abgerundet sein, damit man nicht an Kanten hängen bleibt (A-006, A-007).
+- **Sichtlinie / Lock-on:** Alle festen Teile der Karte liegen unter `Workspace.Arena.Geometry` und tragen den Tag
+  `ArenaSolid`. Ob Deckung das Aufschalten blockiert, entscheidet Patrick im Kampf-Feature (M7). Mit dem Tag kann
+  er gezielt nur gegen die Karte raycasten. Unsichtbare Marker und Effekte haben `CanQuery = false`.
+
+### Sichtbare Randzone („Randschleier“)
+- Ein blasser, halbtransparenter Schleier am **Beginn** der Randzone: als Wand bei Radius `Radius − SoftZoneWidth`
+  (360) und als Decke bei `MaxHeight − SoftZoneWidth` (260). Der Spieler sieht so, wo der Rückdruck anfängt, bevor
+  er wirkt. Kein Gitter, keine harte Wand.
+- Die Lage wird **aus `ArenaConfig` berechnet** (nur lesen, keine eigenen Zahlen). Ändert Patrick die Grenze, zieht
+  der Schleier mit.
+- Keine Kollision, kein Raycast-Treffer, kein Schatten (`CanCollide`/`CanQuery`/`CanTouch` = false,
+  `CastShadow` = false). So weicht die Kamera nicht aus, und Lock-on und Pickup werden nicht gestört.
+- Blockout: 32 Wandsegmente + eine Deckenscheibe. Finale Optik: Brief A-010. Ob er nur in der Nähe sichtbar sein
+  soll: M11.
+
+### Modulare Bausteine
+Die Karte besteht aus wenigen, modus-neutralen Bausteinen: **Insel** (Quader S/M/L), **Pfeiler** (optional mit
+Plattform obenauf), **Windtor**, **Leuchtfeuer**, **Mittelstück**. Die Modus-Objekte (Team-Spawn, Hort, Fundorte)
+sind eine eigene Schicht in den Daten. Spätere Modi können dieselben Bausteine nutzen und eigene Modus-Objekte
+setzen (M6). Im ersten Wurf gibt es keine Vorarbeit für weitere Modi.
+
+### Daten und Code (Schnittstelle)
+- `src/shared/Data/Arenas/Crosswind.luau` (neu): Layout „Kreuzwind“ für Hälfte A. Felder wie `TestArena`, dazu
+  `Pillars`, `CenterPieces`, `Rings`, `Beacons`, `SafetyFloor`, `BoundaryVisual`, `Colors`.
+- `src/shared/Data/Arenas/Active.luau` (neu): liefert das aktive Layout (Start: `Crosswind`). Alle Verbraucher
+  (`ArenaBuilder`, `MatchService`, `CrystalDrops`, `CrystalHud`, `Minimap`) lesen nur noch hier. Zurück zur
+  Testarena kommt man mit einer geänderten Zeile.
+- `src/shared/Data/Teams.luau` (neu): Teamnamen und -farben (bisher in `TestArena.Teams`). Bleiben Platzhalter, bis
+  M5/F8 entschieden ist.
+- `src/server/Match/ArenaBuilder.luau`: baut alle Bausteine aus Daten und prüft das Layout beim Start (T-041).
+- `ArenaConfig.luau` (Patrick) bleibt unverändert und wird nur gelesen.
+
+### Balancing-Startwerte Arena (alle: Annahmen P)
+`src/shared/Data/Arenas/Crosswind.luau`
+| Wert | Start | Quelle |
+|---|---|---|
+| `MirrorPlane` | "X" | K-11, T-016 |
+| `Bounds` | Min (−320, 40, −150), Max (320, 250, 150) | P (Ecke ≈ 353 ≤ 360) |
+| `SpawnPosition` / `SpawnMarkerSize` | (−300, 110, 0) / 20 × 1 × 20 | P / F33 |
+| `VaultOffset` / `VaultSize` | (50, −34, 0) (≈ 60 Studs) / 10 × 8 × 10 (Platzhalter) | P |
+| Abstand Hort ↔ Hort / Spawn ↔ Spawn | 500 / 600 Studs (≈ 8,3 s / 10 s mit Grundtempo) | P (Recherche-Vorschlag 480–600) |
+| `CrystalSpacing` | 6 Studs | T-016 |
+| Kristall-Fundorte | 25 pro Hälfte (4 Reihen 5/6/6/5 + 3 Einzelne), Lage siehe Tabelle | P |
+| Freier Mindestabstand zwischen Hindernissen (`MinObstacleGap`) | 25 Studs | P (Recherche: Durchgänge ≥ 25–30) |
+| Mindestabstand Fundort ↔ Geometrie (`MinCrystalClearance`) | 6 Studs | P (Einsammel-Radius 4 + 2) |
+| Pfeiler-Durchmesser | 16 Studs | P |
+| Windtor Innendurchmesser / Dicke / Segmente | 30 / 4 / 8 | P |
+| Achsturm Ø / Höhe / Plattform | 20 / Y 40–228 / Ø 36 × 4 | P |
+| Leuchtfeuer Ø / Höhe / Kopf | 6 / Y 40–240 / 10 × 10 × 10 | P |
+| `SafetyFloor` | Enabled = true, Y = 20, 820 × 2 × 820 | P (bis T-045) |
+| `BoundaryVisual` | 32 Segmente, Transparenz 0,85, Decke an | P (M11) |
+| Farben Blockout | Geometrie grau, Plattformen heller grau, Sicherheitsboden weiss, Teamfarben aus `Teams.luau` | P (Platzhalter bis M5) |
+
+### Geplante Tasks (Owner Fabian)
+| Task | Inhalt | Abhängig von |
+|---|---|---|
+| T-040 | Graybox-Blockout „Kreuzwind“: Daten, `Active.luau`, `Teams.luau`, Builder für Inseln/Pfeiler/Mittelstück/Sicherheitsboden, Tag `ArenaSolid` | – (baut auf T-016) |
+| T-041 | Layout-Prüfung im Builder: Abstände, Flug-Zone, Mittelebene mit Toleranz, Fundort-Namen (T-016 K1–K5) | T-040 |
+| T-042 | Sichtbarer Randschleier (Platzhalter) aus `ArenaConfig` | T-040 |
+| T-043 | Landmarken und Windtor (Platzhalter): Leuchtfeuer in Teamfarbe, Windtor aus Segmenten | T-041 |
+| T-044 | Minimap: Umrisse der Karte (statische Ebene, Helligkeit nach Höhe) | T-040 (T-043 für Windtor/Leuchtfeuer) |
+| T-045 | Abgrund aktivieren: Sicherheitsboden aus, Absturz-Test mit Kristallen | T-040, T-012 (Patrick), T-033 |
+
+Empfohlene Reihenfolge: T-040 → T-041 und T-042 (parallel) → T-043 → T-044. T-045, sobald T-012 und T-033
+gemerged sind. Für Patrick gibt es im ersten Wurf **keinen** Task. Nur M7 (Deckung und Lock-on) braucht seine
+Entscheidung im Kampf-Feature.
+
+**Später (nicht jetzt planen):** Licht/Himmel/Farbgrading und finale Assets (nach M4/M5 und den Briefs), Tunnel
+bzw. Risiko-Abkürzungen, zweite Karte und Rotation (M9), Wind-/Ambient-Effekte, Ton.
+
 ## Game-UI im Match (Prototyp)
 Stand 2026-12-15, geplant vom planner. Grundlage: `docs/research/game-ui-und-menues.md`, Entscheidungen U1–U3.
 Ziel: Fabian kann die Match-UI fertigstellen, **ohne** auf das Kampf-Feature (Patrick) oder den Lobby-Place (U3) zu
@@ -620,9 +783,64 @@ Spieler mit dem letzten Treffer (Recherche). Danach `HudConfig.Scoreboard.ShowCo
       fliegen (liegt unter der Max-Speed-Grenze des Servers). Für den Prototyp akzeptabel? Sonst
       Zusatz-Task „Schubenergie serverseitig nachrechnen“.
 - [ ] **F7 – Arena-Grösse und -Form** sind Platzhalter. Echte Werte kommen mit dem Map-/Arena-Feature.
+      **Stand 2026-12-16:** wird durch M1 (Form) und den Abschnitt „Arena (erster Wurf)“ abgelöst. Mit M1 abhaken.
 - [ ] **F8 – Teamfarben und Palette** in `docs/design/STYLE.md` sind noch leer; die Asset-Briefs A-001/A-002
       brauchen sie, bevor der asset-designer startet. Ebenso Hort-Asset (A-004) und Minimap des
-      Kristall-Modus.
+      Kristall-Modus. **Stand 2026-12-16:** Auch die Karten-Briefs A-006 bis A-011 warten darauf. Vorschlag
+      siehe M5.
+
+### Arena (neu, 2026-12-16)
+Die Tasks T-040 bis T-045 setzen jeweils den **Vorschlag** um. Alle Werte sind Daten in
+`src/shared/Data/Arenas/Crosswind.luau`.
+- [ ] **M1 – Form der Arena.** *Vorschlag:* Die Flug-Grenze bleibt der Zylinder aus `ArenaConfig` (R 400). Die
+      Spielfläche des Modus ist ein längliches Rechteck 640 × 300 Studs (Längsachse zwischen den Teams) innerhalb
+      der rückdruckfreien Zone. Vorteil: keine Movement-Änderung, klare Fronten, freier Luftraum an den Seiten zum
+      Ausholen. *Alternative:* quaderförmige Flug-Grenze passend zum Rechteck. Das wäre ein Patrick-Task in
+      `ArenaBounds`/`FlightValidator`, und der Rückdruck an Ecken müsste neu bewertet werden (heute ≤ 509 Studs/s²).
+- [ ] **M2 – Symmetrie.** *Vorschlag:* Spiegelung an x = 0 beibehalten (K-11, Code aus T-016). *Alternative:*
+      Drehsymmetrie (180° um die Hochachse). Dann hätten beide Teams exakt dieselbe Karte aus eigener Sicht, auch
+      links und rechts. Bei Spiegelung liegt die Hochbahn für Team A links vom Weg zur Mitte, für Team B rechts.
+      Die Minimap wird für Team B um 180° gedreht (T-030) und zeigt deshalb bei Spiegelung die Hochbahn unten, bei
+      Drehsymmetrie für beide oben. Nach dem ersten Playtest neu bewerten. Ein Umbau wäre eine kleine Erweiterung
+      im Builder.
+- [ ] **M3 – Abgrund oder Boden.** *Vorschlag:* Unten offen. Wer unter die Absturzgrenze fällt, wird
+      zurückgesetzt (F17/F32), das passt zu schwebenden Inseln und macht Ränder spannend. Bis T-012 und T-033
+      gemerged sind, fängt ein Sicherheitsboden auf Y 20 auf (`SafetyFloor.Enabled`, T-045 schaltet ihn ab).
+      Folgefrage an Patrick: Mit `ArenaConfig.MinHeight` = −50 (T-012) dauert ein Absturz von der Hortinsel ohne
+      Eingabe etwa 10 s bis zur Rücksetzung ((72 + 50) / 12). Vorschlag: `MinHeight` ≈ 0 (≈ 6 s), sobald
+      „Kreuzwind“ die Standardkarte ist. T-045 misst das zuerst.
+      *Alternative:* dauerhafter begehbarer Boden (z. B. Wolkendecke). Dann wäre die untere Schicht
+      Laufgelände, und der Absturz-Exploit-Schutz (F32) wäre unnötig.
+- [ ] **M4 – Thema und Name der Karte.** Arbeitsname „Kreuzwind“. *Vorschlag Thema:* eine „Windwerft“, also
+      schwebende Werkstatt-Inseln mit Gerüsten, Segeltuch, Windrädern und Seilen. Das ergibt eigene
+      Silhouetten statt allgemeiner Felsinseln. Ein Mensch legt Thema, Formsprache und Namen in
+      `docs/design/STYLE.md` fest. **Die Karten-Briefs A-006 bis A-011 gehen erst danach an den asset-designer.**
+- [ ] **M5 – Teamfarben und Palette (konkretisiert F8).** *Vorschlag:* Team A warmes Orange, Team B kräftiges Blau
+      (gut unterscheidbar, auch bei Rot-Grün-Schwäche). Kristalle neutral in Magenta/Pink mit hellem Leuchten
+      (darf keiner Teamfarbe ähneln, A-003). Umgebung entsättigt (Stein, Holz, helle Stoffe), gesättigte Farben
+      nur für Teams, Kristalle und Horte. Bitte in `STYLE.md` eintragen. Danach ersetzt `Teams.luau` die
+      Platzhalter Rot/Blau (Teamnamen ebenfalls offen).
+- [ ] **M6 – Modulare Teile für spätere Modi.** *Vorschlag:* Die Karte besteht aus modus-neutralen Bausteinen
+      (Insel, Pfeiler, Windtor, Leuchtfeuer, Mittelstück). Die Modus-Objekte (Spawn, Hort, Fundorte) bilden eine
+      eigene Datenschicht. Für weitere Modi bauen wir jetzt **nichts** vor. *Alternative:* sofort ein
+      allgemeines Modus-Objekt-System (zu früh, kein zweiter Modus geplant).
+- [ ] **M7 – Wirkt Deckung auf das Lock-on? (Patrick, Kampf-Feature).** *Vorschlag:* Ja. Aufschalten nur bei freier
+      Sichtlinie (Raycast nur gegen Teile mit Tag `ArenaSolid`). Ein bestehender Lock hält hinter Deckung noch
+      1,0 s und bricht dann. Dadurch haben Pfeiler, Inseln und Achsturm eine Funktion im Kampf. Die Arena liefert
+      den Tag ab T-040; ohne Entscheidung bleibt er ungenutzt. *Alternative:* Deckung bricht nur die Sicht, nicht
+      den Lock.
+- [ ] **M8 – Kristall-Verteilung.** *Vorschlag:* 25 pro Hälfte: Scheitelreihe 5 (Mitte, umkämpft), Hochbahn 6,
+      Tiefbahn 6, Steilreihe 5, dazu 3 Einzelne (Windtor, Deckungsinsel, Höhenkristall). Etwa 20 % liegen nahe der
+      Mitte. *Alternative:* mehr Kristalle in die Mitte (mehr Kampf früh), weniger in die Nähe des eigenen Horts.
+- [ ] **M9 – Kartenwahl und Rotation.** *Vorschlag:* vorerst eine Karte. `Arenas/Active.luau` wählt fest
+      „Kreuzwind“, die Testarena bleibt per Ein-Zeilen-Änderung verfügbar. Rotation und Auswahl kommen später mit
+      dem Lobby-Place (U3) und einer zweiten Karte.
+- [ ] **M10 – Höhe auf der Minimap.** *Vorschlag:* Karten-Umrisse werden nach Höhe abgestuft (höher = heller,
+      T-044). Marker von Spielern und Kristallen bleiben ohne Höhe (wie T-030). *Alternative:* Pfeil hoch/runter
+      an Markern relativ zur eigenen Höhe (später, falls im Playtest nötig).
+- [ ] **M11 – Sichtbarkeit des Randschleiers.** *Vorschlag Blockout:* immer sichtbar, sehr blass (Transparenz
+      0,85). *Alternative für die finale Optik (A-010):* nur sichtbar, wenn der Spieler näher als ca. 80 Studs ist
+      (clientseitig, eigener Task).
 
 ### Offene Entscheidungen Kristall-Modus
 Die Tasks setzen jeweils den **Vorschlag** um; alle Werte sind Daten und lassen sich ohne Codeänderung

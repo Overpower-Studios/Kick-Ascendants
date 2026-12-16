@@ -1,0 +1,128 @@
+# T-040: Graybox-Blockout der Arena „Kreuzwind“
+
+- **Status:** geplant
+- **Owner:** Fabian
+- **Branch:** feature/T-040-arena-blockout-kreuzwind
+- **Abhängig von:** – (baut auf T-016 ArenaBuilder und T-017 MatchService auf, beide gemerged)
+- **GDD-Abschnitt:** docs/design/GDD.md#arena-erster-wurf
+
+## Ziel
+Ein Match der Kristallhatz läuft auf der ersten echten Karte „Kreuzwind“. Sie ist grösser als die Testarena, hat
+drei Höhenschichten, Hindernisse, eine Hochwarte für den Sturz und einen Achsturm in der Mitte. Alles ist aus
+Platzhalter-Parts gebaut und wird aus Daten erzeugt, finale Assets sind nicht nötig.
+
+## Umfang
+- **Teams auslagern:** `src/shared/Data/Teams.luau` (neu) mit `A`/`B` (Name, Color). Inhalt sind die bisherigen
+  Platzhalter aus `TestArena.Teams` (Rot 200/60/60, Blau 60/100/210). `TestArena.Teams` verweist darauf
+  (`Teams = require(...)`), damit die Testarena weiter funktioniert.
+- **Aktive Karte:** `src/shared/Data/Arenas/Active.luau` (neu) gibt das aktive Layout zurück (Start: `Crosswind`).
+  Ein gemeinsamer Typ `ArenaLayout` beschreibt alle Felder; `TestArena` und `Crosswind` erfüllen ihn. Neue Felder
+  sind optional, damit `TestArena` unverändert bleibt.
+- **Verbraucher umstellen** (nur die `require`-Zeile und der Name der lokalen Variable, sonst keine Logik):
+  `src/server/Match/ArenaBuilder.luau`, `src/server/Match/MatchService.luau`,
+  `src/server/Modes/CrystalMode/CrystalDrops.luau`, `src/client/UI/CrystalHud.luau`, `src/client/UI/Minimap.luau`.
+- **Layout-Daten:** `src/shared/Data/Arenas/Crosswind.luau` (neu), nur Hälfte A. Alle Werte stehen im GDD,
+  Abschnitt „Arena (erster Wurf)“ (Tabellen Lage, Fundorte, Hindernisse, Startwerte). Kurzfassung:
+  - Bounds, Spawn (−300, 110, 0), `VaultOffset` (50, −34, 0), Hortinsel, Tiefbahn-Insel, 2 Deckungsinseln.
+  - `Pillars`: Pfeiler Nord, Süd, Mitte, dazu der Hochwarte-Pfeiler mit `TopPlatformSize` 20 × 2 × 20.
+  - `CenterPieces` (nicht gespiegelt): Achsturm Ø 20, Y 40–228, Plattform Ø 36 × 4.
+  - Fundorte: Scheitelreihe 5, Hochbahn 6, Tiefbahn 6, Steilreihe 5 (Richtung (0,6; −0,8; 0)), Einzelne: Windtor-
+    Kristall (−120, 190, 110), Deckungs-Kristall (−100, 148, −75), Höhenkristall (−60, 240, 0). Das Windtor selbst
+    baut T-043, der Kristall liegt bis dahin frei in der Luft.
+  - `SafetyFloor` { Enabled = true, Y = 20, Size = 820 × 2 × 820 }.
+  - `Colors` { Geometry, Platform, SafetyFloor } (Blockout-Grautöne, Boden weiss). Ersetzt die Konstante
+    `ISLAND_COLOR` im Builder (T-016 Review K5).
+- **ArenaBuilder erweitern:**
+  - Pfeiler als Zylinder-Part (`Shape = Cylinder`, senkrecht gedreht), Position = Fusspunkt-Mitte + Höhe aus Daten.
+    Optional eine Plattform obenauf (Quader bzw. bei Mittelstücken eine flache Zylinderscheibe).
+  - Mittelstücke einmal bauen, ohne Spiegelung.
+  - Sicherheitsboden, wenn `SafetyFloor.Enabled`.
+  - Alle festen Teile (Inseln, Pfeiler, Plattformen, Mittelstücke, Sicherheitsboden, Spawn-Plattformen) liegen in
+    `Workspace.Arena.Geometry` und tragen den Tag `ArenaSolid`. Spawns bleiben **zusätzlich** in
+    `Workspace.Arena.Spawns` mit Attribut `Team` auffindbar (MatchService sucht dort). Spawns also dort lassen und
+    nur taggen, nicht verschieben.
+  - Bestehende Prüfungen (25 Fundorte pro Hälfte, Hort-Abstand, Bounds, Mittelebene) gelten weiter. Neue
+    Prüfungen kommen erst mit T-041.
+- **Nicht** Teil dieses Tasks: Windtor und Leuchtfeuer (T-043), Randschleier (T-042), erweiterte Layout-Prüfung
+  (T-041), Minimap-Umrisse (T-044), Abgrund ohne Sicherheitsboden (T-045), Licht/Himmel, finale Optik,
+  Änderungen an `ArenaConfig` oder an Movement-Code.
+
+## Betroffene Dateien (geplant)
+- `src/shared/Data/Arenas/Crosswind.luau` (neu, shared)
+- `src/shared/Data/Arenas/Active.luau` (neu, shared)
+- `src/shared/Data/Teams.luau` (neu, shared)
+- `src/shared/Data/Arenas/TestArena.luau` (Teams-Verweis, Typ, shared)
+- `src/server/Match/ArenaBuilder.luau`
+- `src/server/Match/MatchService.luau` (nur `require`)
+- `src/server/Modes/CrystalMode/CrystalDrops.luau` (nur `require`)
+- `src/client/UI/CrystalHud.luau`, `src/client/UI/Minimap.luau` (nur `require`)
+
+Shared-Änderungen im PR-Text erwähnen (CLAUDE.md). `ArenaConfig.luau` wird nicht angefasst.
+
+## Akzeptanzkriterien (im Playtest prüfbar)
+- [ ] Nach Playtest-Start existieren in `Workspace.Arena`: 2 Spawns (Attribut `Team`), 2 Horte (Tag `Vault`,
+      Teamfarbe), 50 Parts mit Tag `CrystalSpawn` und der Ordner `Geometry`. In `Geometry` tragen den Tag
+      `ArenaSolid` (Zählung per Command Bar): 8 Inseln (je Hälfte Hortinsel, Tiefbahn-Insel, 2 Deckungsinseln),
+      8 Pfeiler (je Hälfte Nord, Süd, Mitte, Hochwarte) samt Hochwarte-Plattformen, der Achsturm mit Plattform,
+      der Sicherheitsboden und die 2 Spawn-Plattformen.
+- [ ] Spiegelung: Jedes Objekt der Hälfte A (Spawn, Hort, Fundort, Insel, Pfeiler) hat in Hälfte B ein Gegenstück
+      bei (−x, y, z), Abweichung < 0,01 Studs (Prüfskript). Der Achsturm existiert genau einmal, bei x = 0.
+- [ ] Spieler spawnen im Bodengang auf der Plattform ihres Teams (Y ≈ 110) und schauen zur Mitte. Hort zu Hort sind
+      es 500 Studs (± 1), Spawn zu Spawn 600 Studs (± 1).
+- [ ] Flugzeit: Von der eigenen Hortinsel geradeaus zur gegnerischen Hortinsel mit Grundtempo ohne Schub und ohne
+      Sturz dauert der Flug 7–10 s (Stoppuhr oder Debug-Overlay). Den Achsturm umfliegt man dabei.
+- [ ] Vom Spawn zum eigenen Hort ohne Flug: Von der Plattform laufen, aufgefangen werden, zum Hort segeln und auf
+      der Hortinsel landen. Der Spieler steht nach unter 10 s in der Einlagerzone, und mit ≥ 1 getragenem Kristall
+      erscheint der Einlager-Prompt.
+- [ ] Hochwarte: Man kann auf der Plattform landen (Oberkante Y 226). Von dort erreicht man im Flug senkrecht nach
+      unten (W, Kamera nach unten) vor Y 120 mindestens 95 Studs/s (Debug-Overlay).
+- [ ] Alle 50 Kristalle sind einsammelbar. Je Hälfte werden alle 4 Reihen und 3 Einzelne einmal abgeflogen,
+      der Zähler steigt dabei auf 25. Den Deckungs-Kristall kann man auch durch Landen auf der Insel einsammeln.
+- [ ] Sicherheitsboden: Fällt man von einer Insel und hält S bis zum Boden, landet man auf Y ≈ 21 und kann
+      laufen. Es gibt keinen Tod und keinen Endlosfall.
+- [ ] Minimap zeigt bei Matchstart 50 Kristall-Marker und beide Horte innerhalb der neuen Bounds. Im
+      Device-Emulator (Phone, quer) überdeckt sie kein HUD-Element.
+- [ ] Kamera: Fliegt man eng (≈ 10 Studs) an einem Pfeiler vorbei, schaut die Kamera nie ins Innere eines Parts
+      (Sichtprüfung). Falls doch: unter „Notizen für Planner“ als Hinweis für Patrick vermerken, nicht selbst ändern.
+- [ ] Stellt man `Active.luau` auf `TestArena` um, startet das Match nach Neustart wieder auf der Testarena wie vor
+      dem Task (gleiche Prüfwerte wie T-016).
+- [ ] Ändert man eine Position in `Crosswind.luau`, ist sie nach Neustart übernommen. Der Builder enthält keine
+      Positions- oder Farbwerte.
+- [ ] Keine Errors/Warnings in der Console
+
+## Testanleitung
+1. Rojo-Sync prüfen, Playtest „Play“ (1 Spieler) bzw. „Local Server“ mit 2 Spielern für Spawn, Team und Minimap.
+2. Zählung und Spiegelung per Command Bar (Server): `CollectionService:GetTagged("CrystalSpawn")`,
+   `GetTagged("ArenaSolid")`. Für jedes Teil mit Suffix `_A_` das `_B_`-Gegenstück vergleichen.
+3. Flugzeit: `FlightConfig.Debug.ShowOverlay = true`, Tempo im Overlay ablesen. Zeit von „Hortinsel verlassen“ bis
+   „über gegnerischer Hortinsel“ messen, dreimal, Mittelwert eintragen.
+4. Sturz-Test von der Hochwarte, Höhe und Tempo im Overlay ablesen.
+5. Kristall-Runde: `CarriedCrystals` am Spieler beobachten. Mit den Debug-Befehlen aus `DebugCommands` zurücksetzen.
+6. Umschalten auf `TestArena`, Neustart, Kurzprüfung der Spawns, Horte und 50 Fundorte.
+
+## Balancing-Startwerte
+In `src/shared/Data/Arenas/Crosswind.luau` (alle: Annahmen des Planners, P), vollständig im GDD-Abschnitt
+„Balancing-Startwerte Arena“:
+| Wert | Start | Quelle |
+|---|---|---|
+| `MirrorPlane` | "X" | K-11 |
+| `Bounds` | Min (−320, 40, −150), Max (320, 250, 150) | P |
+| `SpawnPosition` | (−300, 110, 0) | P |
+| `SpawnMarkerSize` | 20 × 1 × 20 | F33 |
+| `VaultOffset` | (50, −34, 0) | P |
+| `VaultSize` | 10 × 8 × 10 (Platzhalter) | T-016 |
+| `CrystalSpacing` | 6 | T-016 |
+| Pfeiler-Durchmesser | 16 | P |
+| Achsturm | Ø 20, Y 40–228, Plattform Ø 36 × 4 | P |
+| Hochwarte | Pfeiler (−140, z 40) Y 50–224, Plattform 20 × 2 × 20 | P |
+| `SafetyFloor` | Enabled true, Y 20, 820 × 2 × 820 | P |
+
+---
+## Umsetzung
+<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+
+## Notizen für Planner
+<!-- implementer: entdeckte Zusatzarbeit -->
+
+## Review
+<!-- reviewer -->
