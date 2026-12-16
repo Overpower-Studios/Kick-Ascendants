@@ -1,6 +1,6 @@
 # T-010: Touch – Aktions-Buttons für Laufen und Flug
 
-- **Status:** umgesetzt
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-010-touch-buttons
 - **Abhängig von:** T-009, T-004, T-006, T-007, T-103
@@ -131,3 +131,85 @@ Alle Kriterien sind **ungeprueft** (kein Studio-Zugriff in diesem Lauf); statisc
 
 ## Review
 <!-- reviewer -->
+
+## Review Runde 1 (2026-12-16)
+Urteil: **ÄNDERUNGEN NÖTIG**
+
+Geprüft: `git diff 294bce9 6848bf0` (alle 7 Dateien). Statisch geprüft, weil es kein Studio-MCP gibt: `rojo build` lief fehlerfrei. `git merge-tree --write-tree origin/main HEAD` lief ohne Konflikt (Tree `22d19e3`). Das GDD wurde auf dem Branch und auf `origin/main` gelesen (U1–U4), dazu Fabians HUD auf `origin/main` (CrystalHud, BoostEnergyBar, HealthBar, Minimap). Die Layout-Masse sind von Hand nachgerechnet. Code-Logik ohne kritischen Mangel. Nötig ist eine Nacharbeit an Layout und Doku im Hochformat (M1). Alle Akzeptanzkriterien sind erst nach dem Emulator- und Gerätetest abhakbar.
+
+### Akzeptanzkriterien
+| # | Kriterium | Ergebnis | Begründung |
+|---|---|---|---|
+| 1 | 6 Buttons erreichbar, ≥ 44×44, keine Überlappung mit Joystick-Zone und Schubleiste | **teilweise / nicht erfüllt (Hochformat)** | Querformat nachgerechnet: iPhone 14 hat 1 u ≈ 53 px, der Cluster liegt rechts von x ≈ 600, die Schubleiste bei 373–471 px. iPad quer hat 1 u = 80 px. Beide frei. Die Mindestgrösse sichert der Clamp auf `TouchButtonMinSize` 44. Im Hochformat überdecken Kehre und „runter“ die Schubleiste, und der Cluster ragt in die Joystick-Hälfte (M1). |
+| 2 | Boden: „hoch“ einmal = Sprung, doppelt = Abheben | statisch erfüllt, Playtest offen | `SetTouchAction` setzt `touchHeld` und ruft danach `NotifyActionPressed("Ascend")` auf. Das ist derselbe Weg wie bei Leertaste und A. `MovementState.groundStep` liest `IsActionDown("Ascend")`. |
+| 3 | Flug: doppelt = Segelabstieg/Boden, halten = +45 | statisch erfüllt, Playtest offen | Der Doppeltipp läuft über dieselbe Logik. Steigen läuft über `GetMove().Y`, also `actionAxis` und `isDown`, inklusive `ascendSuppressed`. |
+| 4 | Schub/Haken/Bremse/Kehre wie T-004/T-006/T-007, Schub und Haken auch am Boden | statisch erfüllt, Playtest offen | Es gibt keine eigene Manöver-Logik. Die Module lehnen selbst ab. Die Bremse wirkt über `IsActionDown("Brake")` (BrakeAndTurn:51, Boost:210, Dash:141). |
+| 5 | Bremse und „runter“ im Boden und im Segelabstieg abgedunkelt und ohne Wirkung | statisch erfüllt | `FLIGHT_ONLY` mit `MovementState.Is("Flight")`. Ein Druck wird verworfen, gehaltene Buttons werden beim Zustandswechsel losgelassen (`updateEntries`). |
+| 6 | Joystick links + Haken = Dash links | statisch erfüllt, Playtest offen | Dash liest `GetMove`, der Touch-Joystick aus T-009 bleibt unverändert. |
+| 7 | Segelabstieg: Sturzflug/Anbremsen, Einzeltipp ≥ 0,35 s = Ausklinken | statisch erfüllt, Playtest offen | Der Einzeltipp läuft über `OnAscendPressed` von MovementState, wie bei der Tastatur. |
+| 8 | Joystick + Schub gleichzeitig (Multitouch) | statisch erfüllt, nur auf dem Gerät prüfbar | Je Button wird der eigene `InputObject` gemerkt. TouchJoystick ignoriert Touches mit `gameProcessed`. |
+| 9 | Haken 1,0 s abgedunkelt, Schub bei Energie < 25 abgedunkelt | statisch erfüllt | Die Getter rechnen mit derselben Uhr wie die Module (`os.clock`, `lastDashAt` bzw. `lastTurnAt`). |
+| 10 | Touch auf einem Button dreht nie die Kamera | statisch erfüllt | Ein GuiButton meldet den Beginn mit `gameProcessed = true`. TouchJoystick vergibt die Kamera-Rolle nur beim Beginn (TouchJoystick:152ff.). Das gilt auch für abgedunkelte Buttons. |
+| 11 | Am PC und mit Controller nicht sichtbar | statisch erfüllt | `shouldShow` verlangt `TouchEnabled`. Ein Wechsel zu Gamepad oder Tastatur zerstört die GUI. |
+| 12 | Keine Errors/Warnings | nicht prüfbar | Kein Playtest möglich. Die Asserts in InputConfig sind mit den aktuellen Werten nachgerechnet und bestehen (siehe unten). |
+
+### Prüfung der Schwerpunkte
+- **Sprung-Button:** Laufen, Doppeltipp und Einzeltipp-Ausklinken laufen nachweislich über `NotifyActionPressed`, `OnAscendPressed` und `toggleCallbacks`. Eine Doppelauslösung gibt es nicht. `SetTouchAction` ruft `NotifyActionPressed` genau einmal auf, mit Sperre über `touchHeld`. Das globale `InputBegan` liefert für einen Touch `pressedAction = nil`, weil `KeyCode` dann `Unknown` ist und keine Belegung `Unknown` nutzt. Das Maus-Echo (`MouseButton1`) wird in `onButtonBegan` verworfen. Die Reihenfolge von GuiButton-`InputBegan` und UIS-`InputBegan` ist egal: `setSource("Touch")` leert nur beim Verlassen von Touch.
+- **Gehaltene Buttons:** Durchgegangen sind diese Fälle:
+  - Finger gleitet vom Button: Loslassen über das globale `InputEnded`, gleiches InputObject.
+  - Fokusverlust: `releaseAll`, zusätzlich in FlightInput.
+  - Roblox-Menü: `MenuOpened`.
+  - Tod: `Humanoid.Died`, dann FlightController-cleanup, dann Session-Ende mit `alive = false` und `releaseAll`.
+  - Respawn: Die Buttons sind abgedunkelt, bis die neue Session beginnt.
+  - Wechsel zu Tastatur/Gamepad: Die GUI wird zerstört.
+  - Zustandswechsel: Bremse und „runter“ werden losgelassen.
+
+  Kein Pfad lässt eine Wirkung hängen. Offen ist nur, wie es optisch aussieht, wenn die Quelle wechselt und die GUI dabei bleibt (M7).
+- **Multitouch / gameProcessed:** Für einen GuiButton ist das zuverlässig gesetzt. `Active = true` schadet nicht. Joystick, Button und Kamera haben je einen eigenen Finger. Endgültig prüfbar ist das nur auf dem Gerät.
+- **Selectable = false:** Die Begründung stimmt. Ein GuiButton ist standardmässig `Selectable`. Eine Gamepad- oder Tastatur-UI-Navigation könnte `GuiService.SelectedObject` setzen, und `isTextInputActive` sperrt dann die Flug-Eingabe. In der Praxis zerstört schon der Gamepad- oder Tastendruck die GUI. Die Einstellung bleibt als Absicherung richtig.
+- **Wann die GUI erscheint:**
+  - Reines Touch-Gerät: sofort, wegen `not MouseEnabled and not KeyboardEnabled`.
+  - Touch-Laptop: erst nach dem ersten Touch. Ein Trackpad-Klick ausserhalb des Echo-Fensters blendet sie wieder aus.
+  - Emulator: hängt davon ab, was er für Maus und Tastatur meldet (M4).
+  - Hat das Gerät eine BT-Tastatur, oder meldet ein Android-Gerät `KeyboardEnabled = true`, erscheint die GUI erst nach dem ersten Touch. Dieser Touch dreht die Kamera. Das ist vertretbar.
+- **Layout und Asserts:** Mit den aktuellen Werten gibt es keine Überlappung. Der kleinste Abstand ist 0,15 u, etwa 8 px. Die Prüfung über Bounding-Boxen ist konservativ, Kreise wären es weniger. Die Mindestgrösse und die reservierten Plätze sind in den Asserts enthalten. Die Asserts laufen beim `require` und blockieren nur bei einer Fehlkonfiguration. Das ist dasselbe Muster wie in FlightConfig und gewollt. Einen require-Zyklus gibt es nicht: InputConfig hat keine Requires, und TouchButtons wird nur von `init.client` geladen.
+- **Fabians HUD:**
+  - DisplayOrder 2 liegt unter dem HUD (3–6). Die HUD-Labels sind nicht `Active` und schlucken keine Touches.
+  - Minimap, iPhone 14 quer: Die Kampf-Plätze enden bei etwa 142 px, die Minimap endet bei etwa 132 px. Das ist knapp, aber frei.
+  - Teamscores oben mittig (U4) und Kill-Feed oben links: frei.
+  - Lock-Button: siehe M3.
+  - Ziel-Icons: Für sie bleibt nur der Randstreifen rechts und unten. Das ist vertretbar.
+  - iPad quer: siehe M2. Hochformat: siehe M1.
+- **Aufräumen:** `connections` und `guiConnections` werden getrennt, die GUI wird zerstört, die Listener werden entfernt. Die Heartbeat-Verbindung läuft nur, solange die GUI existiert. Kein Leak gefunden.
+- **Unverändert:** Die Logik von A1, W2–W5, K1, T-103 und T-105 sowie die Regeln aus T-004/T-006/T-007/T-011 sind nicht berührt. Dash und BrakeAndTurn bekommen nur Getter. In FlightInput ändert sich nur `isActionHeld`, und das wirkt nur, wenn `touchHeld` gesetzt ist. Die Pfade aus T-008 und T-009 sind unverändert.
+- **Konventionen und Scope:** `--!strict` ist gesetzt, keine veralteten APIs, Services stehen oben. `TouchButtons.Stop()` ist unbenutzt, folgt aber dem Muster der anderen Module, also kein Mangel. Eine Magic Number: siehe M5. Ownership ist eingehalten, die Änderung an InputConfig (shared) ist für den PR-Text vermerkt. Keine Remotes. IP: Platzhalter-Buchstaben, keine Inhalte des Originals.
+
+### Mängel
+1. **M1 – Wichtig:** Im Hochformat überlappt der Cluster Fabians HUD. Die Doku behauptet das Gegenteil.
+   - Fundstellen: `src/client/Movement/TouchButtons.luau:200-202`, `src/shared/Data/InputConfig.luau:135`, Task-Datei Z. 87, Z. 102 und Z. 118.
+   - Nachrechnung für iPhone 14 hochkant (390 × ~790): 1 u wird auf 44 px begrenzt, weil die Bedingung „rechte Hälfte“ 42 px ergäbe. Kehre hat ihre Mitte bei x ≈ 210 und reicht von unten 81–125 px. „runter“ liegt bei x ≈ 260. Die Schubleiste liegt bei x 118–272 und von unten 99–116 px. Beide Buttons überdecken die Schubleiste und verletzen damit Kriterium 1. Bremse und „hoch“ überdecken die Trage-Anzeige (x 117–273, von unten 18–67 px). Die Kampf-Plätze liegen auf der Lebensleiste. Bremse ragt etwa 7 px in die Joystick-Hälfte.
+   - Z. 87 sagt „Leisten schmaler als der Cluster hoch“. Das trifft nicht zu. Der dort genannte „Pruefschritt 4“ ist in Wirklichkeit A2.
+   - Lösung, eines von beiden:
+     - (a) Querformat als Annahme dokumentieren. Das Projekt setzt `StarterGui.ScreenOrientation` nicht, der Roblox-Standard ist LandscapeSensor, auf dem Gerät gibt es also kein Hochformat. Dann Z. 87 korrigieren und die Hochformat-Schritte A (Z. 102) und B3 (Z. 118) streichen oder als „nicht unterstützt“ markieren.
+     - (b) In `layout()` den Cluster im Hochformat über den HUD-Stapel heben. Der Versatz nach unten ergibt sich aus `CrystalHud.Layout` (BottomStackHeight + Gap + Schubleisten-Höhe + Lebensleiste) mal UIScale-Faktor. Er gehört als Wert nach InputConfig. Das bedeutet allerdings eine Abhängigkeit zu Fabians Modul.
+   - Empfehlung: (a).
+2. **M2 – Kosmetisch:** Auf dem iPad quer berührt der Bremse-Button den Rahmen des Einlager-Hinweises (HeavyHint).
+   - Fundstellen: `src/shared/Data/InputConfig.luau:132` (`TouchButtonMaxSize = 80`), Task-Datei Z. 87 („kein Kontakt“ gilt nur fürs iPhone).
+   - Nachrechnung für 1024 × ~710: 1 u = 80 px, Bremse von x 656. CrystalHud HeavyHint ist 2,4 × 140 × 0,99 ≈ 331 px breit und reicht bis x 678, von unten 63–85 px. Die Überschneidung beträgt etwa 20 px. Das Label ist reiner Text, zentriert und ohne Fläche, und nur zeitweise sichtbar. Sichtbar wird es deshalb kaum.
+   - Lösung: Den Satz in Z. 87 auf das iPhone beschränken und in A2 „Tablet mit sichtbarem Einlager-Hinweis“ prüfen. Bei Kontakt `TouchButtonMaxSize` auf 72 setzen. Dann beginnt die Bremse bei x ≈ 693.
+3. **M3 – Kosmetisch:** Für den Kampf sind zwei Plätze reserviert, die Notiz rechnet aber mit drei Buttons. Fundstelle: Task-Datei Z. 129. Die Notiz sagt „Lock-Button und die zwei Kampf-Buttons nutzen `TouchReservedSlots`“. Das sind drei Buttons auf zwei Plätzen. GDD U2 auf `origin/main` schlägt auf Touch zusätzlich einen Lock-Button vor, die Entscheidung liegt beim Kampf-Feature. Der Task verlangt nur zwei Plätze, das ist also kein Fehler der Umsetzung. Lösung: Die Notiz korrigieren, etwa so: „zwei Plätze reserviert; ein dritter für den Lock-Button (U2) ist offen, der Planner entscheidet, z. B. links neben Bremse/Kehre bei X 4,75 u im Querformat“.
+4. **M4 – Kosmetisch:** Die Prüfanleitung ist an vier Stellen ungenau.
+   - Z. 103: „Emulator (Maus vorhanden)“ ist nicht gesichert. Wenn der Emulator `MouseEnabled` und `KeyboardEnabled` als false meldet, erscheinen die Buttons sofort. Beide Ergebnisse als korrekt zulassen und die Werte notieren.
+   - Z. 110: Der Studio-Emulator bietet keine echte Mehrfinger-Eingabe. Schritt 8 also nur auf dem Handy.
+   - Z. 115: „Team Test/Studio-Mobil“ gibt es so nicht. Ein Mensch veröffentlicht einen privaten Testplace und tritt vom Handy bei.
+   - Z. 118: Das Hochformat ist auf dem Gerät nicht erreichbar (siehe M1).
+5. **M5 – Kosmetisch:** `src/client/Movement/TouchButtons.luau:209` enthält eine Magic Number: Der Faktor `0.4` für die Textgrösse steht als Literal da. Lösung: eine Konstante `TEXT_SIZE_FRACTION` neben den anderen Optik-Konstanten.
+6. **M6 – Kosmetisch:** Der Kommentar in `src/client/Movement/FlightInput.luau:140` sagt „Aktion gehalten (Tastatur oder Gamepad)“. Inzwischen zählen auch Touch-Buttons. Lösung: „(Tastatur, Gamepad oder Touch-Button)“.
+7. **M7 – Kosmetisch:** Wechselt die Quelle, ohne dass die GUI abgebaut wird, bleibt ein Button optisch gedrückt.
+   - Fundstellen: `src/client/Movement/TouchButtons.luau:333-335`, dazu `FlightInput.luau:103`.
+   - Ablauf: Auf einem reinen Touch-Gerät bleibt die GUI, wenn die Quelle auf Tastatur wechselt, etwa durch die Bildschirmtastatur im Chat. FlightInput leert dann `touchHeld`, aber `entry.touch` bleibt gesetzt. Der Button sieht gedrückt aus und nimmt keinen neuen Druck an, bis der Finger hochgeht. Eine Wirkung hängt nicht.
+   - Lösung: Im `OnSourceChanged`-Rückruf bei `source ~= "Touch"` zuerst `releaseAll()` aufrufen, danach `refresh()`.
+8. **M8 – Kosmetisch:** Die Annahme zur Safe-Area ist zu pessimistisch. Fundstellen: Task-Datei Z. 93 und Z. 130, `TouchButtons.luau:16`. Bei `IgnoreGuiInset = false` nutzt die ScreenGui `ScreenInsets = CoreUISafeInsets`. Damit sind die Topbar und voraussichtlich auch Notch und Home-Indikator schon ausgespart. Lösung: Im Gerätetest B1 bestätigen und die Annahme danach präzisieren. Am Code ist nichts nötig.
+
+### Für Runde 2
+M1 beheben, empfohlen Variante (a): Doku plus Prüfanleitung. M2–M8 sind optional, wenig Aufwand. Danach ist eine Freigabe mit der Auflage möglich, den Emulator- und Gerätetest nach der Prüfanleitung nachzuholen.
