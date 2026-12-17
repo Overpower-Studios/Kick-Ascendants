@@ -8,8 +8,10 @@ Offene Punkte sind als **offen** markiert und stehen gesammelt unter [Offene Ent
 
 - **Grundstil:** stilisiert, Cel-Shading-artig, klare Formen, wenige grosse Farbflächen
 - **Lesbarkeit:** Silhouette muss auf 50+ Studs Distanz eindeutig sein; Fähigkeit an der Form erkennbar
-- **Teamfarben:** siehe Vorschlag unten (noch nicht bestätigt) – als Akzentfläche an jedem Charakter/Equipment
-- **Palette:** siehe Vorschlag unten (noch nicht bestätigt)
+- **Teamfarben (entschieden):** Team A Blau `#2F80FF`, Team B Orange `#FF8A1E` – als Akzentfläche an jedem
+  Charakter/Equipment
+- **Kristall (entschieden):** helles Violett `#B48CFF`, Schatten `#7A55D6`
+- **Palette (entschieden):** Effekte, Umgebung und UI, siehe [Farben](#teamfarben-und-effekt-palette)
 - **Formsprache:** Keile, Pfeilspitzen, gestreckte Tropfen – siehe [Formsprache](#formsprache-für-alle-assets)
 - **Technik:** Waffen/Equipment ≤ 2'000 Tris, Props ≤ 5'000 Tris, Texturen 512×512 (max. 1024)
 - **Verboten:** Schrift auf Texturen, reale Logos, Symbole mit politischer/religiöser Bedeutung
@@ -42,44 +44,45 @@ unter einer halben Sekunde lesbar sein. **Lesbarkeit schlägt Detail, immer.**
 
 ## Farb-Hierarchie (wer darf wie laut sein)
 
-1. **Teamfarben** (Blau/Orange, Zuordnung **offen**, GDD F8): nur an Spielern, Team-Effekten, Horten, Team-UI.
-2. **Kristallfarbe** (**offen**, A-003): nur an Kristallen und kristallbezogener UI. Muss neutral zu beiden Teams sein.
+1. **Teamfarben** (Team A Blau, Team B Orange, entschieden): nur an Spielern, Team-Effekten, Horten, Team-UI.
+2. **Kristallfarbe** (helles Violett `#B48CFF` / `#7A55D6`, entschieden): nur an Kristallen und kristallbezogener UI. Muss neutral zu beiden Teams sein.
 3. **Gefahr/Warnung:** ein einziges Signal-Magenta `#FF3D7F` für Schaden, Warnungen, „Hort wird angegriffen“.
-   (**Vorschlag, offen** – bitte bestätigen; im Farbsehschwäche-Simulator gegen Orange prüfen.)
+   (**Vorschlag, offen** – siehe S3; Ergebnis der Simulation unter [Farbprüfung](#farbprüfung).)
 4. **Umgebung:** entsättigt, hell, kühl – Himmel, Weiss, Kühlgrau, gedämpftes Grün/Sand/Stein. Die Umgebung ist nie
-   gesättigter als die Teamfarben.
+   gesättigter als Teamfarben oder Kristall. Paletten je Karte: [Umgebungspaletten](#umgebungspaletten).
 
-## Vorschlag Teamfarben und Effekt-Palette
+## Teamfarben und Effekt-Palette
 
-> **VORSCHLAG des Planners (2026-12-15) – Bestätigung durch Patrick und Fabian offen** (GDD F8).
-> Bis zur Bestätigung dürfen Platzhalter diese Werte nutzen; der asset-designer startet erst nach Bestätigung.
+> **Status: entschieden** (Fabian, 2026-12-17; GDD F8, M5). Der frühere Widerspruch zu M5 ist aufgelöst.
 
 ### Teamfarben
-> **Widerspruch, offen (2026-12-17):** GDD M5 (Arena-Plan, 2026-12-16) schlägt die **umgekehrte Zuordnung** vor:
-> Team A warmes Orange, Team B kräftiges Blau (siehe GDD M5 und F8). Einig sind sich beide Vorschläge über Blau gegen
-> Orange; welches Team welche Farbe bekommt, entscheiden Patrick und Fabian und tragen es hier ein. Bis dahin gilt
-> die Spalte „Team“ unten nur als Beispiel. Code und Effekte (T-115 ff.) lesen die Farbe aus dem Team und legen
-> keine Zuordnung fest.
 
-| Team | Name (Arbeitsname) | Hauptton | Hell (Kern/Glanz) | Dunkel (Schatten) |
+| Team | Farbe | Hauptton | Hell (Kern/Glanz) | Dunkel (Schatten) |
 |---|---|---|---|---|
-| A | Himmelblau | `#2F80FF` (47, 128, 255) | `#9CC4FF` | `#1B4699` |
-| B | Glutorange | `#FF8A1E` (255, 138, 30) | `#FFC48A` | `#A34E00` |
+| A | Blau | `#2F80FF` (47, 128, 255) | `#9CC4FF` | `#1B4699` |
+| B | Orange | `#FF8A1E` (255, 138, 30) | `#FFC48A` | `#A34E00` |
+
+Code und Effekte lesen die Farbe weiterhin aus dem Team und legen selbst keine Zuordnung fest.
 
 Warum diese zwei:
 - **Blau gegen Orange** bleibt bei den häufigen Farbsehschwächen (Rot-Grün, auch Blau-Gelb leicht eingeschränkt)
   unterscheidbar. Rot gegen Grün oder Rot gegen Blau (dunkles Rot wirkt bei Protanopie fast schwarz) ist schlechter.
 - **Helligkeit unterscheidet zusätzlich:** Orange ist heller als Blau. Auch in Graustufen bleiben die Teams
-  unterscheidbar. Prüfen mit einem Farbsehschwäche-Simulator (z. B. in einem Bildprogramm), bevor bestätigt wird.
+  unterscheidbar. Simulation siehe [Farbprüfung](#farbprüfung).
 - Beide sind kräftig genug, um vor blauem Himmel bzw. grau-grünen Inseln zu stehen. Blau vor Himmel ist die
   kritischere Kombination: Effekte des blauen Teams deshalb immer mit hellem Kern **und** dunklem Rand (gilt
   sinnvollerweise für beide Teams gleich).
 
-Folgen für bestehende Daten (Fabian entscheidet):
-- Fabians Testarena nutzt heute Rot `(200, 60, 60)` / Blau `(60, 100, 210)` – bei Bestätigung umstellen.
-- Der Kristall ist heute helles Cyan `(190, 230, 235)` und damit nah an Team A. Der Kristall muss neutral wirken.
-  *Vorschlag:* ein helles Violett wie `#B48CFF` oder ein helles Gold `#FFE07A` (Gold liegt nah an Orange – im
-  Simulator prüfen). Entscheidung mit A-003.
+### Kristallfarbe
+
+| Licht | Schatten | Kontur |
+|---|---|---|
+| `#B48CFF` (180, 140, 255) | `#7A55D6` (122, 85, 214) | `#1E1F24` |
+
+Violett kippt bei Rot-Grün-Schwäche Richtung Blau. Der Kristall muss deshalb **an Form und Kontur** erkennbar sein, nie
+nur an der Farbe (siehe [Farbprüfung](#farbprüfung) und Brief A-003).
+
+Der Code nutzt noch Platzhalter (Teams Rot/Blau, Kristall Cyan). Die Umstellung macht Task T-053.
 
 ### Effekt-Palette
 Alle Effekte folgen dem Basis-Look aus GDD „Movement-Animation & VFX“: flächig, zweitönig mit harter Kante,
@@ -99,7 +102,43 @@ Regeln:
 - Keine weiteren Sättigungsspitzen in Effekten (kein Gelb, Grün, Rot), damit Team-Akzente nicht verwechselt werden.
 - Schattenflächen sind immer **eine** Stufe dunkler, nie ein Verlauf.
 
-## Umgebung (Inseln, Ringmauer, Landmarken)
+## Umgebungspaletten
+
+> **Status: entschieden** (Fabian, 2026-12-17). Je Farbe genau zwei Stufen (Licht / Schatten) mit harter Kante.
+
+### Kreuzwind – Thema „Windmühlen-Archipel“
+Grüne Inseln, Windräder aus hellem Holz und Segeltuch als Landmarken. Sonniger Mittag, Sonne steil von schräg oben.
+
+| Element | Licht | Schatten |
+|---|---|---|
+| Gras | `#9FD67A` | `#6FA857` |
+| Erde, Wege | `#D9C7A3` | `#A8936E` |
+| Fels, Inselunterseite | `#8C8579` | `#6B655C` |
+| Holz | `#C9A27A` | `#946F4D` |
+| Segeltuch | `#F4EFE3` | `#CFC6B4` |
+| Wolken | `#FFFFFF` | `#C9CED6` |
+
+Himmel oben `#7EC8F2`, Horizont `#D8EEF8`, Sonnenlicht `#FFF6E0`.
+
+### Himmelskrone – Thema „Steinruine“
+Code-ID `SkyCrown`, früherer Arbeitsname „Ringmauer“. Alte, verwitterte Steinruine mit Moos und Ranken,
+Spätnachmittag. Bewusster Kontrast zur grünen, hellen Kreuzwind-Karte.
+
+| Element | Licht | Schatten |
+|---|---|---|
+| Heller Stein | `#E3DED3` | `#B3AC9E` |
+| Dunkler Stein, Fundament | `#8A8478` | `#66615A` |
+| Moos | `#8DB86A` | `#5F8A48` |
+| Ranken | `#4E7240` | `#36532C` |
+| Wolken | `#FFFFFF` | `#C9CED6` |
+
+Himmel oben `#A9C9E8`, Horizont `#F1E6D6`, Sonnenlicht `#FFE9C7` (warm, aber blasser als Team-Orange).
+
+### Regel für beide Karten
+- Keine Umgebungsfarbe ist gesättigter als Teamfarben oder Kristall.
+- Kein Orange-, Blau- oder Violett-Ton in grossen Umgebungsflächen. Der Himmel ist mit den Werten oben festgelegt.
+
+## Umgebung (Inseln, Himmelskrone, Landmarken)
 
 - **Schwebende Inseln:** flache Oberseite (spielbar), unten zerklüftet und spitz zulaufend. Oberseite hell und ruhig,
   Unterseite eine Stufe dunkler.
@@ -117,6 +156,21 @@ Regeln:
 - Keine Schrift, keine Zahlen, keine Embleme mit realer Bedeutung auf Kleidung oder Ausrüstung.
 
 ## UI-Stil
+
+### UI-Palette
+
+> **Status: entschieden** (Fabian, 2026-12-17), ausser der Warnfarbe.
+
+| Zweck | Farbe |
+|---|---|
+| Panel | `#1E1F24`, 85–90 % Deckkraft |
+| Text, Kontur | `#FFFFFF` |
+| Sekundär | `#C9CED6` |
+| Teamscores, eigene Leisten, Team-Markierungen | Teamfarben (A Blau, B Orange) |
+| Kristall-UI | Kristall-Violett `#B48CFF` / `#7A55D6` |
+| Warnung | Signal-Magenta `#FF3D7F` – **Vorschlag, offen** (S3) |
+
+### Regeln
 
 - **Grundform:** schräge Parallelogramme (Neigung 8–12°) statt Rechtecke – Leisten, Buttons, Panels.
 - **Panels:** Vollton `#1E1F24` mit 85–90 % Deckkraft, 2–3 px Kontur in Weiss oder Teamfarbe, harter Schlagschatten
@@ -174,42 +228,55 @@ Gehört in jeden Asset-Brief und in jedes Asset- oder UI-Review.
 - [ ] Keine Schrift, Logos, Symbole mit Bedeutung?
 - [ ] Kein Glühen, Neon, Verlauf?
 
-## Offene Entscheidungen
+## Farbprüfung
 
-Entscheiden Patrick und Fabian. Bis dahin gelten die Werte oben nur als Vorschlag.
-
-- [ ] **S1 – Teamzuordnung (GDD F8/M5):** Welches Team ist Blau, welches Orange?
-- [ ] **S2 – Kristallfarbe (A-003):** neutral zu beiden Teams. Bisherige Vorschläge: Violett `#B48CFF`, Gold `#FFE07A`
-      (oben) oder Magenta/Pink (GDD M5). Magenta/Pink würde mit dem Signal-Magenta (S3) kollidieren.
-- [ ] **S3 – Signal-Magenta `#FF3D7F`:** als einzige Warnfarbe bestätigen, vorher im Simulator gegen Orange prüfen.
-- [ ] **S4 – Schriften:** Variante 1, 2 oder 3 aus dem Schrift-Vorschlag.
-- [ ] **S5 – Querformat:** nur quer, oder weiterhin auch hochkant prüfen? Der GDD enthält beides.
-
-**Rechenhilfe zu S1–S3** (Farbabstand CIE76 mit simulierter Farbsehschwäche, grösser = besser unterscheidbar; ersetzt
-die Sichtprüfung im Simulator nicht):
+Gerechnet am 2026-12-17 mit simulierter Farbsehschwäche (Modell Machado 2009, volle Ausprägung). Erste Zahl:
+Farbabstand CIE76 (grösser = besser, unter etwa 20 in Bewegung kritisch – eigener Richtwert). In Klammern: Unterschied
+der Helligkeit L*. Ersetzt den Blick auf das fertige Asset im Spiel nicht.
 
 | Paar | normal | Protanopie | Deuteranopie | Tritanopie |
 |---|---|---|---|---|
-| Blau / Orange | 141 | 131 | 146 | 93 |
-| Signal-Magenta / Orange | 72 | 76 | 54 | 29 |
-| Signal-Magenta / Blau | 96 | 58 | 93 | 119 |
-| Kristall Violett / Blau | 27 | 14 | 27 | 35 |
-| Kristall Gold / Orange | 48 | 28 | 26 | 49 |
+| Team-Blau / Team-Orange | 141 | 131 | 146 | 93 |
+| Kristall `#B48CFF` / Team-Blau | 27 (11) | **14 (7)** | 27 (13) | 35 (7) |
+| Kristall-Schatten / Team-Blau | 27 (9) | **12 (11)** | **15 (7)** | 30 (12) |
+| Kristall / Team-Hellblau `#9CC4FF` | 44 (12) | 26 (14) | 20 (11) | 32 (12) |
+| Signal-Magenta / Kristall | 72 (8) | 48 (17) | 69 (3) | 86 (13) |
+| Signal-Magenta / Team-Orange | 72 (11) | 76 (14) | 54 (10) | 29 (11) |
+| Signal-Magenta / Team-Blau | 96 (3) | 58 (10) | 93 (10) | 119 (6) |
+| Team-Hellblau / Himmel Kreuzwind | **14 (1)** | **6 (0)** | **5 (1)** | **12 (1)** |
 
-### Widersprüche zu bestehenden Briefs und Code (offen)
+Folgen:
+- **Kristall gegen Team-Blau:** Bei Protanopie wird Violett blau, und der Kristall ist nur wenig heller. Die Forderung
+  „deutlich heller als `#2F80FF`“ ist **nicht erfüllt**. Ein helleres Violett löst es nicht: `#D6B8FF` hat zwar Abstand
+  38 zu Team-Blau, aber nur noch 2 zu Team-Hellblau und 7 zum Himmel. Form und Kontur müssen den Unterschied tragen.
+- **Signal-Magenta:** zu Kristall und Team-Orange gut trennbar, am knappsten gegen Orange bei Tritanopie. Bei
+  Protanopie und Deuteranopie wird es aber grau bis oliv und verliert die Signalwirkung. Warnungen brauchen deshalb
+  immer zusätzlich Symbol, Form oder Bewegung.
+- **Team-Hellblau vor Himmel:** ohne dunklen Rand fast unsichtbar. Effekte und Markierungen des blauen Teams brauchen
+  immer Team-Dunkel oder die Tusche-Kontur.
 
-Beim Zusammenführen aufgefallen, hier bewusst **nicht** entschieden:
+## Offene Entscheidungen
 
-- [ ] **S6 – Leuchten:** „Kein Neon, kein Glühen“ widerspricht A-003 (Leuchtfläche erwünscht), A-007 (Leuchten innen)
-      und A-009 (Leuchtfeuer-Kopf auf 600 Studs sichtbar, Neon). Im Code nutzen Kristalle, Leuchtfeuer, Hort-Abwehr
-      und die Torzeichen mit Kernfeuer (T-052) heute Neon. Ausnahmen zulassen oder umbauen?
-- [ ] **S7 – Teamfarbe in der Umgebung:** Leuchtfeuer (T-043) und Torzeichen (T-052) tragen Teamfarbe zur Orientierung,
-      stehen aber nicht in der Farb-Hierarchie. Als Ausnahme aufnehmen?
-- [ ] **S8 – Reichweite des Stil-Prompts:** Kontur, hellgrauer Hintergrund und Dreiviertel-Ansicht passen zu
-      Einzelobjekten. Umgebung soll keine Kontur haben, und Icons, Flipbooks und Kacheltexturen brauchen transparenten
-      Hintergrund bzw. gerade Ansicht. Eigene Prompt-Varianten anlegen?
-- [ ] **S9 – Ringmauer:** Die Vorgabe „verwitterter Beton mit Moos, Flechten, Ranken, Feuchtespuren“ (GDD M19) ist
-      detailreicher und dunkler als „hell, ruhig, höchstens eine dezente Pinsel-Struktur“. Wie stark vereinfachen?
-- [ ] **S10 – Wolken:** „gross und weich“ (Formsprache) oder „flach und gezackt“ (Umgebung, Effekt-Palette)?
-- [ ] **S11 – Warnfarbe in Effekten:** Die Effekt-Palette verbietet weitere Sättigungsspitzen und hält Impact
-      schwarz/weiss. Gilt Signal-Magenta für Schaden nur in der UI oder auch in Welt-Effekten?
+**Entschieden am 2026-12-17 (Fabian):**
+- [x] **S1 – Teamzuordnung (GDD F8/M5):** Team A Blau, Team B Orange.
+- [x] **S2 – Kristallfarbe (A-003):** helles Violett `#B48CFF` / `#7A55D6`.
+- [x] **Themen und Umgebungspaletten (GDD M4/M19):** Windmühlen-Archipel und Steinruine „Himmelskrone“.
+- [x] **UI-Palette** ausser Warnfarbe.
+
+**Noch offen:**
+- [ ] **S3 – Signal-Magenta `#FF3D7F`:** als einzige Warnfarbe bestätigen. Ergebnis der Simulation oben.
+- [ ] **S4 – Schriften:** Variante 1, 2 oder 3 aus dem Schrift-Vorschlag.
+- [ ] **S5 – Querformat:** nur quer, oder weiterhin auch hochkant prüfen? Der GDD enthält beides.
+- [ ] **S6 – Leuchten im Code:** Assets werden nach „kein Neon, kein Glühen“ entworfen. Im Code nutzen Kristalle,
+      Leuchtfeuer, Hort-Abwehr und die Torzeichen mit Kernfeuer (T-052) heute Neon. Ausnahmen zulassen oder umbauen?
+- [ ] **S7 – Teamfarbe in der Umgebung:** Leuchtfeuer (T-043), Spawn-Plattform (A-008) und Torzeichen (T-052) tragen
+      Teamfarbe zur Orientierung, stehen aber nicht in der Farb-Hierarchie. Als Ausnahme aufnehmen?
+- [ ] **S8 – Stil-Prompt für Texturen, Icons und Umgebung:** Kontur, grauer Hintergrund und Dreiviertel-Ansicht passen
+      nur zu Einzelobjekten. Übergangslösung: Der Block bleibt wörtlich, die betroffenen Briefs nennen eine
+      **Prompt-Ergänzung**, die direkt dahinter steht und Vorrang hat. Eigene Prompt-Varianten anlegen?
+- [ ] **S9 – Himmelskrone, Grad der Vereinfachung:** Fugen, Moos, Ranken und Feuchtespuren gegen „hell, ruhig, höchstens
+      eine dezente Pinsel-Struktur“. Am ersten Konzept von A-012 entscheiden.
+- [ ] **S10 – Wolken:** „gross und weich“ (Formsprache) oder „flach und gezackt“ (Umgebung, Effekte)? Die Briefs folgen
+      vorerst „flach und gezackt“.
+- [ ] **S11 – Warnfarbe in Effekten:** Gilt Signal-Magenta für Schaden nur in der UI oder auch in Welt-Effekten? Die
+      Effekt-Palette hält Impact schwarz/weiss.

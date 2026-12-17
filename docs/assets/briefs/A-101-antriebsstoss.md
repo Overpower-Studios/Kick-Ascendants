@@ -1,6 +1,6 @@
 # A-101: Antriebsstoss (Flipbook-Texturen für Stösse aus Füssen und Händen)
 
-- **Status:** Brief fertig – Start erst nach Bestätigung der Teamfarben/Palette (GDD F8, STYLE.md-Vorschlag)
+- **Status:** bereit für asset-designer (2026-12-17). Stil, Farben und Thema: `docs/design/STYLE.md` (entschieden).
 - **Verwendet in:** T-116 (Lagedüsen, Fussstösse, Abheben, Ausklinken), T-117 (Schub-Stoss-Kette, Haken-Gegenstoss),
   T-120 (Brems-Gegenstösse); eingebaut in T-123. Ersetzt den Teil „Schubspur“ aus A-001.
 - **Stil-Rahmen:** `docs/design/STYLE.md` (Effekt-Palette „Antrieb“) und GDD „Movement-Animation & VFX“, Stilregeln
@@ -34,6 +34,12 @@ Jeder Stoss lebt nur 3–4 Bilder lang (bei 12 Bildern pro Sekunde also ca. 0,25
 „Antriebsstoss“; Varianten „Lagedüse“, „Fussstoss“, „Grosser Stoss“. Assetnamen: `JetPulseSmall`, `JetPulseMedium`,
 `JetPulseLarge`, jeweils `_Core` und `_Body`.
 
+## Farben und Thema (entschieden 2026-12-17)
+- Teamfarben: Team A Blau `#2F80FF` / hell `#9CC4FF` / dunkel `#1B4699`, Team B Orange `#FF8A1E` / `#FFC48A` / `#A34E00`.
+- Effekt-Palette „Antrieb“ in STYLE.md gilt. Team-Hellblau verschwindet vor dem Himmel: der dunkle Rand ist Pflicht.
+
+**Prompt-Ergänzung** (direkt nach dem Stil-Prompt aus STYLE.md, hat Vorrang, siehe STYLE.md S8): `flat 2D effect sprite sheet, straight front view, transparent background instead of grey, no ink outline unless this brief asks for one, no three-quarter view`.
+
 ## Technische Vorgaben
 - Pro Variante **zwei Ebenen** als getrennte Texturen mit identischem Raster und deckungsgleicher Form:
   - `_Core`: nur die innere, helle Kernform, reines Weiss auf transparent (wird nicht eingefärbt).
@@ -48,3 +54,11 @@ Jeder Stoss lebt nur 3–4 Bilder lang (bei 12 Bildern pro Sekunde also ca. 0,25
 - Ablage: `assets/pending/A-101/` mit kurzer Notiz (welche Datei welche Variante/Ebene ist) und einer Vorschau
   aller Bilder nebeneinander vor hellem **und** dunklem Hintergrund, einmal in Blau und einmal in Orange eingefärbt.
 - Kein Upload zu Roblox (macht ein Mensch nach ip-checker-Prüfung und Freigabe).
+
+## Prüfliste (aus `docs/design/STYLE.md`)
+- [ ] Silhouette als schwarze Fläche eindeutig?
+- [ ] Nur zwei Tonstufen pro Farbe, harte Kante?
+- [ ] Farb-Hierarchie eingehalten (Umgebung leiser als Team- und Kristallfarbe)?
+- [ ] Auf Handy-Grösse in Bewegung lesbar?
+- [ ] Keine Schrift, Logos, Symbole mit Bedeutung?
+- [ ] Kein Glühen, Neon, Verlauf?

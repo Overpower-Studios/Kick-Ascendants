@@ -1,6 +1,6 @@
 # A-103: Speedlines (Bildschirm) und Tempo-Streifen (Welt)
 
-- **Status:** Brief fertig – Start erst nach Bestätigung der Palette (GDD F8, STYLE.md-Vorschlag „Speedlines“)
+- **Status:** bereit für asset-designer (2026-12-17). Stil, Farben und Thema: `docs/design/STYLE.md` (entschieden).
 - **Verwendet in:** T-118 (Speedlines-Overlay), T-117 (Tempo-Streifen hinter Figuren); eingebaut in T-123.
   Ersetzt den Teil „Geschwindigkeitslinien“ aus A-001.
 - **Stil-Rahmen:** `docs/design/STYLE.md` und GDD „Movement-Animation & VFX“, Stilregeln und Lesbarkeitsregeln
@@ -28,6 +28,11 @@
 ## Unser Name
 „Speedlines“ und „Tempo-Streifen“; Assetnamen `SpeedlinesOverlay`, `SpeedStreak`.
 
+## Farben und Thema (entschieden 2026-12-17)
+- Effekt-Palette „Speedlines“ in STYLE.md gilt. Tempo-Streifen mit Team-Hell (`#9CC4FF` / `#FFC48A`) und dunkler Kante.
+
+**Prompt-Ergänzung** (direkt nach dem Stil-Prompt aus STYLE.md, hat Vorrang, siehe STYLE.md S8): `flat 2D effect sprite sheet, straight front view, transparent background instead of grey, no ink outline unless this brief asks for one, no three-quarter view`.
+
 ## Technische Vorgaben
 - `SpeedlinesOverlay`: 4 Varianten als **2 × 2 Sprite-Sheet**, 1024 × 1024 px (Variante 512 × 512), quadratisch,
   wird im Spiel auf den Bildschirm gestreckt (auch 16:9 und Hochformat-Handy prüfen – die freie Mitte muss rund
@@ -39,3 +44,11 @@
 - Ablage: `assets/pending/A-103/` mit Notiz und Vorschau des Overlays in 16:9 und 9:19,5 über einem Himmelsbild
   (eigenes, neutrales Testbild).
 - Kein Upload zu Roblox (macht ein Mensch nach ip-checker-Prüfung und Freigabe).
+
+## Prüfliste (aus `docs/design/STYLE.md`)
+- [ ] Silhouette als schwarze Fläche eindeutig?
+- [ ] Nur zwei Tonstufen pro Farbe, harte Kante?
+- [ ] Farb-Hierarchie eingehalten (Umgebung leiser als Team- und Kristallfarbe)?
+- [ ] Auf Handy-Grösse in Bewegung lesbar?
+- [ ] Keine Schrift, Logos, Symbole mit Bedeutung?
+- [ ] Kein Glühen, Neon, Verlauf?

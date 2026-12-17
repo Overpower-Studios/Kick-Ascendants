@@ -658,7 +658,7 @@ und dürfen dabei nicht flackern (T-110).
   - Antrieb und Smears tragen die **Teamfarbe**, Rauch/Staub sind neutral, Impact ist schwarz/weiss. Freund/Feind
     soll am Effekt erkennbar sein, aber nicht nur an der Farbe: Teams unterscheiden sich zusätzlich über Helligkeit.
     Die Effekte arbeiten nur mit „Team-Hauptton / Team-Hell / Team-Dunkel“ aus dem Team des Spielers; welches Team
-    welche Farbe hat, legt der Code **nicht** fest (offen, siehe F8/M5).
+    welche Farbe hat, legt der Effekt-Code **nicht** fest (Team A Blau, Team B Orange, siehe F8).
   - Bildschirm-Effekte liegen unter Touch-Steuerung und HUD und fangen keine Eingabe ab (siehe „Zusammenspiel mit
     vorhandenem Code“).
 - **Prüfwerte (T-122):** 8 Spieler mit allen Effekten: Skriptzeit von Animation + VFX zusammen ≤ `PerfBudgetMs`
@@ -718,8 +718,8 @@ eines Menschen (Studio-Einstellung bzw. `CLAUDE.md`).
       Proportionen-Skalierung auf Standard. Beispiel: Ein sehr dünner Avatar verdeckt die Antriebsstösse weniger als ein
       breiter – mit Standardgrösse sehen alle Effekte gleich aus.
 - [ ] **AV-3 Feste oder relative Teamfarben.** *Vorschlag:* fest (jedes Team hat immer seine eigene Farbe), so wie
-      Horte und Minimap. **Welches Team Blau und welches Orange bekommt, ist noch offen:** Der STYLE.md-Vorschlag sagt
-      Team A Blau / Team B Orange, M5 sagt Team A Orange / Team B Blau (siehe F8). Alternative: relativ (das eigene Team
+      Horte und Minimap. Die Zuordnung ist entschieden: Team A Blau, Team B Orange (F8, 2026-12-17).
+      Offen bleibt nur fest oder relativ. Alternative: relativ (das eigene Team
       sieht sich immer in derselben „eigenen“ Farbe, Gegner immer in der anderen) – leichter zu lesen, aber Horte
       hätten dann für die zwei Teams verschiedene Farben. Beispiel: Bei „fest“ haben deine Stösse immer die Farbe
       deines Teams, egal von wo du schaust; bei „relativ“ sind deine Stösse für dich immer in der „eigenen“ Farbe,
@@ -739,8 +739,8 @@ eines Menschen (Studio-Einstellung bzw. `CLAUDE.md`).
       eintragen (macht ein Mensch). Der Signal-Kanal liegt in den bestehenden Patrick-Ordnern `src/client/Movement/`
       und `src/server/Movement/` (der früher geplante `MovementSignalRelay` entfällt).
 - [ ] **AV-9 Teamfarbe im Code.** Fabians `MatchService` setzt `Team.TeamColor` als BrickColor (gerundet). *Vorschlag:*
-      Effekte lesen bis zur Bestätigung der Palette `Player.Team.TeamColor.Color`; danach eine gemeinsame Farbtabelle
-      in `src/shared/Data/` (Abstimmung mit Fabian, da seine Testarena heute Rot/Blau nutzt).
+      Effekte lesen bis T-053 `Player.Team.TeamColor.Color`; danach die gemeinsame Farbtabelle in `src/shared/Data/`,
+      die T-053 anlegt (Haupt-, Hell- und Dunkelton je Team). Die Palette selbst ist entschieden (F8).
 
 ## Kristall-Modus
 Arbeitsname des Modus: **Kristallhatz**. Eigene Begriffe:
@@ -831,7 +831,8 @@ Partikel-/Sound-Politur, Karten-Variationen.
 Stand 2026-12-16, geplant vom planner. Erste echte Karte für die Kristallhatz. Sie ersetzt die Graybox-Testarena
 aus T-016 als Standardkarte; die Testarena bleibt als umschaltbare Testkarte erhalten.
 
-**Arbeitsname der Karte: „Kreuzwind“** (Code-ID `Crosswind`). Thema und endgültiger Name: M4.
+**Arbeitsname der Karte: „Kreuzwind“** (Code-ID `Crosswind`). Thema: „Windmühlen-Archipel“ (M4, entschieden). Ob
+„Kreuzwind“ der endgültige Name ist, bleibt offen.
 
 **Quellenlage:** Die Recherche (`docs/research/maps-und-arena-assets.md`) belegt nur wenig: Die Karten sind
 schwebende Spielflächen, es gibt mehrere Karten mit festem Layout, Kristalle liegen oft in Reihen, und jedes Team
@@ -945,8 +946,8 @@ setzen (M6). Im ersten Wurf gibt es keine Vorarbeit für weitere Modi.
 - `src/shared/Data/Arenas/Active.luau` (neu): liefert das aktive Layout (Start: `Crosswind`). Alle Verbraucher
   (`ArenaBuilder`, `MatchService`, `CrystalDrops`, `CrystalHud`, `Minimap`) lesen nur noch hier. Zurück zur
   Testarena kommt man mit einer geänderten Zeile.
-- `src/shared/Data/Teams.luau` (neu): Teamnamen und -farben (bisher in `TestArena.Teams`). Bleiben Platzhalter, bis
-  M5/F8 entschieden ist.
+- `src/shared/Data/Teams.luau` (neu): Teamnamen und -farben (bisher in `TestArena.Teams`). Noch Platzhalter (Rot/Blau);
+  T-053 stellt auf Team A Blau / Team B Orange um (F8).
 - `src/server/Match/ArenaBuilder.luau`: baut alle Bausteine aus Daten und prüft das Layout beim Start (T-041).
 - `ArenaConfig.luau` (Patrick) bleibt unverändert und wird nur gelesen.
 
@@ -969,7 +970,7 @@ setzen (M6). Im ersten Wurf gibt es keine Vorarbeit für weitere Modi.
 | Leuchtfeuer Ø / Höhe / Kopf | 6 / Y 40–240 / 10 × 10 × 10 | P |
 | `SafetyFloor` | Enabled = true, Y = 20, 820 × 2 × 820 | P (bis T-045) |
 | `BoundaryVisual` | 32 Segmente, Transparenz 0,85, Decke an | P (M11) |
-| Farben Blockout | Geometrie grau, Plattformen heller grau, Sicherheitsboden weiss, Teamfarben aus `Teams.luau` | P (Platzhalter bis M5) |
+| Farben Blockout | Geometrie grau, Plattformen heller grau, Sicherheitsboden weiss, Teamfarben aus `Teams.luau` | P (Platzhalter bis T-053 bzw. finale Assets) |
 
 ### Geplante Tasks (Owner Fabian)
 | Task | Inhalt | Abhängig von |
@@ -985,20 +986,24 @@ Empfohlene Reihenfolge: T-040 → T-041 und T-042 (parallel) → T-043 → T-044
 gemerged sind. Für Patrick gibt es im ersten Wurf **keinen** Task. Nur M7 (Deckung und Lock-on) braucht seine
 Entscheidung im Kampf-Feature.
 
-**Später (nicht jetzt planen):** Licht/Himmel/Farbgrading und finale Assets (nach M4/M5 und den Briefs), Tunnel
+**Später (nicht jetzt planen):** Licht/Himmel/Farbgrading und finale Assets (M4/M5 sind entschieden, die Briefs A-006 bis A-011 bereit), Tunnel
 bzw. Risiko-Abkürzungen, Rotation (M9), Wind-/Ambient-Effekte, Ton. Die zweite Karte ist inzwischen geplant, siehe
-„Arena 2: Ringmauer (Arbeitsname)“.
+„Arena 2: Himmelskrone“.
 
-## Arena 2: Ringmauer (Arbeitsname)
+<a id="arena-2-ringmauer-arbeitsname"></a>
+
+## Arena 2: Himmelskrone
 Stand 2026-12-16, geplant vom planner auf Wunsch von Fabian. Zweite Karte für die Kristallhatz. „Kreuzwind“ bleibt
 unverändert erhalten und vorerst Standardkarte. Gewählt wird über `src/shared/Data/Arenas/Active.luau` (eine Zeile, M18).
 Rotation und Auswahl kommen später mit dem Lobby-Place (U3, M9).
 
-**Arbeitsname: „Ringmauer“** (Code-ID `Ringwall`, Datei `src/shared/Data/Arenas/Ringwall.luau`). Endgültiger Name: M19.
+**Name: „Himmelskrone“** (Code-ID `SkyCrown`, M19, entschieden 2026-12-17). Früherer Arbeitsname „Ringmauer“. Im Code
+heisst die Karte bis T-054 noch `Ringwall` (`src/shared/Data/Arenas/Ringwall.luau`); ältere Tasks (T-046 bis T-052)
+behalten den alten Namen.
 
 **Von Fabian entschieden:** neue zweite Karte; Rund-Labyrinth aus konzentrischen Mauerringen um eine offene Mitte, mit
 Lücken (Tore) und kurzen radialen Mauerstücken (Riegel); riesige, massive Mauern bis zur Decke (Überfliegen nicht
-möglich); gespiegelt wie Kreuzwind; Optik monumentale, verwitterte Betonmauern (nur für die Asset-Briefs).
+möglich); gespiegelt wie Kreuzwind; Optik alte, verwitterte Steinruine mit Moos und Ranken (M19, ersetzt die frühere Vorgabe Betonmauern).
 
 **Quellenlage:** Die Recherche (`docs/research/maps-und-arena-assets.md`) belegt zu Karten fast nichts (siehe „Arena
 (erster Wurf)“). Alle Zahlen hier sind **Annahmen des Planners (P)**. Sie sind aus unseren Flugwerten abgeleitet und
@@ -1010,7 +1015,7 @@ werden im Playtest getunt. Rechenweg jeweils in der Begründung.
 - Es gibt deshalb **heute keine wirksame Obergrenze**. Der Randschleier aus T-042 ist rein optisch, ohne Kollision.
   Nach T-011 drückt die Randzone ab Y 260 nach unten. Man kann dann bis etwa Y 280 waagrecht fliegen (Gleichgewicht
   Eingabe 171 Studs/s² gegen Rückdruck 360 · s / 40, also s ≈ 19), und höchstens auf 305 kommen (T-011-Kriterium).
-- **Folge für die Ringmauer:** Mauern, die nur bis 260 reichen, könnte man in der Randzone überfliegen. Deshalb:
+- **Folge für die Himmelskrone:** Mauern, die nur bis 260 reichen, könnte man in der Randzone überfliegen. Deshalb:
   - Alle Mauern reichen bis `ArenaConfig.MaxHeight + CeilingClearance` = 300 + 20 = **320**. Der Wert wird aus
     `ArenaConfig` gerechnet (nur lesen). Ändert Patrick `MaxHeight`, wachsen die Mauern mit.
   - Auf den Mauerkronen liegt ein **unsichtbarer Deckel** (Scheibe, kollidiert, `Transparency` 1, `CanQuery` false,
@@ -1179,7 +1184,7 @@ Mitte neutral), (3) einem eigenen Grauton pro Ring im Blockout, (4) der Kernsäu
 - `ArenaBuilder`, `ArenaValidator`, `BoundaryVisual` (neuer Schalter `ShowWalls`), `Minimap`, `CrystalDrops` lesen
   nur `Active`. `ArenaConfig` (Patrick) wird nur gelesen.
 
-### Balancing-Startwerte Ringmauer (alle: Annahmen P)
+### Balancing-Startwerte Himmelskrone (alle: Annahmen P)
 `src/shared/Data/Arenas/Ringwall.luau`
 | Wert | Start | Quelle |
 |---|---|---|
@@ -1204,24 +1209,24 @@ Mitte neutral), (3) einem eigenen Grauton pro Ring im Blockout, (4) der Kernsäu
 | `MaxDeadEndLength` | 80 Studs | P (M16) |
 | `SafetyFloor` | fehlt (echter Boden) | – |
 | `BoundaryVisual` | Enabled, `ShowWalls` false, `ShowCeiling` true, Transparenz 0,85 | P (Wand läge hinter der Aussenmauer) |
-| Farben Blockout | Ringe abgestuft grau (innen dunkler, aussen heller), Boden mittelgrau | P (bis M19/M5) |
+| Farben Blockout | Ringe abgestuft grau (innen dunkler, aussen heller), Boden mittelgrau | P (bis finale Assets A-012 bis A-014) |
 
 ### Geplante Tasks (Owner Fabian)
 | Task | Inhalt | Abhängig von |
 |---|---|---|
-| T-046 | Graybox-Blockout „Ringmauer“: Datentypen, Bögen in `RingGeometry`, Builder für Ringe/Tore/Fenster/Riegel/Boden/Deckel, `BoundsRadius`, Daten, `ShowWalls` | T-040–T-044 (auf dem Branch) |
+| T-046 | Graybox-Blockout „Himmelskrone“: Datentypen, Bögen in `RingGeometry`, Builder für Ringe/Tore/Fenster/Riegel/Boden/Deckel, `BoundsRadius`, Daten, `ShowWalls` | T-040–T-044 (auf dem Branch) |
 | T-047 | Layout-Prüfung für Mauern: genaue Abstände gedrehter Teile, Spalt-Regel, Torregeln, Decken-Regel, Horte in der Prüfung | T-046 |
 | T-048 | Labyrinth-Prüfung: Erreichbarkeit, Fluchtwege, Sackgassen, Ausgabe der Weglängen | T-047 |
 | T-049 | Minimap: Ringe, Tore, Fenster und Riegel zeichnen | T-046 |
 | T-050 | Höhenschichten: Heimbrücken, Frontkanzeln (Bogen-Plattformen) | T-047 |
-| T-051 | Kristall-Drops in der Ringmauer: Kreis-Bounds, nicht in Mauern | T-046 |
+| T-051 | Kristall-Drops in der Himmelskrone: Kreis-Bounds, nicht in Mauern | T-046 |
 | T-052 | Orientierung: Torzeichen, Ring-Grautöne, Kernfeuer | T-046 |
 
 Empfohlene Reihenfolge: T-046 → T-047 und T-049 und T-051 (parallel) → T-050, T-052 → T-048. Spielbar (ohne
 Prüfung) ist die Karte nach T-046. **Für Patrick gibt es keinen Task.** Ihn betreffen nur M12 (Decke pro Karte,
 optional), M20 (Kamera in Gängen, Beobachtung im Playtest) und M7 (Lock-on und Deckung).
 
-**Später (nicht jetzt planen):** finale Assets (A-012 bis A-014, nach M19/M5 und ip-checker), Licht pro Karte (M21),
+**Später (nicht jetzt planen):** finale Assets (A-012 bis A-014, nach ip-checker und Freigabe), Licht pro Karte (M21),
 Assets für Brücken/Kanzeln/Spawn-Balkon (neue Briefs oder A-008 erweitern), Rotation (M9), Ambient/Ton.
 
 ## Game-UI im Match (Prototyp)
@@ -1302,13 +1307,10 @@ Spieler mit dem letzten Treffer (Recherche). Danach `HudConfig.Scoreboard.ShowCo
       Zusatz-Task „Schubenergie serverseitig nachrechnen“.
 - [ ] **F7 – Arena-Grösse und -Form** sind Platzhalter. Echte Werte kommen mit dem Map-/Arena-Feature.
       **Stand 2026-12-16:** wird durch M1 (Form) und den Abschnitt „Arena (erster Wurf)“ abgelöst. Mit M1 abhaken.
-- [ ] **F8 – Teamfarben und Palette** in `docs/design/STYLE.md` sind noch leer; die Asset-Briefs A-001/A-002
-      brauchen sie, bevor der asset-designer startet. Ebenso Hort-Asset (A-004) und Minimap des
-      Kristall-Modus. **Stand 2026-12-16:** Auch die Karten-Briefs A-006 bis A-011 warten darauf. Vorschlag
-      siehe M5. **Achtung Widerspruch (2026-12-17):** Der Effekt-Plan (`STYLE.md`, „Vorschlag Teamfarben und
-      Effekt-Palette“, 2026-12-15) schlägt Team A **Blau** / Team B **Orange** vor, M5 umgekehrt Team A Orange /
-      Team B Blau. Beide Vorschläge sind sich einig über Blau gegen Orange; Patrick und Fabian legen nur die
-      Zuordnung fest und tragen sie in `STYLE.md` ein.
+- [x] **F8 – Teamfarben und Palette. ENTSCHIEDEN (Fabian, 2026-12-17):** Team A = Blau (`#2F80FF`, hell `#9CC4FF`, dunkel
+      `#1B4699`), Team B = Orange (`#FF8A1E`, hell `#FFC48A`, dunkel `#A34E00`). Effekt-, Umgebungs- und UI-Palette
+      stehen in `docs/design/STYLE.md`. Der Widerspruch zu M5 ist aufgelöst. Offen bleibt nur die Warnfarbe
+      (Signal-Magenta, STYLE.md S3). Umstellung im Code: T-053.
 
 ### Arena (neu, 2026-12-16)
 Die Tasks T-040 bis T-045 setzen jeweils den **Vorschlag** um. Alle Werte sind Daten in
@@ -1332,17 +1334,17 @@ Die Tasks T-040 bis T-045 setzen jeweils den **Vorschlag** um. Alle Werte sind D
       „Kreuzwind“ die Standardkarte ist. T-045 misst das zuerst.
       *Alternative:* dauerhafter begehbarer Boden (z. B. Wolkendecke). Dann wäre die untere Schicht
       Laufgelände, und der Absturz-Exploit-Schutz (F32) wäre unnötig.
-- [ ] **M4 – Thema und Name der Karte.** Arbeitsname „Kreuzwind“. *Vorschlag Thema:* eine „Windwerft“, also
-      schwebende Werkstatt-Inseln mit Gerüsten, Segeltuch, Windrädern und Seilen. Das ergibt eigene
-      Silhouetten statt allgemeiner Felsinseln. Ein Mensch legt Thema, Formsprache und Namen in
-      `docs/design/STYLE.md` fest. **Die Karten-Briefs A-006 bis A-011 gehen erst danach an den asset-designer.**
-- [ ] **M5 – Teamfarben und Palette (konkretisiert F8).** *Vorschlag:* Team A warmes Orange, Team B kräftiges Blau
-      (gut unterscheidbar, auch bei Rot-Grün-Schwäche). Kristalle neutral in Magenta/Pink mit hellem Leuchten
-      (darf keiner Teamfarbe ähneln, A-003). Umgebung entsättigt (Stein, Holz, helle Stoffe), gesättigte Farben
-      nur für Teams, Kristalle und Horte. Bitte in `STYLE.md` eintragen. Danach ersetzt `Teams.luau` die
-      Platzhalter Rot/Blau (Teamnamen ebenfalls offen). **Widerspruch (2026-12-17):** Der STYLE.md-Vorschlag
-      „Vorschlag Teamfarben und Effekt-Palette“ (2026-12-15) ordnet umgekehrt zu: Team A Blau, Team B Orange (siehe F8).
-      Patrick und Fabian entscheiden die Zuordnung; die VFX-Tasks (T-115 ff.) sind davon unabhängig.
+- [x] **M4 – Thema der Karte Kreuzwind. ENTSCHIEDEN (Fabian, 2026-12-17):** „Windmühlen-Archipel“. Grüne Inseln,
+      Windräder aus hellem Holz und Segeltuch als Landmarken, sonniger Mittag, Sonne steil von schräg oben. Palette in
+      `docs/design/STYLE.md`. Die Karten-Briefs A-006 bis A-011 sind damit frei. Der Name „Kreuzwind“ bleibt vorerst;
+      ob er endgültig ist, wurde nicht entschieden.
+- [x] **M5 – Teamfarben und Palette (konkretisiert F8). ENTSCHIEDEN (Fabian, 2026-12-17):** Team A Blau, Team B Orange
+      (Werte siehe F8; ersetzt den früheren, umgekehrten Vorschlag). Kristalle in hellem Violett (Licht `#B48CFF`,
+      Schatten `#7A55D6`, Kontur `#1E1F24`, A-003), ohne Leuchten; ersetzt den Vorschlag Magenta/Pink. Keine
+      Umgebungsfarbe ist gesättigter als Teamfarben oder Kristall, kein Orange-, Blau- oder Violett-Ton in grossen
+      Umgebungsflächen. `Teams.luau` und die Kristallfarbe im Code stellt T-053 um. **Befund Farbsehschwäche:** Violett
+      kippt bei Protanopie Richtung Blau und ist nur wenig heller als Team-Blau. Der Kristall muss sich über Form und
+      Kontur unterscheiden (STYLE.md „Farbprüfung“, A-003).
 - [ ] **M6 – Modulare Teile für spätere Modi.** *Vorschlag:* Die Karte besteht aus modus-neutralen Bausteinen
       (Insel, Pfeiler, Windtor, Leuchtfeuer, Mittelstück). Die Modus-Objekte (Spawn, Hort, Fundorte) bilden eine
       eigene Datenschicht. Für weitere Modi bauen wir jetzt **nichts** vor. *Alternative:* sofort ein
@@ -1357,7 +1359,7 @@ Die Tasks T-040 bis T-045 setzen jeweils den **Vorschlag** um. Alle Werte sind D
       Mitte. *Alternative:* mehr Kristalle in die Mitte (mehr Kampf früh), weniger in die Nähe des eigenen Horts.
 - [ ] **M9 – Kartenwahl und Rotation.** *Vorschlag:* vorerst eine Karte. `Arenas/Active.luau` wählt fest
       „Kreuzwind“, die Testarena bleibt per Ein-Zeilen-Änderung verfügbar. Rotation und Auswahl kommen später mit
-      dem Lobby-Place (U3) und einer zweiten Karte. **Stand 2026-12-16:** Die zweite Karte „Ringmauer“ ist geplant
+      dem Lobby-Place (U3) und einer zweiten Karte. **Stand 2026-12-16:** Die zweite Karte „Himmelskrone“ ist geplant
       (T-046 ff.), Umschalten vorerst manuell, siehe M18.
 - [ ] **M10 – Höhe auf der Minimap.** *Vorschlag:* Karten-Umrisse werden nach Höhe abgestuft (höher = heller,
       T-044). Marker von Spielern und Kristallen bleiben ohne Höhe (wie T-030). *Alternative:* Pfeil hoch/runter
@@ -1366,9 +1368,9 @@ Die Tasks T-040 bis T-045 setzen jeweils den **Vorschlag** um. Alle Werte sind D
       0,85). *Alternative für die finale Optik (A-010):* nur sichtbar, wenn der Spieler näher als ca. 80 Studs ist
       (clientseitig, eigener Task).
 
-### Arena 2: Ringmauer (neu, 2026-12-16)
+### Arena 2: Himmelskrone (neu, 2026-12-16)
 Die Tasks T-046 bis T-052 setzen jeweils den **Vorschlag** um. Alle Werte sind Daten in
-`src/shared/Data/Arenas/Ringwall.luau`. Begründungen im Abschnitt „Arena 2: Ringmauer (Arbeitsname)“.
+`src/shared/Data/Arenas/Ringwall.luau`. Begründungen im Abschnitt „Arena 2: Himmelskrone“.
 - [ ] **M12 – Obergrenze im Labyrinth.** Heute setzt nichts eine Obergrenze durch (T-011 nicht umgesetzt, Randschleier
       nur optisch). *Vorschlag:* Mauern bis `ArenaConfig.MaxHeight` + 20 = 320, darauf ein unsichtbarer, kollidierender
       Deckel als Teil der Karte (Fabian). Wirkt sofort und auch nach T-011, ohne Movement-Änderung. *Alternative A:*
@@ -1391,26 +1393,30 @@ Die Tasks T-046 bis T-052 setzen jeweils den **Vorschlag** um. Alle Werte sind D
       ≤ 80 Studs, dort liegt ein Kristall als Belohnung (Heimgang-Ecken an den Grenzriegeln). *Alternative:* keine
       Grenzriegel, der Aussengang läuft ganz herum. Dann gibt es keine Sackgassen, aber eine offene Ringstrasse zum
       gegnerischen Spawn.
-- [ ] **M17 – Kristall-Verteilung Ringmauer.** *Vorschlag:* Kern 8, Front-Gänge 14, Heimgang-Ecken 2, Fenster 1 pro
+- [ ] **M17 – Kristall-Verteilung Himmelskrone.** *Vorschlag:* Kern 8, Front-Gänge 14, Heimgang-Ecken 2, Fenster 1 pro
       Hälfte (Kern 32 %). Kein Kristall in der Hortkammer selbst. *Alternative:* weniger im Kern, mehr in den
       Front-Gängen (mehr Labyrinth-Jagd, weniger Mitte-Kampf).
-- [ ] **M18 – Standardkarte und Umschalten.** *Vorschlag:* `Active.luau` bleibt auf „Kreuzwind“. Die Ringmauer wird zum
+- [ ] **M18 – Standardkarte und Umschalten.** *Vorschlag:* `Active.luau` bleibt auf „Kreuzwind“. Die Himmelskrone wird zum
       Testen per Zeile umgestellt. Nach dem ersten Playtest mit 4+ Spielern entscheidet Fabian. Rotation weiterhin mit
-      U3 (M9). *Alternative:* Ringmauer sofort Standard, sobald T-046 gemerged ist.
-- [ ] **M19 – Thema, Name und Optik der Ringmauer (Mensch).** Fabian hat die Optik vorgegeben (monumentale,
-      verwitterte Betonplatten mit Fugen, Moos, Flechten, Ranken, Feuchtespuren). Offen: endgültiger Name, Palette
-      (M5), und wie sich das mit dem Thema von Kreuzwind (M4) verträgt; beides gehört in `STYLE.md`. **IP-Hinweis:**
-      Hohe, bewachsene Labyrinthmauern sind ein bekanntes Motiv aus Film und Fernsehen. Der ip-checker prüft die
-      Entwürfe ausdrücklich auch darauf (Briefs A-012 bis A-014). Bei „mittel“ entscheidet ein Mensch. *Vorschlag:*
-      eigene, wiedererkennbare Elemente einplanen (z. B. Torzeichen, Ringfarben, Stosspfeiler), damit die Karte nicht
-      nur „Betonmauer mit Efeu“ ist.
+      U3 (M9). *Alternative:* Himmelskrone sofort Standard, sobald T-046 gemerged ist.
+- [x] **M19 – Thema, Name und Optik der zweiten Karte. ENTSCHIEDEN (Fabian, 2026-12-17):** Name „Himmelskrone“ (Code-ID
+      `SkyCrown`, bisher „Ringmauer“/`Ringwall`, Umbenennung im Code: T-054). Thema: alte, verwitterte Steinruine mit
+      Moos und Ranken, Spätnachmittag, als bewusster Kontrast zur grünen, hellen Kreuzwind-Karte. Palette in
+      `docs/design/STYLE.md`. **IP-Hinweis (gilt weiter):** Hohe, bewachsene Labyrinthmauern sind ein bekanntes Motiv aus
+      Film und Fernsehen. Der ip-checker prüft die Entwürfe ausdrücklich auch darauf (Briefs A-012 bis A-014) und prüft
+      den Namen „Himmelskrone“/`SkyCrown`. Bei „mittel“ entscheidet ein Mensch. Eigene, wiedererkennbare Elemente
+      einplanen (z. B. Torzeichen, Ringtöne, Stosspfeiler), damit die Karte mehr ist als eine bewachsene Steinmauer.
 - [ ] **M20 – Kamera in engen Gängen (Patrick).** Die Kamera weicht Mauern per Spherecast aus (`FlightCamera`). In
       56 Studs breiten Gängen erwarten wir keine Probleme. An Toren (16 tief) und bei Rücken zur Wand kann sie kurz
       heranziehen. *Vorschlag:* keine Änderung, Beobachtung im Playtest von T-046 (Kriterium dort). Falls es stört:
       Patrick-Task (z. B. weicheres Heranziehen oder Mauern nahe der Kamera ausblenden).
 - [ ] **M21 – Licht in tiefen Gängen.** 220 Studs hohe Mauern werfen bei normalem Sonnenstand lange Schatten, die
       Gangböden liegen meist im Schatten (Sonne 60° hoch → Schatten ≈ 127 Studs, Gang 56). *Vorschlag:* später Licht
-      pro Karte (Sonne fast senkrecht, aufgehellte Umgebung), zusammen mit A-011. Im Blockout bleibt das Standardlicht.
+      pro Karte (Sonne fast senkrecht, aufgehellte Umgebung), zusammen mit A-011. Im Blockout bleibt das Standardlicht. **Neu offen (2026-12-17):** M19
+      legt Spätnachmittag fest. Eine tiefe Sonne verlängert die Schatten und macht die Gänge noch dunkler, der Vorschlag
+      „fast senkrecht“ passt also nicht mehr. *Vorschlag:* Stimmung über Himmel und warme Lichtfarbe (`#FFE9C7`), die
+      Umgebung in den Gängen stark aufhellen. Für Himmel und Licht der Himmelskrone fehlt noch ein Brief (A-011 gilt nur
+      für Kreuzwind).
 
 - [ ] **M22 – Mindestabstand Hort zu Mauer (T-047-Review W1).** Der Hort ist ein kollidierender Quader. Die
       Spalt-Regel (`MinObstacleGap` 25) passt nicht auf ihn: Hortmitte liegt 23 Studs von beiden Mauern, ein Gang

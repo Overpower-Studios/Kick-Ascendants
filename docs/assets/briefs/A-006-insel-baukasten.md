@@ -1,7 +1,6 @@
 # A-006: Insel-Baukasten (schwebende Spielflächen)
 
-- **Status:** Brief fertig (Funktion und Technik). **Konzeptstart wartet auf Stil-Entscheidung**: Thema und
-  Formsprache der Karte (GDD M4) sowie Palette (GDD M5/F8) müssen in `docs/design/STYLE.md` stehen.
+- **Status:** bereit für asset-designer (2026-12-17). Stil, Farben und Thema: `docs/design/STYLE.md` (entschieden).
 - **Verwendet in:** T-040 (ersetzt dort die grauen Quader), später weitere Karten
 
 ## Spielfunktion
@@ -18,7 +17,7 @@ ist zwischen zwei Teams gespiegelt, jede Insel gibt es also mindestens zweimal.
 - Keine Teamfarbe auf den Inseln. Ausnahme: Die Hortinsel bekommt einen optionalen Akzent-Slot `TeamAccent` (Kante
   oder Markierung), der per Code eingefärbt wird.
 - Ruhige, entsättigte Oberflächen. Spieler, Kristalle und Horte müssen sich davor deutlich abheben.
-- Kanten abgerundet bzw. ohne spitze Vorsprünge. Ein schnell fliegender Spieler soll nicht an Ecken hängen bleiben.
+- Kanten mit harten, flachen Fasen statt Rundungen und ohne spitze Vorsprünge. Ein schnell fliegender Spieler soll nicht an Ecken hängen bleiben.
 
 ## Name
 Im Spiel: **Insel** (Hortinsel, Deckungsinsel, Tiefbahn-Insel). Assetnamen: `Island_S`, `Island_M`, `Island_L`,
@@ -26,8 +25,17 @@ Im Spiel: **Insel** (Hortinsel, Deckungsinsel, Tiefbahn-Insel). Assetnamen: `Isl
 
 ## Stil-Rahmen
 Siehe `docs/design/STYLE.md`: stilisiert, Cel-Shading-artig, klare Formen, wenige grosse Farbflächen. Thema und
-Formsprache der Karte: **noch offen (GDD M4)**. Eigener Entwurf, keine allgemeinen Vorlagen „Felsinsel mit Gras“
-übernehmen, sondern eine Silhouette, die zum gewählten Thema passt.
+Formsprache der Karte: entschieden (GDD M4, siehe unten). Eigener Entwurf, mit einer Silhouette, die zum Thema passt.
+
+## Farben und Thema (entschieden 2026-12-17)
+- **Thema „Windmühlen-Archipel“** (Karte Kreuzwind, GDD M4): grüne Inseln, sonniger Mittag, Sonne steil von schräg oben.
+- Oberseite Gras `#9FD67A` / `#6FA857`, Wege und Erde `#D9C7A3` / `#A8936E`. Unterseite Fels `#8C8579` / `#6B655C`,
+  zerklüftet und spitz zulaufend, eine Stufe dunkler als oben. Holz `#C9A27A` / `#946F4D` und Segeltuch `#F4EFE3` /
+  `#CFC6B4` für kleine Akzente (Stege, Pflöcke, Planen).
+- Grüne Inseln sind gesetzt. Die eigene Silhouette entsteht aus den Akzenten und der Unterseite, nicht aus einer
+  allgemeinen „Felsinsel mit Gras“.
+- Kanten: harte Fasen statt Rundungen (STYLE.md), aber flach genug, dass niemand hängen bleibt.
+- Keine Kontur an Umgebung.
 
 ## Technische Vorgaben
 | Variante | Begehbare Oberseite (X × Z) | Max. Tiefe der Unterseite | Tri-Budget |
@@ -43,3 +51,11 @@ Formsprache der Karte: **noch offen (GDD M4)**. Eigener Entwurf, keine allgemein
   (`CollisionFidelity = Box` bzw. eigene unsichtbare Kollisionsteile).
 - Texturen 512 × 512 (max. 1024), gern nur Material- oder Vertexfarben.
 - Keine Schrift, keine Symbole mit Bedeutung, keine realen Logos.
+
+## Prüfliste (aus `docs/design/STYLE.md`)
+- [ ] Silhouette als schwarze Fläche eindeutig?
+- [ ] Nur zwei Tonstufen pro Farbe, harte Kante?
+- [ ] Farb-Hierarchie eingehalten (Umgebung leiser als Team- und Kristallfarbe)?
+- [ ] Auf Handy-Grösse in Bewegung lesbar?
+- [ ] Keine Schrift, Logos, Symbole mit Bedeutung?
+- [ ] Kein Glühen, Neon, Verlauf?
