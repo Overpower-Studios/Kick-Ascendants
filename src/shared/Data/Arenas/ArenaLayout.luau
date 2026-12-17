@@ -167,6 +167,7 @@ export type ArenaLayout = {
 	SegmentMaxAngle: number?, -- Grad; Rückfall DefaultSegmentMaxAngle
 	MinGateWidth: number?, -- kleinste erlaubte Breite von Toren und Fenstern (Builder prüft, Validator ab T-047)
 	ContactTolerance: number?, -- Studs, bis zu der Teile als verbunden gelten (Validator ab T-047)
+	MaxDeadEndLength: number?, -- Studs; längste Sackgasse im Labyrinth (T-048); Rückfall DefaultMaxDeadEndLength
 	HoardWallMinGap: number?, -- Studs; Hort gegen Mauer: Kontakt oder mindestens dieser Abstand; Rückfall DefaultHoardWallMinGap (M22)
 }
 
@@ -183,5 +184,6 @@ return {
 	DefaultSegmentMaxLength = 40, -- Studs -- Tuning (P)
 	DefaultSegmentMaxAngle = 10, -- Grad -- Tuning (P)
 	DefaultHoardWallMinGap = 15, -- Studs; Rückfall für HoardWallMinGap (M22) -- Tuning (P)
+	DefaultMaxDeadEndLength = 80, -- Studs; Rückfall für MaxDeadEndLength (T-048, M16) -- Tuning (P)
 	DefaultContactTolerance = 1, -- Studs; Rückfall für ContactTolerance (T-047) -- Tuning (P)
 }
