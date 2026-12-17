@@ -1,6 +1,6 @@
 # T-012: Server-Plausibilitätsprüfung für den Flug
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-012-server-plausibilitaet
 - **Abhängig von:** T-007 (Haken), T-011 (Arena-Grenzen), T-102/T-103 (Segelabstieg/Sturzflug), T-105 (Boden-Schwung), T-106 (absolute Klemme);
@@ -287,3 +287,95 @@ Positiv: MatchService-Änderung exakt im erlaubten Umfang (require + eine Zeile)
 `states` werden in `stop()`/`PlayerRemoving` aufgeräumt; Spieler ohne HumanoidRootPart/tot werden übersprungen; FellOut
 feuert vor dem Teleport, Schonfrist verhindert Doppelauslösung; keine doppelte Reaktion mit `CrystalDrops` (das wertet
 MinHeight nur bei Tod). Kein IP-Problem, kein Scope-Überhang (MovementState-Handler ist begründet).
+
+## Review (2026-12-17, Runde 2)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft statisch (kein Studio-MCP): `git diff 31a1d37..HEAD` (8 Dateien) und `git diff origin/main...HEAD` (12 Dateien);
+`rojo build` fehlerfrei; Rechnungen gegen `FlightConfig`/`ArenaConfig`/`Crosswind`/`Ringwall`; Zusammenspiel mit `MatchService`,
+`RespawnService`, `CrystalField`, `DepositService`. Strict-Typecheck nicht ausführbar.
+
+### Stand der Mängel aus Runde 1
+- K1 (Schonfrist): **teilweise behoben.** `lastValid` bleibt erhalten, keine neue Basis mehr an beliebiger Stelle nach einer
+  Versetzung. Neue Lücke durch die Regel „näher am alten Standort als am Ziel“ plus ungemessenen Absturz, siehe R2-K1.
+  Rest für neue Charaktere ohne Versetzung, siehe R2-W1.
+- W1 (Stockungen): **behoben.** Budget-Modell nachgerechnet: Überschuss baut sich ab (bei 150 Studs/s −9,4 je Probe, im Stand
+  −46,9), kein Aufsummieren über Minuten. Stehende Proben werden auf 0 geklemmt, Pausen laden kein Budget auf (Ausnahme
+  Schonfrist, R2-K3). 0,5-s-Stockung bei 150: 112,5 − 46,9 = 65,6 ≤ 85, ok. Korrektur eines ehrlichen Spielers erst, wenn die
+  Replikationsverzögerung binnen einer Probe um mehr als ca. 0,75 s einbricht (drei Verstösse: Überschuss ≥ 85 + 2·9,4).
+  Zwei Stockungen kurz hintereinander addieren sich nicht (die stehenden Proben der zweiten bauen den Rest ab). 300 Studs/s:
+  +28,1/Probe → V1 bei 1,0 s, Korrektur 1,5 s; 400 Studs/s: +53,1/Probe → Korrektur nach 4 Proben (siehe R2-K4).
+- W2 (harte Grenze): **behoben für Crosswind** (Halbdiagonale 820/2·√2 = 579,8 → 640, Ecken zu Fuss ok). Ringwall-Wert falsch
+  dokumentiert, siehe R2-K2. Höhengrenze 360 gilt weiter unabhängig vom Radius: Flug-Exploiter über der Arena wird erfasst.
+- W3: **dokumentiert** (M3 offen, Kriterium umformuliert). Ok.
+- K2: **behoben.** (0, 250, 0) nachgeprüft: Crosswind Achsturm Fuss Y 40 + 188 + Platte 4 = 232; Ringwall Kernsäule 100 + 130 + 4
+  = 234, Deckel bei 320; keine Kristalle/Ringe näher als ca. 40 Studs; 250 < MaxHeight − SoftZoneWidth = 260 (kein Rückdruck),
+  > MinHeight. Frei in beiden Arenen.
+- K3: **behoben** (Fall-Zuschlag nur auf die Abwärtskomponente).
+- K5: **behoben** (`Validation.CoordinateLimit`, `SPAWN_HEIGHT_OFFSET` im Validator entfernt).
+- K6: **behoben.** `Boost.Cancel(0)`: Energie unverändert (kein Abzug, keine Erstattung), `IsBoosting` false, `lastEndedAt` nur bei
+  laufendem Schub neu (Regen-Verzögerung wie bei Kehre), `lastStored` 0 (passt zu Tempo 0). `Dash`: nur `IsDashing` false,
+  Abklingzeit bleibt, `step()` endet sauber. Reihenfolge stimmt: Rückrufe laufen vor `SetActive(…, "Ground")`, daher legt
+  `Boost.onStateChanged` beim Teleport kein `carry` an. Registrierung je einmal in `Start()`, kein Leak.
+- K4: dokumentiert (Notizen). Ok.
+
+### Akzeptanzkriterien
+- Flug/Boden/Schwung-Ketten/280-Studs-Sturz/`AutoCatchFall = false`: nicht prüfbar (Playtest); rechnerisch erfüllt.
+- Baseplate: gegenstandslos in Crosswind/Ringwall (M3 offen), ok wie umformuliert.
+- Absturz → Team-Spawn / ohne Team → (0, 250, 0), FellOut einmal: nicht prüfbar; Code-Pfad plausibel.
+- **Schonfrist-Missbrauch (K1):** **nicht erfüllt** – der Kriteriums-Ablauf selbst führt erst nach 1 s zu Logs, eine Variante
+  davon bleibt ganz ohne Log und ohne Korrektur (R2-K1).
+- Kristall-Pickup nach Teleport: rechnerisch erfüllt (Segmentprüfung in `CrystalField` verwirft lange Segmente).
+- Respawn 5× / Zyklusstart / Lag 0,25 s: nicht prüfbar; Code-Pfad ok bei Deferred-Signalen (siehe R2-W1).
+- Cheat-Teleport 300 ×3: rechnerisch erfüllt (Überschuss 253 → V1–V3 in 0,75 s).
+- LinearVelocity 400 → Korrektur ≤ 1 s: rechnerisch grenzwertig (4 Proben ≥ 1,0 s, siehe R2-K4).
+- 200 über MaxHeight: rechnerisch erfüllt (Y 500 > 360, Korrektur 0,75 s).
+- Remotes: statisch erfüllt. Keine Errors: nicht prüfbar.
+
+### Mängel
+**Kritisch**
+- R2-K1 `src/server/Movement/FlightValidator.luau:201-215` – Die Schonfrist ignoriert jede Probe, die näher an `graceFrom` als an
+  `lastPos` liegt: das ist ein **unbegrenzter Halbraum**, und ignorierte Proben überspringen Tempo-, Grenz- und Absturzprüfung.
+  `graceFrom` bestimmt der Client selbst, weil der Absturz (Z. 212) **vor** jeder Messung ausgewertet wird. Ablauf ohne ein
+  einziges Warn-Log: Client setzt sich unter `MinHeight` direkt unter den gegnerischen Hort (P) → Absturz-Ruecksetzung (kein
+  Log) → ignoriert `MovementCorrection` und hält sich 1 s am gegnerischen Hort (näher an P als am eigenen Spawn S → ignoriert)
+  → kurz vor Ablauf zurück in ≤ 272 Studs um S (Budget 187,5·1 s + 85) → gültig. Wiederholbar alle ca. 1,25 s, ca. 80 % der Zeit
+  am gegnerischen Hort, auf dem Server sichtbar (Kristall-Pickup wertet die kurzen Segmente dort). Bleibt er stehen, folgt
+  Korrektur → neue Schonfrist mit `graceFrom` = Hort → wieder 1 s ignoriert (Dauerschleife, nur 3 Logs je 1,75 s).
+  Zusätzlich: Der ungemessene Absturz ist für sich ein kostenloser Heim-Teleport ohne Log – mit getragenen Kristallen
+  direkt zum eigenen Spawn, der Hort liegt 50 Studs daneben (`VaultOffset`), Einlagern per Nähe (`DepositService`); solange
+  T-033 (Kristalle fallen bei `FellOut`) nicht gemerged ist, ein echtes Spiel-Exploit.
+  Lösung: (a) Messung **vor** der Absturzprüfung: Absturz nur werten, wenn die Strecke von `lastPos` plausibel ist
+  (Überschuss ≤ Grenze); sonst Verstoss + Korrektur auf `lastValid`, kein Spawn-Teleport. (b) In der Schonfrist nur Proben
+  ignorieren, die **nahe** an `graceFrom` liegen: `|position − graceFrom| ≤ maxPlausibleSpeed × (now − Teleportzeit) + excessLimit`
+  (plausible Fortsetzung des alten Stands), statt „näher als am Ziel“. Kriterium „Schonfrist-Missbrauch“ um die Variante
+  „vor Ablauf zurückkehren“ ergänzen.
+
+**Wichtig**
+- R2-W1 `FlightValidator.luau:178-186, 219-228, 291-293` – Neuer Charakter: `resetForCharacter` löscht die Basis; kommt danach
+  kein `Teleported`, wird die erste Probe nach 1 s **ungemessen** Basis (nur Grenzprüfung) – Rest von K1 (Runde-1-Vorschlag
+  „Basis beim Spawn serverseitig setzen“ nicht umgesetzt). Betroffen: Zuschauer bei jedem Respawn; und **alle** Spieler, falls
+  `MatchService`s `CharacterAdded` (vorher verbunden) samt `moveToSpawn` → `Teleported` vor dem `CharacterAdded` des Validators
+  läuft – bei `SignalBehavior` Immediate der Fall, bei Deferred (Standard, nicht im Projekt gesetzt) nur durch die
+  Warteschlangen-Reihenfolge verhindert. Dann: nach jedem Tod 1 s später freier Sprung an jede Stelle innerhalb der Grenze.
+  Lösung: im `CharacterAdded`-Handler nicht zurücksetzen, wenn `state.character == character` bereits (durch `onTeleported`)
+  gesetzt ist; ohne Versetzung Basis = HumanoidRootPart-Position beim Spawn (serverseitig bekannt), nicht die erste Probe nach der Schonfrist.
+
+**Klein**
+- R2-K2 `FlightValidator.luau:111-115` / Task-Text „Ringwall … → 460“ – Die Bounds-Ecken werden auch bei gesetztem `BoundsRadius`
+  gezählt; Ringwall-Bounds ±340 → Ecke 480,8 → Grenze **540,8**, nicht 460 (Doku falsch, Grenze 85 Studs weiter als nötig).
+  Lösung: Bounds-Ecken nur ohne `BoundsRadius` werten (dort ist die Box laut `ArenaLayout` nur das umschliessende Quadrat).
+- R2-K3 `FlightValidator.luau:201-209, 236` – Ignorierte Schonfrist-Proben schieben `lastTime` nicht weiter; die erste gemessene
+  Probe erhält das Budget der ganzen Schonfrist (bis 187,5 + 85 = 272 Studs in einem Sprung ohne Log). Mit R2-K1 (b) weitgehend
+  entschärft; sonst `lastTime` beim Ignorieren mitführen oder Budget auf `CheckInterval` deckeln.
+- R2-K4 `FlightValidator.luau:297-301` – `accumulator = 0` statt `-= CheckInterval`: Proben-Abstand 0,25 s + bis 1 Frame. 400 Studs/s
+  wird erst bei der 4. Probe (≈ 1,03–1,07 s) korrigiert – Kriterium „≤ 1 s“ knapp verfehlt. Lösung: `accumulator -= CheckInterval`
+  bzw. Kriterium auf „≈ 1 s“ anpassen.
+- R2-K5 `src/client/Movement/MovementState.luau:402-415` – Der Kommentar „Registriert den Ziel-Provider eines Zustands…“ steht jetzt
+  über `OnCorrection` statt über `RegisterStateProvider`. Kommentarblöcke tauschen.
+- R2-K6 (Hinweis) Crosswind: Grenze 640 als Kreis lässt Flieger zwischen r 400 und 640 ausserhalb der Randzone unbeanstandet.
+  Option: Quadrat des Sicherheitsbodens (|x|, |z| ≤ 410 + Margin = 470) statt Kreis um dessen Halbdiagonale.
+
+Positiv: MatchService-Änderung weiter exakt im erlaubten Umfang; `--!strict`, `task.*`, Services oben, keine Magic Numbers mehr;
+`CharacterAdded`-Verbindung je Spieler wird in `PlayerRemoving`/`stop()` getrennt; Client-Rückrufe ohne Nebenwirkung auf Energie/HUD;
+Budget-Modell sauber begrenzt und abbauend. Kein IP-Problem, kein Scope-Überhang.
