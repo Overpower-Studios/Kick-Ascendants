@@ -1,6 +1,6 @@
 # T-012: Server-Plausibilitätsprüfung für den Flug
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-012-server-plausibilitaet
 - **Abhängig von:** T-007 (Haken), T-011 (Arena-Grenzen), T-102/T-103 (Segelabstieg/Sturzflug), T-105 (Boden-Schwung), T-106 (absolute Klemme);
@@ -171,3 +171,93 @@ Alle Playtest-Kriterien: **nicht im Spiel geprüft**. Statisch: Rojo-Build ok; T
 
 ## Review
 <!-- reviewer -->
+
+## Review (2026-12-17, Runde 1)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft statisch (kein Studio-MCP): `git diff origin/main...HEAD`, alle 10 Dateien; `rojo build` fehlerfrei; Rechnungen gegen
+`FlightConfig`/`ArenaConfig`/Arena-Layouts; Zusammenspiel mit `MatchService`, `RespawnService`, `CrystalField`, `CrystalDrops`.
+Strict-Typecheck nicht ausführbar (kein luau-lsp).
+
+### Akzeptanzkriterien
+- 2 min Flug alle Manöver: nicht prüfbar (Playtest). Rechnerisch ok: Client klemmt auf 150, Rückdruck hebt nie darüber, 187,5·0,25+10 = 56,9 > 37,5.
+- 2 min Boden (Laufen/Springen/Schub/Haken/Segeln/Turm): nicht prüfbar. Rechnerisch ok für Tempo; **aber** siehe W2 (Bodengang in Crosswind-Ecken → harte Grenze).
+- Sturz + Doppeltipp + Haken / Schwung-Kette / Boden-Schub + Abheben / 280-Studs-Sturz: nicht prüfbar; rechnerisch ok (alles ≤ 150 durch `Momentum.ClampAbsolute`).
+- `AutoCatchFall = false` freier Fall: nicht prüfbar; rechnerisch ok (337 Studs/s Zuschlag abwärts, Fall 300→20 = 331).
+- Baseplate (Y ≈ 0) löst keine Rücksetzung aus: **nicht erfüllt** (MinHeight 10 bewusst unverändert, siehe W3). In Crosswind/Ringwall ist die Baseplate allerdings unerreichbar.
+- Absturz → Team-Spawn, Ground, Tempo 0, FellOut genau einmal: nicht prüfbar; Code-Pfad plausibel (FellOut vor Teleport, Schonfrist gegen Doppelauslösung).
+- Absturz ohne Team → FallbackSpawnPosition: **abweichend umgesetzt** (erster Spawn-Part = Spawn eines Teams; nur ohne Spawn-Part `FallbackSpawnPosition`). Begründung nachvollziehbar, siehe K2.
+- Kristall-Pickup nach Teleport unverändert: rechnerisch erfüllt auch ohne Listener – `CrystalField.checkPickups` verwirft Segmente länger als 187,5·Δt+10 (bei 10 Hz ≈ 29 Studs). Korrekturen < 29 Studs könnten theoretisch ein kurzes Segment werten (vernachlässigbar).
+- Respawn 5× ohne Verstoss: nicht prüfbar; Code-Pfad ok (neuer Charakter → Schonfrist, `moveToSpawn` → `Teleported`).
+- Zyklusstart mit Schwung: nicht prüfbar; Code-Pfad ok (`respawnAll` → `moveToSpawn` → `ServerTeleport`, Client Ground/Tempo 0).
+- Replication Lag 0,25 s (konstant): rechnerisch ok. Bei **ungleichmässiger** Replikation nicht erfüllt, siehe W1.
+- Cheat-Teleport 300 Studs ×3 → Korrektur: rechnerisch erfüllt (Verstoss 1–3 bei 0,25/0,5/0,75 s). Aber Korrektur wirkungslos, siehe K1.
+- LinearVelocity 400 gehalten → Korrektur ≤ 1 s: rechnerisch erfüllt (0,75 s). Danach läuft der Cheat in der Schonfrist ungeprüft weiter, siehe K1.
+- 200 über MaxHeight → Korrektur ≤ 1 s: rechnerisch erfüllt.
+- Remotes-Ordner / `RemotesMap` + Literal: statisch erfüllt (beide Einträge vorhanden, Kommentar im Kopf).
+- Keine Errors: nicht prüfbar.
+
+### Mängel
+**Kritisch**
+- K1 `src/server/Movement/FlightValidator.luau:127-140` – Nach **jeder** Schonfrist wird `lastValid` verworfen und die erste
+  Probe danach ungeprüft als neue Basis übernommen – ohne Tempo- **und ohne Harte-Grenze-Prüfung**. `onTeleported` setzt
+  `lastValid = to` zwar, Zeile 128 löscht es in der Schonfrist sofort wieder. Folgen:
+  (a) Ein Client kann die Schonfrist beliebig auslösen: eigene Position auf Y < 10 setzen → Absturz (ohne Verstoss, ohne Log)
+  → Teleport an den Spawn → 1 s ungeprüft → beliebige Stelle wird gültige Basis. Freier Teleport alle ~1,25 s, z. B. an den
+  gegnerischen Hort. (b) Die Cheat-Korrektur ist wirkungslos: Korrektur → 1 s Schonfrist → der Cheat (LV 400, erneuter
+  Teleport) läuft weiter und wird als Basis akzeptiert; effektiv bleibt > 200 Studs/s Dauertempo. (c) Liegt die erste Probe
+  ausserhalb der harten Grenze, wird sie `lastValid`, und die nächste Korrektur setzt den Spieler **dorthin** zurück (Schleife ausserhalb der Arena).
+  Lösung: `lastValid` in der Schonfrist **nicht** löschen. `onTeleported` setzt Basis = Ziel und `lastValidTime` = Teleportzeit.
+  In der Schonfrist nur Proben ignorieren, die noch nahe am alten Standort (`from`) liegen (Client hat die Versetzung noch nicht
+  übernommen); jede andere Probe normal gegen das Ziel prüfen. Nach Ablauf gegen das Ziel mit der Zeit seit dem Teleport messen.
+  Für `CharacterAdded` ohne Teleport die Basis serverseitig beim Spawn setzen (Position direkt im `CharacterAdded`-Handler).
+  Zusätzlich die Harte-Grenze-Prüfung auch beim Setzen einer neuen Basis anwenden.
+
+**Wichtig**
+- W1 `FlightValidator.luau:135-165` (Messung gegen `lastValid` mit `lastValidTime = now`) – Hoher/schwankender Ping führt zu
+  Fehlkorrekturen. Eine veraltete Probe (Client-Paket kommt verspätet, Position steht still) gilt als gültig und setzt
+  `lastValidTime` auf „jetzt“, obwohl die Position älter ist. Rechnung bei 150 Studs/s: eine fehlende Replikation (0,25 s) →
+  nächste Proben 75 > 56,9 und 112,5 > 103,75 → **2 Warn-Logs**; eine Stockung von 0,5 s (zwei Pakete in einem Intervall) →
+  37,5·(n+2) ≤ 46,875·n + 10 erst ab n = 7 → **6 Verstösse in Folge → Korrektur eines normalen Spielers**. Verletzt
+  „Normale Spieler – auch mit hohem Ping – werden nie korrigiert“.
+  Lösung: Replikations-Puffer als eigener Config-Wert, z. B. `Validation.ReplicationSlack = 0.5` s, erlaubte Strecke
+  `MaxPlausibleSpeed × (elapsed + ReplicationSlack) + ExtraDistancePerInterval` (≈ +94 Studs), oder Verstoss erst werten,
+  wenn er auch über ein Fenster von ≥ 1 s besteht. Im Lag-Test zusätzlich mit Jitter/Paketverlust prüfen, nicht nur konstantem Lag.
+- W2 `FlightValidator.luau:149-152` – Harte Grenze `Radius + HardLimitMargin = 460` gilt auch im Bodengang, der Rückdruck
+  (T-011) aber nur für `Flight`/`Descent` (`FlightController.luau:96`). In der aktiven Arena Crosswind ist der
+  `SafetyFloor` 820×820 (Ecken bei r ≈ 580): Wer zu Fuss (oder mit Boden-Schub/-Haken) in eine Ecke läuft, liegt jenseits
+  r = 460 → 3 Verstösse → Korrektur eines normalen Spielers. Lösung: horizontale harte Grenze aus der begehbaren Geometrie
+  ableiten, z. B. beim `start()` `max(ArenaConfig.Radius, halbe Diagonale von SafetyFloor/Floor der aktiven Arena) + HardLimitMargin`
+  (oder Bounding-Box von `Workspace.Arena`), alternativ Planner-Entscheidung, den Sicherheitsboden auf den Kreis zu begrenzen.
+- W3 `ArenaConfig.MinHeight = 10` / `default.project.json` Baseplate (Oberkante Y 0, 512×512) – Prüfung der Arenen auf main:
+  Crosswind (aktiv): Baseplate liegt vollständig unter dem SafetyFloor Y 20 (820 > 512) → unerreichbar, ok. Ringwall: Boden
+  Y 100 mit Aussenmauer und Deckel → unerreichbar, ok. `ArenaValidator` erzwingt alle Geometrie/Spawns/SafetyFloor über
+  MinHeight. **TestArena** (kein SafetyFloor, Bounds ab Y 50): Baseplate ist begehbar und löst bei jeder Landung eine
+  Absturz-Rücksetzung aus → Akzeptanzkriterium „Baseplate“ nicht erfüllt. Kein Code-Fehler des Implementers (Wert bewusst
+  belassen), aber offen. Vorschlag: Entscheidung M3 so treffen, dass die Baseplate der Abgrund ist (Kriterium umformulieren:
+  „TestArena: Landung auf Baseplate = Absturz-Reset ohne Warn-Log“) oder die Baseplate aus `default.project.json` entfernen
+  (shared/Fabian). Andernfalls `MinHeight = -50` wie im Task vorgesehen – dann greift aber `CrystalDrops` (Y < MinHeight = Abgrund) nicht mehr auf der Baseplate.
+
+**Klein**
+- K2 `FlightValidator.luau:79-91, 108` – Spieler ohne Team (Zuschauer) landen auf dem **ersten Spawn-Part** (Team-Spawn eines
+  Teams) statt auf `FallbackSpawnPosition`. Abweichung vom Task; begründet, aber Zuschauer stehen damit im Spielfeld. Planner soll
+  bestätigen oder einen Zuschauerpunkt in den Arena-Layouts vorsehen.
+- K3 `FlightValidator.luau:159-161` – Ohne `AutoCatchFall` erhöht der Fall-Zuschlag die erlaubte **Gesamtstrecke**, sobald
+  `delta.Y < 0`; damit sind schräg abwärts auch waagrecht ~520 Studs/s erlaubt. Lösung: waagrecht und senkrecht getrennt prüfen
+  (Fall-Zuschlag nur auf `-delta.Y`).
+- K4 `FlightValidator.luau:155-163` – Schrittgrösse: `ExtraDistancePerInterval` wirkt pro Probe, Dauertempo bis 227 Studs/s
+  bleibt unerkannt; Sprünge bis ~150 Studs gehen nach 2 Warn-Logs ohne Korrektur durch (Basis wächst mit der Zeit). Tuning-Frage,
+  im Planner-Notizfeld festhalten.
+- K5 `src/server/Movement/ServerTeleport.luau:33` – Magic Number `1e6` dreifach, doppelt zu `COORDINATE_LIMIT` im Validator.
+  Gemeinsame Konstante (z. B. `Validation.CoordinateLimit`) oder eine benannte lokale Konstante. Ebenso
+  `SPAWN_HEIGHT_OFFSET = 3` dupliziert den Wert aus `MatchService`.
+- K6 `src/client/Movement/MovementState.luau:340-360` / `FlightController.ApplyCorrection` – Bei `"Correction"` im Flug werden
+  Override/Auslauf im Controller gelöscht, die internen Zustände von `Boost`/`Dash` (laufender Schub, `carry`, Tail-Timer) aber
+  nicht; ein späteres `RetargetBoostExit`/`StartBoostExit` kann danach noch greifen. Bei Tempo 0 vermutlich folgenlos – im
+  Playtest Kriterium „Cheat-Korrektur während Schub“ prüfen, sonst `Boost`/`Dash` per Session-/Korrektur-Rückruf zurücksetzen.
+
+Positiv: MatchService-Änderung exakt im erlaubten Umfang (require + eine Zeile); kein Require-Kreis
+(ServerTeleport hängt nur an Remotes); Remotes nach Muster ergänzt; `--!strict`, `task.*`, Services oben; Connections und
+`states` werden in `stop()`/`PlayerRemoving` aufgeräumt; Spieler ohne HumanoidRootPart/tot werden übersprungen; FellOut
+feuert vor dem Teleport, Schonfrist verhindert Doppelauslösung; keine doppelte Reaktion mit `CrystalDrops` (das wertet
+MinHeight nur bei Tod). Kein IP-Problem, kein Scope-Überhang (MovementState-Handler ist begründet).
