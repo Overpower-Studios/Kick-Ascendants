@@ -107,10 +107,26 @@ local function toSpokeRef(spoke: ArenaLayout.Spoke, angle: number): SpokeRef
 	return { Name = spoke.Name, Angle = normalize(angle), Thickness = spoke.Thickness, Openings = spoke.Openings or {} }
 end
 
--- Riegel (Hälfte A samt Spiegelung, Mittelriegel einmal) je Gang.
+-- Riegel (Hälfte A samt Spiegelung, Mittelriegel einmal) je Gang. Nur Riegel, die den Gang in der Höhe schliessen
+-- (RingGeometry.spokeClosure = "Closes"), teilen ihn in Abschnitte; Plattformen wie die Heimbrücken (passierbarer
+-- Raum darunter oder darüber) trennen nichts. Ein Riegel mit unpassierbarem Restspalt ist ein Fehler, nie still ignoriert.
 local function collectSpokes(layout: ArenaLayout.ArenaLayout, rings: { ArenaLayout.RingWall }): { [number]: { SpokeRef } }
 	local byCorridor: { [number]: { SpokeRef } } = {}
+	local floor, clearance = layout.Floor, layout.CeilingClearance
+	if not floor or not clearance then
+		fail("Floor und CeilingClearance fehlen (nötig, um Riegelhöhen zu beurteilen)")
+	end
+	local bottomY = (floor :: ArenaLayout.FloorDisc).TopY
+	local topY = ArenaConfig.MaxHeight + (clearance :: number)
+	local contact = layout.ContactTolerance or ArenaLayout.DefaultContactTolerance
+	local passable = layout.MinGateWidth or contact
 	local function place(spoke: ArenaLayout.Spoke, ref: SpokeRef)
+		local closure, free = RingGeometry.spokeClosure(spoke, bottomY, topY, contact, passable)
+		if closure == "Gap" then
+			fail("Riegel %s: %.1f Studs frei zu Boden oder Decke, weder geschlossen (≤ %.1f) noch passierbar (≥ %.1f)", spoke.Name, free, contact, passable)
+		elseif closure == "Platform" then
+			return
+		end
 		local middle = (spoke.RadiusFrom + spoke.RadiusTo) / 2
 		local corridor = 1
 		for _, ring in rings do

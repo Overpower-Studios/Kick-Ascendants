@@ -292,6 +292,70 @@ function RingGeometry.spokeHeightPieces(spoke: ArenaLayout.Spoke, bottomY: numbe
 	return pieces
 end
 
+export type Closure = "Closes" | "Platform" | "Gap"
+
+-- Schliesst ein Riegel seinen Gang in der Höhe (T-050)? Gemessen wird der freie Raum zwischen Riegel und Boden
+-- (`bottomY`) bzw. Decke (`topY`), die Durchlässe (Openings) zählen nicht:
+--   Beide Seiten höchstens `contact` frei  -> "Closes": echte Trennwand, teilt den Gang in Abschnitte.
+--   Eine Seite mindestens `passable` frei und keine im Zwischenbereich -> "Platform": man fliegt darunter oder
+--     darüber durch, der Riegel trennt nichts (Brücke).
+--   Eine Seite zwischen `contact` und `passable` frei -> "Gap": zu eng zum Durchfliegen, aber nicht geschlossen.
+--     Das ist ein Layoutfehler und darf nie still als Wand oder Plattform durchgehen; der Aufrufer meldet es.
+-- `passable` ist die kleinste erlaubte Durchflughöhe (MinGateWidth), `contact` die Kontakt-Toleranz.
+-- Liefert zusätzlich die freie Höhe der kritischen Seite (bei "Gap": die zu enge).
+function RingGeometry.spokeClosure(
+	spoke: ArenaLayout.Spoke,
+	bottomY: number,
+	topY: number,
+	contact: number,
+	passable: number
+): (Closure, number)
+	local below = (spoke.YMin or bottomY) - bottomY
+	local above = topY - (spoke.YMax or topY)
+	local result: Closure = "Closes"
+	local critical = math.max(below, above)
+	for _, free in { below, above } do
+		if free > contact then
+			if free < passable then
+				return "Gap", free
+			end
+			result = "Platform"
+		end
+	end
+	return result, critical
+end
+
+export type LedgeSpec = {
+	Center: Vector3,
+	MaxLength: number,
+	MaxAngle: number,
+}
+
+-- Segmente einer Bogen-Plattform (Hälfte A bzw. Mittelebene). Winkelbereich: Angle ± halbe Bogenlänge auf der
+-- Mittellinie. Stösse und Enden ohne Schnitt, Mitte symmetrisch zu Angle.
+function RingGeometry.ledgeSegments(ledge: ArenaLayout.Ledge, spec: LedgeSpec): { Segment }
+	assert(ledge.RadiusTo > ledge.RadiusFrom and ledge.RadiusFrom > 0, "Plattform " .. ledge.Name .. ": ungültige Radien")
+	assert(ledge.ArcLength > 0 and ledge.YMax > ledge.YMin, "Plattform " .. ledge.Name .. ": ungültige Masse")
+	local middleRadius = (ledge.RadiusFrom + ledge.RadiusTo) / 2
+	local halfSpan = math.deg(ledge.ArcLength / 2 / middleRadius)
+	return RingGeometry.arcSegments({
+		Center = spec.Center,
+		Radius = middleRadius,
+		Thickness = ledge.RadiusTo - ledge.RadiusFrom,
+		AngleFrom = ledge.Angle - halfSpan,
+		AngleTo = ledge.Angle + halfSpan,
+		YMin = ledge.YMin,
+		YMax = ledge.YMax,
+		MaxLength = spec.MaxLength,
+		MaxAngle = spec.MaxAngle,
+	})
+end
+
+-- Halber Winkel (Grad) einer Plattform auf der Mittellinie.
+function RingGeometry.ledgeHalfSpan(ledge: ArenaLayout.Ledge): number
+	return math.deg(ledge.ArcLength / 2 / ((ledge.RadiusFrom + ledge.RadiusTo) / 2))
+end
+
 -- Achsen-ausgerichtete Hüllbox (Mitte, Grösse) eines gedrehten Segments.
 function RingGeometry.boundingBox(segment: Segment): (Vector3, Vector3)
 	local extent = segment.Size / 2
