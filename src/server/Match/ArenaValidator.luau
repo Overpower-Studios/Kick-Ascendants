@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ArenaConfig = require(Shared.Data.ArenaConfig)
 local ArenaLayout = require(Shared.Data.Arenas.ArenaLayout)
 local RingGeometry = require(Shared.Arena.RingGeometry)
+local MazeGraph = require(script.Parent.MazeGraph)
 
 local CENTER_PIECE_TOLERANCE = 0.01 -- Studs; Mittelstück muss so genau auf der Mittelebene stehen
 local SYMMETRY_TOLERANCE = 0.001 -- Studs; Bounds-Symmetrie
@@ -949,6 +950,9 @@ function ArenaValidator.validate(layout: ArenaLayout.ArenaLayout, crystals: { Cr
 	checkObstacleGap(layout, solids)
 	checkVaults(layout, solids)
 	checkCrystalClearance(layout, solids, crystals)
+	if layout.RingWalls and #layout.RingWalls > 0 then
+		MazeGraph.check(layout)
+	end
 	print(string.format("ArenaValidator: Layout geprüft in %.1f ms (%d feste Teile)", (os.clock() - startTime) * 1000, #solids))
 end
 
