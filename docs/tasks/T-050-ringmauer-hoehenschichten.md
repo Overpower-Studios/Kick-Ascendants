@@ -1,6 +1,6 @@
 # T-050: Höhenschichten in der Ringmauer (Heimbrücken, Frontkanzeln)
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-050-ringmauer-hoehenschichten
 - **Abhängig von:** T-046, T-047 (die neuen Teile müssen durch die genaue Prüfung)
@@ -91,5 +91,60 @@ In `src/shared/Data/Arenas/Ringwall.luau`:
 - Minimap: Plattformen sind klein (Kanzel 14 x 4 px bei 227 px); T-052/finale Optik könnte sie betonen.
 - Neuer gemeinsamer Code in `src/shared/Arena/RingGeometry.luau` und `ArenaLayout.luau` (im PR erwähnen).
 
-## Review
-<!-- reviewer -->
+## Review (2026-12-17)
+Urteil: FREIGEGEBEN
+
+Keine Muss-Mängel. Die gebaute Karte ist in Ordnung. Die Spalt-Prüfung hat aber eine Lücke, die vor der nächsten
+Bogen-Plattform geschlossen werden sollte (erster Punkt unter "Wichtig").
+
+### Akzeptanzkriterien
+- **4 Brücken, 2 Kanzeln, Tag, Symmetrie:** erfüllt. Kanzeln je einmal, bei x = 0,000.
+- **Landen und Stehen:** erfüllt, auf allen 6 Teilen. Fusshöhe 154,01 bzw. 170,01, Zustand Ground. Geprüft per Teleport darüber
+  und Fall, nicht im selbst geflogenen Segelabstieg.
+- **Unter und über der Heimbrücke mit Schub:** erfüllt an Nord A (Y 124 und Y 166, Tempo 110, kein Tempoverlust).
+- **Freiraum und Fronttor:** erfüllt. Freiraum 45,0 (nötig 44). Fronttor echt mit Schub 110 durchflogen, per Tastatur:
+  Nord aus dem Mittelgang nach innen (Y 149), Nord schräg nach aussen und auf Kanzelhöhe an ihr vorbei (Y 172), Süd gerade
+  nach aussen und unter der Kanzel durch (Y 152). Kein Kontakt mit Tor oder Kanzel. An der Kanzel selbst war der Schub schon
+  ausgelaufen (Tempo 60). Wer auf Kanzelhöhe geradeaus weiterfliegt, trifft sie 44 Studs hinter dem Tor.
+- **Fehlerfall 240 / 225:** erfüllt. 240 ohne Fehler, 225 eine Meldung (Spalt 13,8).
+- **50 Kristalle, Validator, ≤ 300 Teile:** erfüllt. Alle 50 im laufenden Match eingesammelt (Teleport an jeden Fundort, der Server
+  hat gezählt, kein Fundort steckt in einer Mauer). Nicht einzeln angeflogen. 200 Teile.
+- **Console:** erfüllt. Nur die bekannten Meldungen (ContentId, PlayerModule).
+
+### Zusätzlich geprüft
+- **`spokeClosure`:** Grenzwerte stimmen (1,0 geschlossen, 1,01 bis 39,9 Fehler, 40 Plattform, oben wie unten; eine Seite frei und
+  die andere zu eng = Fehler). Wege, 11 Abschnitte und 32 Verbindungen wie in T-048. Kreuzwind und Testarena ohne Fehler.
+- **Drops:** Tod auf der Brücke im laufenden Match mit 50 Kristallen, dazu `spawnDrops` auf, in, unter und am Rand von Kanzel bzw.
+  Brücke (je 40). Kein Drop in der Geometrie oder näher als 3 Studs. Von oben bleiben alle oben, von unten alle unten.
+- **Minimap:** Lage und Drehung stimmen für Team A und Team B (für B vergrössert angesehen).
+
+### Mängel
+**Kritisch:** keine.
+
+**Wichtig (kann, aber vor der nächsten Plattform beheben):**
+- `src/server/Match/ArenaValidator.luau:536` (`isAttachedTo`): Die Befreiung verschluckt echte Spalte. Berührt eine Plattform einen Ring
+  an einer Stelle, gilt sie gegenüber dem **ganzen** Ring als verbunden. Ohne Meldung blieben im Versuch: 7,6 Studs Spalt zur
+  Torwange, eine Plattform mitten im Fenster (je 18 frei), ein ganz verstopftes Flankentor. Ohne die Befreiung kommt jeweils
+  eine Meldung. Riegel haben dieselbe Befreiung, aber dort prüft `checkSpokes` Tore und Fenster; für Plattformen fehlt das.
+  Spalte zu einem anderen, nicht berührten Ring, zu Riegeln, Boden, Kernsäule und anderen Plattformen werden weiter gemeldet
+  (geprüft). Die zwei heutigen Kanzeln sind nicht betroffen.
+  Vorschlag: in `checkHeightLayers` Plattformen gegen Tore und Fenster der berührten Ringe prüfen (Winkel und Höhe,
+  Abstand ≥ `MinObstacleGap`).
+- `src/server/Match/MazeGraph.luau:122`, `src/server/Match/ArenaValidator.luau:728`, `src/client/UI/Minimap.luau:517`: Ohne `MinGateWidth`
+  gilt jeder Spalt über 1 Stud als passierbar. Versuch: Kammerriegel Nord ohne Durchlass, 5 Studs Luft zum Boden. Kein
+  Fehler, und er trennt den Gang nicht mehr (9 statt 11 Abschnitte). Die Spalt-Regel fängt das nur in manchen Fällen.
+  Betrifft keine heutige Karte (Ringmauer setzt 40).
+  Vorschlag: auf `MinObstacleGap` statt `ContactTolerance` zurückfallen, an einer Stelle für alle drei.
+
+**Klein (kann):**
+- `src/client/UI/Minimap.luau:521`: Heimbrücken sehen fast aus wie Riegel mit Durchlass. Für T-052 vormerken.
+- `src/shared/Arena/RingGeometry.luau:340`: `ledgeSegments` rechnet den halben Winkel selbst, obwohl `ledgeHalfSpan` das schon tut.
+
+### Regeln
+Keine neuen Remotes oder Connections, `--!strict` überall, Werte in `Data/`, kein zusätzlicher Umfang, keine Original-Namen.
+`src/shared/` (`RingGeometry`, `ArenaLayout`, `Ringwall`) im PR erwähnen.
+
+### Handtest vor dem Merge
+- Kanzel und Brücke im Segelabstieg anfliegen, landen, wieder abheben.
+- Mit Schub durch das Fronttor und vor der Kanzel abdrehen: reichen die 44 Studs?
+- Zwei Spieler: einer steht auf der Kanzel, der andere fliegt darunter durch. Ebenso Touch und Controller (beides nicht geprüft).
