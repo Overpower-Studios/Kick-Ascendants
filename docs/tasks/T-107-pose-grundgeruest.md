@@ -1,6 +1,6 @@
 # T-107: Pose-Grundgerüst (prozedurale Posen, Takt-Uhr, Posen-Daten)
 
-- **Status:** geplant (Plan freigegeben: Patrick, 2026-12-17)
+- **Status:** review
 - **Owner:** Patrick
 - **Branch:** feature/T-107-pose-grundgeruest
 - **Abhängig von:** keine offenen Tasks – alles Nötige liegt auf main (T-002, T-101–T-106, T-008–T-011, T-013).
@@ -75,10 +75,71 @@ In `src/shared/Data/AnimationConfig.luau`:
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Stand:** statisch umgesetzt, NICHT im Playtest geprüft (kein Studio-MCP; `rojo build` läuft fehlerfrei, kein Luau-Analyzer
+verfügbar). Alle Akzeptanzkriterien sind **ungeprüft** und müssen von einem Menschen/Reviewer nach der Anleitung unten
+geprüft werden.
+
+**Geänderte Dateien**
+- neu `src/client/Animation/init.luau` (Rig vorbereiten, ein PosePlayer pro Charakter, `Start()`, `GetLocalPlayer()`)
+- neu `src/client/Animation/PoseClock.luau` (Takt-Uhr, `OnTick`, `OnFrame`, `GetTickCount`, `GetListenerCount`)
+- neu `src/client/Animation/PosePlayer.luau` (Posen-Objekt)
+- neu `src/client/Animation/AnimationDebug.luau` (Debug-Tasten, Overlay-Zeilen)
+- neu `src/shared/Data/AnimationConfig.luau`, `src/shared/Data/Poses.luau` (**shared**)
+- geändert `src/shared/Data/InputConfig.luau` (**shared**): `Debug.PoseNext` (Numpad .), `PoseAutoCycle` (Numpad +), `PoseResetTest` (Numpad -)
+- geändert `src/client/init.client.luau`: eine Zeile `require(script.Animation).Start()`
+- `FlightDebugOverlay.luau` bewusst **nicht** geändert: die Anzeige hängt über das vorhandene `AddExtraProvider` an
+  (vermeidet Konflikt mit T-014/PR #66).
+
+**Wie es funktioniert (Weg ohne Upload)**
+- Keine AnimationIds, keine Uploads: Posen sind Daten (`Poses.luau`: Gelenk → `rot` in Grad als `CFrame.Angles(x,y,z)`, `pos` in Studs)
+  und werden als `Motor6D.Transform` geschrieben.
+- `Animation/init.luau`: zerstört das `Animate`-Skript des eigenen Charakters, stoppt laufende Tracks und stoppt jeden neu
+  startenden Track sofort (`Animator.AnimationPlayed`). R6: einmalige Warnung, keine Posen.
+- `PoseClock`: **eine** `RunService.PreSimulation`-Verbindung (nur aktiv, solange Hörer da sind). Pro Frame zuerst Takt-Rückrufe
+  (max. einer; bei `PoseRate` 12 alle ~83 ms), danach Frame-Rückrufe. PreSimulation läuft nach dem Animator-Schritt.
+- `PosePlayer`: im Takt wird die gehaltene Pose neu berechnet (Pose + Ebenen, ggf. Zwischentakt); jeden Frame wird der
+  gehaltene Wert auf `Motor6D.Transform` geschrieben. Wechsel sind harte Schnitte; Zwischentakt (halbe Strecke) nur bei
+  `InbetweenCount >= 1` und Drehunterschied > `BigChangeAngle`, nie bei One-Shots oder beim Zurückkehren aus einem One-Shot.
+- API: `SetPose(name)` (wirkt im nächsten Takt), `PlayOneShot(name, ticks)`, `SetLayer(name, {Gelenk = CFrame}?)`
+  (Ebene wird als `pose * ebene` multipliziert; `nil` entfernt), `Reset()` (schreibt **sofort** Neutral, bricht One-Shot,
+  Zwischentakt und Ebenen ab), `GetShownPose()`, `Destroy()` (Verbindungen lösen, Transforms zurück auf Identität).
+  Zugriff für Folge-Tasks: `require(script.Parent.Animation).GetLocalPlayer()` (kann nil sein).
+- Respawn: `CharacterAdded`/`CharacterRemoving` zerstören das alte Objekt (Generationszähler gegen Race Conditions).
+- `Transform` wird nicht repliziert: andere Spieler sehen die Posen erst mit T-108.
+
+**Was ein Mensch später hochladen müsste:** nichts für diesen Task. Erst wenn jemand die Posen als echte Roblox-Animationen
+(AnimationId) statt Code-Posen will, müssten KeyframeSequences hochgeladen werden – das ist nicht geplant und nicht nötig.
+
+**Prüfanleitung (Studio, Rojo verbunden, Playtest mit Numpad; Overlay ist in Studio an)**
+1. Playtest starten, Rojo-Sync prüfen. Console: keine Errors/Warnings. Im Overlay stehen die Zeilen „Pose: Neutral | Pose-Updates/s | …“ und „PosePlayer aktiv: 1 …“.
+2. Standardanimation weg: im Explorer `Workspace > <Spieler> > Humanoid > Animator`: kein `Animate`-Skript im Charakter; in der Command Bar (Client) `print(#game.Players.LocalPlayer.Character.Humanoid.Animator:GetPlayingAnimationTracks())` → 0. W am Boden gedrückt: Beine schwingen nicht im Standard-Laufzyklus.
+3. Numpad `.` mehrfach: Neutral → TestA (Arme waagrecht) → TestB (Rumpf vorgeneigt, Bein vorn) → TestSmear (rechter Arm waagrecht und länger) → Neutral. Jede Pose wechselt hart innerhalb eines Takts (≤ 0,09 s). **Vorzeichen der Achsen sind nur berechnet, nicht gesehen:** falls ein Arm/Bein in die falsche Richtung geht, in `Poses.luau` das Vorzeichen umdrehen und notieren.
+4. Numpad `+` (Auto-Wechsel an): Overlay „Pose-Updates/s“ = 12 ±1 und „Frames mit neuem Transform/s“ = 12 ±1. Dann `AnimationConfig.PoseRate = 6` lokal (nicht committen): 6 ±1 beide Werte. Wieder auf 12 zurück, Numpad `+` aus.
+5. Flug (Doppeltipp Leertaste, W): Charakter-Position gleitet flüssig, nur Gliedmassen springen (bei Auto-Wechsel sichtbar). Boost/Messwerte (Numpad 4, W): 60 ±2 Studs/s wie in T-002/T-104.
+6. Zwischentakt: `InbetweenCount = 1` lokal setzen, Numpad `.` bis TestB (Neutral → TestB: genau ein Zwischenbild mit halber Neigung, ~83 ms), TestB → TestSmear/Neutral prüfen; Neutral → TestA (Unterschied 90° > 60° → hat Zwischentakt! Zum Test ohne Zwischentakt `BigChangeAngle = 100` lokal setzen, dann Neutral → TestA ohne Zwischentakt). Wieder zurücksetzen, nicht committen.
+7. Reset-Test: Numpad `-`: TestSmear erscheint und ist nach ≤ 2 Takten (ResetTestDelayTicks 1 + ≤ 1 Takt) hart Neutral, kein Zwischenbild, TestSmear kommt nicht wieder (6 Takte würden sonst sichtbar sein).
+8. Respawn: 10× zurücksetzen (Charakter `Humanoid.Health = 0` oder Reset-Button). Overlay: „PosePlayer aktiv: 1“, „Takt-Rückrufe“ und „Rig-Verbindungen“ bleiben konstant (kein Wachstum), Pose-Updates/s weiter 12 ±1 (Auto-Wechsel an).
+9. Console am Ende auf Errors/Warnings prüfen.
+
+**Ergebnis pro Kriterium (alle ungeprüft, siehe oben)**
+- Standardanimation weg: ungeprüft (Schritt 2)
+- Debug-Taste/Posenwechsel ≤ 1 Takt: ungeprüft (Schritt 3)
+- Pose-Updates/s 12 ±1 / 6 ±1: ungeprüft (Schritt 4)
+- Transform zwischen Takten konstant: ungeprüft (Schritt 4, Zähler „Frames mit neuem Transform/s“; gezählt wird der Wechsel des geschriebenen Werts gegenüber dem Vorframe)
+- Position flüssig: ungeprüft (Schritt 5)
+- Zwischentakt: ungeprüft (Schritt 6)
+- Flugwerte unverändert: ungeprüft (Schritt 5); der Code berührt nur `Motor6D.Transform`, nicht Physik/Controller
+- Reset im One-Shot: ungeprüft (Schritt 7)
+- 10× Respawn: ungeprüft (Schritt 8)
+- Console: ungeprüft; `rojo build` fehlerfrei
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- **Ownership:** `src/client/Animation/` (und später `src/client/Vfx/`) fehlt noch in der Ownership-Liste in CLAUDE.md (macht ein Mensch).
+- **shared-Änderungen für den PR-Text:** neu `AnimationConfig.luau`, `Poses.luau`; geändert `InputConfig.luau` (3 Debug-Tasten: Numpad `.`, `+`, `-`).
+- **Zwischentakt bei TestA:** Neutral → TestA hat 90° Unterschied, liegt also über `BigChangeAngle` 60. Das Kriterium „Neutral → TestA ohne Zwischentakt“ gilt nur, wenn TestA unter dem Schwellwert liegt; entweder Schwelle beim Test anheben (Schritt 6) oder Kriterium im Task auf „Unterschied < BigChangeAngle“ mit passender Testpose anpassen.
+- **Kein Analyzer:** `luau-analyze`/`selene` nicht installiert, `--!strict`-Typfehler wurden nicht maschinell geprüft; beim ersten Studio-Lauf auf Script-Analysis-Warnungen achten.
+- **Achsenvorzeichen** der Testposen (Schulter z, Hüfte x, Taille x) sind aus der R15-Gelenkgeometrie berechnet, nicht gesehen (Prüfschritt 3).
+- T-108 muss `PosePlayer` für fremde Charaktere nutzen können: `PosePlayer.new(character)` ist dafür bereits unabhängig vom lokalen Spieler.
 
 ## Review
 <!-- reviewer -->
