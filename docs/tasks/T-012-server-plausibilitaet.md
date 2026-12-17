@@ -1,6 +1,6 @@
 # T-012: Server-Plausibilitätsprüfung für den Flug
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-012-server-plausibilitaet
 - **Abhängig von:** T-007 (Haken), T-011 (Arena-Grenzen), T-102/T-103 (Segelabstieg/Sturzflug), T-105 (Boden-Schwung), T-106 (absolute Klemme);
@@ -399,3 +399,78 @@ Geprüft statisch (kein Studio-MCP): `git diff 31a1d37..HEAD` (8 Dateien) und `g
 Positiv: MatchService-Änderung weiter exakt im erlaubten Umfang; `--!strict`, `task.*`, Services oben, keine Magic Numbers mehr;
 `CharacterAdded`-Verbindung je Spieler wird in `PlayerRemoving`/`stop()` getrennt; Client-Rückrufe ohne Nebenwirkung auf Energie/HUD;
 Budget-Modell sauber begrenzt und abbauend. Kein IP-Problem, kein Scope-Überhang.
+
+## Review (2026-12-17, Runde 3)
+Urteil: FREIGEGEBEN
+
+Geprüft statisch (kein Studio-MCP): `git diff 36efedf..HEAD` (4 Dateien) und `git diff origin/main...HEAD` (12 Dateien, main =
+2a18af0, Merge konfliktfrei); `rojo build` fehlerfrei; Rechnungen gegen `FlightConfig`/`ArenaConfig`/`Crosswind`/`Ringwall`,
+Zusammenspiel mit `MatchService` (CharacterAdded → `task.spawn(moveToSpawn)`), `RespawnService`. Strict-Typecheck nicht ausführbar.
+
+### Stand der Mängel aus Runde 2
+- R2-K1: **behoben.** Messung vor Absturzwertung (`FlightValidator.luau:279-319`); Absturz nur bei sauberer Probe und sauberer
+  Vorprobe. Schonfrist-Kugel um den server-bekannten alten Standort (187,5·t + 85) statt Halbraum; `graceFrom` stammt jetzt aus
+  einer gemessenen (plausiblen) Absturzprobe. Nachgerechnet:
+  - Ehrlicher Sturz (Sturz 100 + Haken, Gesamtvektor ≤ 150): ≤ 37,5 Studs/Probe < Budget 46,9 → Überschuss 0 → `FellOut` einmal,
+    Spawn, kein Log. Stockung bis ca. 0,63 s auch auf der Absturzprobe ok (65,6 ≤ 85).
+  - Stockung > 0,63 s direkt vor dem Absturz: V1, danach „Absturz nach unplausibler Bewegung“ V2/V3 → Korrektur auf `lastValid`
+    (über MinHeight). Danach höchstens eine zweite Korrektur (veraltete Probe, siehe Klein 1), dann saubere Probe unter MinHeight →
+    `FellOut` → Spawn. **Keine Dauerschleife unter der Map**, aber ca. 6 Warn-Logs und 1,5–2 s Verzögerung (Randfall).
+  - Exploiter ignoriert die Korrektur unter MinHeight (D > 132 von `lastValid`): Schleife V1–V3 → Korrektur alle 0,75 s, 4 Logs/s,
+    nie `FellOut`, nie Spawn. Auf dem Server bleibt er an seiner Stelle – das ist bei Client-Network-Ownership ohne Kick/Owner-Entzug
+    unvermeidbar und nicht schlechter als jeder andere ignorierte Korrekturfall (kein Scope dieses Tasks).
+  - Absturz-Exploit aus Runde 2 (beliebig ferner Hort → Heim-Teleport): geschlossen, jeder Sprung > 132 Studs ist Verstoss.
+- R2-W1: **behoben.** Basis beim Spawn = Root-Position (mit Grenzprüfung); `current.character == character` verhindert das
+  Verwerfen nach schnellerem `Teleported`. Beide Reihenfolgen (Immediate/Deferred, `task.spawn(moveToSpawn)`) ergeben Basis = Spawn.
+- R2-K2/K6: **behoben.** Ringwall: Kreis max(400, 334, 356) + 60 = 460 (Bounds-Ecken nicht mehr gezählt, kein SafetyFloor).
+  Crosswind: Rechteck X/Z ∈ [−410, 410] + 60 = ±470; Sicherheitsboden-Ecken (±410) innen. Höhe 360.
+- R2-K3: **behoben** (ignorierte Proben führen `lastTime` mit). R2-K4: **behoben** (`accumulator -= CheckInterval`, Deckel nach
+  Lag-Spitze; 400 Studs/s → Korrektur bei ≈ 1,0 s). R2-K5: **behoben.**
+- `Teleported` mit 4. Argument: kompatibel – auf main lauscht niemand auf `Teleported`/`FellOut`; zusätzliche Argumente würden von
+  Listenern mit 3 Parametern ohnehin ignoriert.
+
+### Akzeptanzkriterien
+- Flug/Boden/Schwung-Ketten/280-Studs-Sturz/`AutoCatchFall = false`: nicht prüfbar (Playtest); rechnerisch erfüllt.
+- Baseplate: gegenstandslos in Crosswind/Ringwall (M3 offen), wie umformuliert.
+- Absturz → Team-Spawn / ohne Team → (0, 250, 0), `FellOut` genau einmal: nicht prüfbar; Code-Pfad korrekt (Schonfrist-Kugel
+  verhindert Doppelauslösung).
+- Schonfrist-Missbrauch: rechnerisch erfüllt (Sprung unter MinHeight weit weg = Verstoss, kein Spawn/`FellOut`; Rückkehr vor
+  Ablauf ebenfalls Verstoss).
+- Kristall-Pickup nach Teleport: rechnerisch erfüllt (`CrystalField` verwirft lange Segmente).
+- Respawn 5× / Zyklusstart / Lag 0,25 s: nicht prüfbar; Code-Pfad ok.
+- Cheat-Teleport 300 ×3, LV 400 → ≤ 1 s, 200 über MaxHeight: rechnerisch erfüllt.
+- Remotes: statisch erfüllt (Feld + Literal + Kopfkommentar). Keine Errors: nicht prüfbar.
+- **Playtest durch Patrick weiterhin offen** (Prüfanleitung Schritte 1–18); Freigabe gilt für Code/Logik.
+
+### Mängel (nach Schwere)
+**Kritisch:** keine. **Wichtig:** keine.
+
+**Klein**
+- Klein 1 `src/server/Movement/FlightValidator.luau:343-345` – Nach einer `"Correction"` werden veraltete Proben (Client hat die
+  Korrektur bei RTT ≥ 0,25 s noch nicht übernommen) gegen das Ziel gemessen → V1, Rücksprung → V2, Überschuss ≈ 2D − 94 → meist
+  eine zweite Korrektur. Konvergiert immer (nach der zweiten steht der Client schon am Ziel), betrifft Ehrliche nur nach einer
+  vorherigen Fehlkorrektur. Vorschlag (optional, Tuning-Task): nach Korrektur Proben ignorieren, die ≤ 187,5·t + 85 vom
+  Korrektur-`from` liegen **und** dabei weder Zähler zurücksetzen noch `FellOut` auslösen.
+- Klein 2 `FlightValidator.luau:327-328` – Warn-Log je Verstoss ohne Drosselung: ein Exploiter, der Korrekturen ignoriert, erzeugt
+  dauerhaft 4 Warn-Logs/s. Vorschlag: pro Spieler höchstens ein Log je Korrektur-Zyklus oder je Sekunde.
+- Klein 3 `FlightValidator.luau:257-263` – Spieler mit Team, Basis fehlt (Spawn-Position ausserhalb der harten Grenze) und
+  `moveToSpawn` findet keinen Spawn: `sendToSpawn` kehrt zurück (Y ≥ MinHeight), ohne Rückfall-Teleport → Warn + Versuch alle
+  0,25 s. Nur bei fehlerhafter Arena-Konfiguration; Vorschlag: Rückfall auch, wenn nach `moveToSpawn` keine Versetzung stattfand
+  (z. B. Rückgabewert von `ServerTeleport.teleport`/Positionsvergleich statt Y-Prüfung).
+
+### Hinweis für Planner (kein Mangel dieses Tasks)
+- **Restexploit Heim-Teleport per Absturz:** Ein plausibler Absturz bleibt ein kostenloser Rückruf zum eigenen Spawn (Hort
+  50 Studs daneben). Reichweite für einen Cheater: ein Sprung ≤ 132 Studs (Budget 46,9 + Puffer 85) unter MinHeight, mit
+  vorherigem 25-%-Speedhack 187,5·t + 85 (0,75 s → 226). In **Crosswind** reicht das von praktisch überall unter Y ≈ 140: Der
+  Sicherheitsboden (Y 20) ist für den Server durchlässig (Client setzt sich 15 Studs tiefer auf Y < 10 = sauberer „Absturz“).
+  Mit getragenen Kristallen: gegnerischen Hort plündern → Heim-Teleport → einlagern. Relevant, aber **nicht neu** (auf main gibt es
+  gar keine Prüfung) und durch T-033 (Kristalle fallen bei `FellOut` wie beim Tod) entschärft – **T-033 vor dem ersten öffentlichen
+  Test mergen.** Danach bleibt nur ein Mobilitätsvorteil (Rückruf ohne Laufweg), den Ehrliche am Sicherheitsboden-Rand auch haben.
+  Optionaler Folgetask: beim `FellOut` Raycast `lastPos → Probe` gegen Arena-Geometrie (SafetyFloor/Floor); Treffer = Noclip-Verstoss
+  statt Absturz.
+- K4 (Puffer 85 / Dauertempo knapp über 187,5) bleibt Tuning-Thema, siehe Notizen.
+
+Positiv: Alle Runde-2-Mängel sauber umgesetzt, Logik jetzt geschlossen (Absturz nur nach plausibler Messung, Schonfrist an
+server-bekannte Position gebunden, keine ungemessene Basis). MatchService-Änderung weiter exakt im erlaubten Umfang;
+`--!strict`, `task.*`, Services oben, keine Magic Numbers; Connections in `PlayerRemoving`/`stop()` getrennt. Kein IP-Problem,
+kein Scope-Überhang.
