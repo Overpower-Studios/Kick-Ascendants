@@ -127,3 +127,48 @@ In `src/shared/Data/AnimationConfig.luau` und der gewählten Physik-Config:
 
 ## Review
 <!-- reviewer -->
+
+### Hinweise aus Review T-107 Runde 3 (2026-12-17, vor der Umsetzung)
+Der Ansatz (Körperteile `Massless` + Gruppe ohne Kollision, nur HRP kollidiert) ist tragfähig. Für die Umsetzung:
+- **Bodenerkennung/HipHeight/Treppen:** Unkritisch. Der Humanoid misst Boden und Stufen per Abfrage vom HRP aus
+  (HipHeight), die Beine kollidieren bei R15 schon heute nicht. Die Abfrage richtet sich nach der Gruppe des HRP
+  (`Default`), bleibt also gleich. `Descent`/`FlightCamera` filtern den eigenen Charakter per `Exclude` – unberührt.
+  Für das Kriterium „Treppe/Rampe“ muss es eine geben: Graybox-Treppe in der Testarena oder nur im Playtest per
+  Command Bar anlegen (nicht in Fabians `ArenaBuilder`).
+- **HRP `CanCollide` ausdrücklich setzen**, nicht annehmen („bleibt“). Ob das R15-Standard-Rig den HRP kollidieren
+  lässt, ist im Playtest zu prüfen (Kriterium 1 deckt es ab); der Dienst sollte `CanCollide = true`,
+  `CollisionGroup = "Default"`, `Massless = false` am HRP selbst setzen.
+- **Keine Wartezeit im `CharacterAdded`-Handler:** Gruppe/Massless synchron setzen (HRP über `humanoid.RootPart` bzw.
+  `FindFirstChild`, kein `WaitForChild` vorher), damit die Werte schon mit der ersten Replikation des Charakters beim
+  Client ankommen. `DescendantAdded` **vor** dem Durchlauf über `GetDescendants()` verbinden (sonst Lücke für Teile,
+  die dazwischen kommen, z. B. Accessories beim Avatar-Laden). Teile, die `ApplyDescription` austauscht, kommen über
+  `DescendantAdded` neu an – abgedeckt. Beim Start auch bereits vorhandene Spieler/Charaktere behandeln
+  (`Players:GetPlayers()`), und `start()` in `init.server.luau` **vor** `RespawnService.start()` aufrufen (wie
+  `MovementFxService`), weil `RespawnService` die Charaktere lädt.
+- **Replikation/Network Ownership:** `CollisionGroup` (String-Eigenschaft) und `Massless` setzt der Server, sie
+  replizieren zum besitzenden Client, auch wenn der Client die Physik simuliert. Registrierte Gruppen und ihre
+  Kollidierbarkeit replizieren ebenfalls. Kein `SetNetworkOwner` nötig. **Nicht** abgedeckt: Teile, die ein Client
+  **lokal** in den eigenen Charakter hängt (z. B. Effekt-Teile aus T-108/T-112 ff.) – die sieht der Server nicht und
+  sie lägen in `Default`. Leitplanke für die Effekt-Tasks: lokale Teile am Charakter immer `CanCollide = false`,
+  `CanQuery = false`, `CanTouch = false`, `Massless = true` (oder nur Attachments/Beams/Partikel).
+  Kriterium „innerhalb von 1 Frame“ gilt nur serverseitig (beim Client kommt es mit Netzverzögerung an).
+- **Massless auf Accessories/Handles:** unproblematisch (Handles kollidieren ohnehin meist nicht). `Massless` wirkt nur
+  bei Teilen, die nicht Wurzel der Baugruppe sind – der HRP bleibt Wurzel. Die Baugruppe wiegt danach nur noch so viel
+  wie der HRP (~2,8 statt ~10+). Folge für **Spieler-gegen-Spieler-Stösse** (Kriterium „Zwei Clients“) und späteren
+  Knockback: Massenverhältnis zwischen Spielern bleibt gleich (alle gleich leicht), feste Kräfte (Flug-Constraints)
+  sind ohnehin nie begrenzend. Im Task notieren, falls sich das Abprallen anders anfühlt.
+- **Tod:** `BreakJointsOnDeath` ist Standard (nicht im Code geändert). Nach dem Tod zerfallen die Körperteile; da sie
+  mit nichts kollidieren, **fallen sie durch den Boden** (nur der HRP bleibt liegen). Optisch auffällig, aber kein
+  Fehler. Entweder bewusst akzeptieren und im Task notieren, oder beim `Died` die Gruppe der Teile zurück auf
+  `Default` setzen (Entscheidung des implementers; Todes-Optik gehört eher zu einem eigenen Task). Kriterium ergänzen:
+  „Tod: Verhalten der Körperteile wie dokumentiert, keine Errors“.
+- **Frontales Durchragen in der flachen Haltung:** Mit `TestFlat` liegt der Kopf ~2–3 Studs vor dem HRP. Beim Flug
+  gegen eine Wand ragen Kopf/Schultern sichtbar in die Wand (Kriterium „Arena-Kollision“ lässt das zu). AV-10 nennt
+  nur die Decke; die Wand-Seite gehört dazu. Rückfall-Lösung ist dieselbe (unsichtbare Box fest am HRP, oder
+  Flug-Ausrichtung des HRP mitdrehen – das wäre ein Eingriff in die Flugphysik und ist ausdrücklich nicht Teil von T-124).
+- **Abfragen anderer Systeme:** Raycasts/Overlaps mit Standard-Params (Gruppe `Default`) treffen die Körperteile anderer
+  Spieler nicht mehr (`RespectCanCollide` ohnehin nicht). Heute betrifft das nur `FlightCamera` (Kamera rückt bei
+  fremden Spielern nicht mehr heran – eher gewünscht). Fabians Code nutzt kein `Touched` und keine Abfrage auf
+  Körperteile (geprüft: `CrystalDrops` nur mit `Include`-Liste der Arena). Die Kampf-Leitplanke im GDD ist korrekt.
+- **Sitze:** Ein `Seat` schweisst den HRP an (`SeatWeld`), Körperteile haben keinen Einfluss – unkritisch; in der Arena
+  gibt es derzeit keine Sitze.

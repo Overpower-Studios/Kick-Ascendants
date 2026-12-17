@@ -1,6 +1,6 @@
 # T-107: Pose-Grundgerüst (prozedurale Posen, Takt-Uhr, Posen-Daten)
 
-- **Status:** in-arbeit
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-107-pose-grundgeruest
 - **Abhängig von:** keine offenen Tasks – alles Nötige liegt auf main (T-002, T-101–T-106, T-008–T-011, T-013).
@@ -320,3 +320,31 @@ Folge); dann ist das Kriterium visuell erfüllt und der Zähler nur bedingt auss
 
 **Für die Freigabe nötig:** W5 und W6 (nur Task-Text, kein Code), danach Playtest durch einen Menschen nach der
 Prüfanleitung (inkl. Stichprobe Flug mit TestB: W 60 ±2, kein Wackeln).
+
+### Review Runde 3 (2026-12-17)
+Urteil: **FREIGEGEBEN** (Doku-Mängel behoben, Code unverändert; Vorbehalt: Playtest durch einen Menschen vor dem Merge)
+
+Geprüft: `git diff 0e427f7..HEAD` (5 Dateien, nur Doku). `git diff 0e427f7..HEAD -- src` ist **leer** – der Code ist
+derselbe wie in Runde 2 (dort ohne Code-Mängel ausser K6/K7). Kein Studio-MCP verfügbar, also wieder **nur statisch**.
+
+#### Runde-2-Mängel
+- **W5 behoben:** „Notizen für Planner“ hält den Folge-Konflikt verbindlich fest (T-110 35°/70°/35°, T-111 `Dive` 40°
+  mit `Root` 15° nicht erfüllbar; Limits nur anzuheben ist für die flache Flughaltung ausdrücklich keine Option).
+  T-110 und T-111 haben T-124 als Abhängigkeit, der neue Task T-124 existiert, der GDD-Satz in „Technik“ ist korrigiert
+  (Rumpf-Gelenke bewegen kollidierende, massebehaftete Teile; Übergangslösung bis T-124 genannt), Task-Liste im GDD auf
+  T-107–T-124 erweitert.
+- **W6 behoben:** Punkt (1) ist korrigiert und stimmt mit dem Code (`GroundMovement.luau:117,224,329` Kraft pro Masse,
+  `ApplyImpulse` setzt Geschwindigkeit). Ergänzend geprüft: Im Flug nutzen `LinearVelocity`/`AlignOrientation` feste,
+  „nie begrenzende“ Grenzen (`FlightConfig.Physics.LinearMaxForce` 1e6, `AlignMaxTorque` 1e5) – auch dort ändert eine
+  kleinere `AssemblyMass` die Beschleunigung nicht. Stichprobe statt Neu-Messung ist also richtig.
+- **K6/K7** stehen als Notiz unter „Bekannte Kleinigkeiten“, mit klarer Regel für K6 bis T-124 (kein `pos` an
+  Rumpf-Gelenken). Ausreichend.
+
+#### Akzeptanzkriterien
+Unverändert **nicht prüfbar** durch den Reviewer (kein Studio-MCP); Code-Pfade plausibel (Runde 1/2). Die Freigabe gilt
+für Code und Doku. **Vor dem Merge** muss ein Mensch die Prüfanleitung abarbeiten (inkl. Stichprobe Flug mit TestB:
+W 60 ±2, kein Wackeln; Hinweis zum Zähler „Fremde Transform-Änderungen/s“ aus Runde 2) und das Ergebnis im PR-Text nennen.
+
+#### Mängel
+Keine neuen. T-124 ist technisch tragfähig; Hinweise für die Umsetzung stehen in
+`docs/tasks/T-124-physik-koerper-unabhaengig.md` unter „Review“ (kein Blocker für T-107).
