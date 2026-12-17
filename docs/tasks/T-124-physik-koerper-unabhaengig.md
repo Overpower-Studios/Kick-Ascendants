@@ -1,6 +1,6 @@
 # T-124: Physik-Körper unabhängig von Posen (Massless + eigene Kollisionsgruppe)
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-124-physik-koerper
 - **Abhängig von:** T-107 (Pose-Grundgerüst, `AnimationConfig.TorsoJointMaxAngle`, Debug-Posenwechsel).
@@ -250,3 +250,82 @@ Der Ansatz (Körperteile `Massless` + Gruppe ohne Kollision, nur HRP kollidiert)
   Körperteile (geprüft: `CrystalDrops` nur mit `Include`-Liste der Arena). Die Kampf-Leitplanke im GDD ist korrekt.
 - **Sitze:** Ein `Seat` schweisst den HRP an (`SeatWeld`), Körperteile haben keinen Einfluss – unkritisch; in der Arena
   gibt es derzeit keine Sitze.
+
+## Review (2026-12-17, Runde 1)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft: `git diff origin/feature/T-107-pose-grundgeruest...HEAD` (8 Dateien), `rojo build` fehlerfrei. Kein Studio-MCP
+in diesem Lauf: alle Playtest-Kriterien sind **nicht prüfbar** und müssen vor dem Einschalten von `PhysicsConfig.Enabled`
+durch einen Menschen nach der Prüfanleitung (Schritte 0–14) abgenommen werden. Code-Qualität insgesamt gut; ein
+wichtiger Mangel (später registrierte Gruppen), sonst Kleinigkeiten.
+
+### Akzeptanzkriterien
+- Gruppe/Massless nach Spawn/Respawn, Nachzügler in 1 Frame: **nicht prüfbar** (statisch plausibel: synchron im
+  `CharacterAdded`, `DescendantAdded` vor `GetDescendants()`, HRP ausdrücklich `Default`/`Massless=false`/`CanCollide=true`,
+  vorhandene Spieler werden mitbehandelt, Start vor `RespawnService.start()`). Ob der Humanoid `CanCollide` am HRP
+  überschreibt, zeigt erst der Playtest.
+- `CollisionGroupsAreCollidable(...)` = false: **nicht prüfbar**, statisch erfüllt (Schleife über
+  `GetRegisteredCollisionGroups()` enthält `Default` und `CharacterBody` selbst; Gruppen replizieren zum Client).
+- Flache Flughaltung / keine Begrenzungs-Warnung: **nicht prüfbar**. Statisch: `Root -90° um X` kippt die Oberseite des
+  Rumpfs nach vorn (Gesicht nach unten), Limit 180° greift nie (`ToAxisAngle` ≤ π). Vorzeichen im Playtest bestätigen.
+- Flugwerte, Bodenkontakt, Kanten, Landung, Arena-Kollision, Kopffreiheit, Zwei Clients: **nicht prüfbar**. Statisch:
+  `GroundMovement` skaliert `MaxForce` mit `AssemblyMass` (Masse sinkt proportional), Flug-Constraints haben feste hohe
+  Kräfte; geringeres Trägheitsmoment des HRP-Assemblies kann `AlignOrientation` straffer machen – im Kriterium „kein Wackeln“ prüfen.
+- Kamera: **nicht prüfbar**, statisch unberührt (`FlightCamera` Exclude-Filter auf eigenen Charakter).
+- Fabians Modus: **nicht prüfbar**, statisch unberührt (Aufsammeln per HRP-Radius, `CrystalDrops` Include-Liste, kein `Touched`).
+- `TorsoJointMaxAngle` angehoben, `TestFlat` nicht begrenzt: **erfüllt** (bei `PhysicsConfig.Enabled = true`;
+  bei `false` gelten die T-107-Werte als `TorsoJointMaxAngleCoupled` – sinnvoll, dokumentiert).
+- Keine Errors/Warnings: **nicht prüfbar** (siehe klein #4: mit `Enabled = false` warnt `TestFlat` beim Durchschalten).
+- Tod (ergänztes Kriterium): **nicht prüfbar**, Verhalten wie Entscheidung 2 dokumentiert.
+
+Weitere Prüfpunkte:
+- **APIs:** `RegisterCollisionGroup`, `IsCollisionGroupRegistered`, `GetRegisteredCollisionGroups`,
+  `CollisionGroupSetCollidable`, `BasePart.CollisionGroup` (String) – alle aktuell, kein `SetPartCollisionGroup`/
+  `CreateCollisionGroup`. `--!strict` in beiden neuen Modulen, Services oben, keine Magic Numbers.
+- **Schalter aus:** `start()` kehrt vor jeder Wirkung zurück (keine Gruppe, keine Verbindungen); Client nutzt die alten
+  Limits. Keine Wirkung – erfüllt.
+- **Network Ownership:** `CollisionGroup`/`Massless` sind replizierte Eigenschaften; der besitzende Client simuliert mit den
+  replizierten Werten, kein `SetNetworkOwner` nötig. Wirkung beim Client mit Netzverzögerung (wie in den Hinweisen).
+- **Unberührt:** `FlightValidator`, `ArenaBounds`, `Descent.GetGroundDistance` (Exclude aller Charaktere,
+  `RespectCanCollide`), `FlightCamera` – keine Änderung, keine Abhängigkeit von Körperteil-Kollision.
+- **Ownership:** `src/server/Movement/` (Patrick) neu; `src/server/init.server.luau` eine Zeile, `src/shared/Data/*` –
+  im PR-Text für Fabian erwähnen. Keine Remotes. Keine IP-Probleme. Scope: `RestoreGroupOnDeath` und
+  `TorsoJointMaxAngleCoupled` sind kleine, begründete Ergänzungen, kein Mangel.
+- **Leaks:** Charakter-Verbindungen werden bei `CharacterRemoving`, Entfernen und Tod getrennt; siehe klein #3 für die
+  Spieler-Verbindungen.
+
+### Mängel
+**kritisch:** keine.
+
+**wichtig**
+1. `src/server/Movement/CharacterPhysicsService.luau:110-113` – Isolation nur gegen die beim Start registrierten Gruppen.
+   Eine später registrierte Gruppe (z. B. Fabian in `ArenaBuilder`/Modus-Code, der in `init.server.luau` **nach** diesem
+   Dienst startet) kollidiert standardmässig mit `CharacterBody` – dann kollidieren Torso/Kopf/Arme wieder mit dieser
+   Geometrie, genau der Fehler, den T-124 beseitigt. Der Hinweis steht nur in der Task-Datei (Entscheidung 8), die Fabian
+   nicht liest. Lösung: (a) die Schleife in eine lokale Funktion `isolateBodyGroup()` ziehen und sie zusätzlich am Anfang
+   von `setupCharacter` aufrufen (≤ 32 Gruppen, billig) – deckt jede Gruppe ab, die vor dem nächsten Spawn registriert
+   wird, also auch alles aus `ArenaBuilder`/`MatchService`-Start; und (b) einen Satz in `PhysicsConfig.luau` beim
+   `BodyGroup` und in GDD „Technik“: „Wer eine Kollisionsgruppe registriert, setzt sie mit `CharacterBody` auf nicht
+   kollidierbar (`CollisionGroupSetCollidable(neu, "CharacterBody", false)`)“. Optional öffentliche Funktion
+   `CharacterPhysicsService.isolateGroup(name)` statt (b).
+
+**klein**
+2. `CharacterPhysicsService.luau:74-78` – beim Tod nur `CollisionGroup` zurückgesetzt, `Massless` bleibt `true`. Nach
+   `BreakJointsOnDeath` ist jedes Teil Wurzel seiner eigenen Baugruppe, `Massless` wirkt dann nicht – heute folgenlos.
+   Wird später `BreakJointsOnDeath = false` (Ragdoll-Task), hängt ein masseloser Körper am HRP. Vorschlag: im selben
+   Durchlauf `Massless = false` setzen (Konsistenz, „zurück wie vor T-124“).
+3. `CharacterPhysicsService.luau:92-99` – `CharacterAdded`/`CharacterRemoving`-Verbindungen am `Player` werden nie
+   getrennt (kein `PlayerRemoving`). Hält das Player-Objekt am Leben, falls es nicht zerstört wird. Vorschlag: Verbindungen
+   pro Spieler merken und in `Players.PlayerRemoving` trennen (Muster wie `MovementFxService`).
+4. `src/client/Animation/AnimationDebug.luau:21` + `PosePlayer.luau:114` – mit `PhysicsConfig.Enabled = false` (Repo-Standard)
+   und `PosesEnabled = true` erzeugt `TestFlat` beim Durchschalten die Begrenzungs-Warnung. Nur Debug, erwartbar; in der
+   Prüfanleitung erwähnen oder `TestFlat` nur bei `PhysicsConfig.Enabled` in `CYCLE` aufnehmen.
+5. `CharacterPhysicsService.luau:54-58` – Teile, die den Charakter wieder verlassen (Tool abgelegt → Backpack/Workspace,
+   entferntes Accessory), behalten `CharacterBody` + `Massless` und fallen in der Welt durch den Boden. Heute keine Tools im
+   Spiel. Vorschlag: `DescendantRemoving` setzt Gruppe `Default` und `Massless = false` zurück, oder als Leitplanke für einen
+   späteren Tool-/Drop-Task notieren.
+6. `CharacterPhysicsService.luau:66` – fehlt der Humanoid beim `CharacterAdded` (eigene Rigs), wird kein Tod-Handler
+   verbunden, ohne Meldung. Vorschlag: `warn` einmalig, oder über `ChildAdded` nachziehen.
+
+Für die Freigabe genügt die Behebung von #1; #2–#6 dürfen nach Ermessen mit erledigt oder als Notiz übernommen werden.
+Vor dem Einschalten von `PhysicsConfig.Enabled` im Repo: menschlicher Playtest aller Kriterien.
