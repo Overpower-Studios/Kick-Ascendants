@@ -83,6 +83,7 @@ export type ValidationConfig = {
 	CheckInterval: number,
 	ExtraDistancePerInterval: number,
 	ViolationsBeforeCorrection: number,
+	SpawnGraceTime: number,
 }
 
 export type AttributesConfig = {
@@ -303,6 +304,7 @@ local config: FlightConfig = {
 		CheckInterval = 0.25, -- s; Pruefintervall Server -- Tuning (P)
 		ExtraDistancePerInterval = 10, -- Studs; Zusatztoleranz Strecke pro Intervall -- Tuning (P)
 		ViolationsBeforeCorrection = 3, -- Anzahl Verstoesse in Folge bis Korrektur -- Tuning (P)
+		SpawnGraceTime = 1.0, -- s; keine Pruefung nach neuem Charakter (Respawn) und nach jeder Server-Versetzung/Korrektur (T-012) -- Tuning (P)
 	}),
 
 	Attributes = table.freeze({

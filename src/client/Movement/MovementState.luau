@@ -26,6 +26,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = game:GetService("ReplicatedStorage").Shared
 local FlightConfig = require(Shared.Data.FlightConfig)
+local Remotes = require(Shared.Remotes)
 
 local Descent = require(script.Parent.Descent)
 local FlightController = require(script.Parent.FlightController)
@@ -334,6 +335,30 @@ local function onAscendPressed(): boolean
 	return true
 end
 
+-- Server-Korrektur (T-012, Remote MovementCorrection): Position setzen, Tempo 0. "Teleport" (Server-Versetzung, z. B. Spawn,
+-- Absturz-Ruecksetzung): zusaetzlich Zustand Ground, kein Schwung ueber die Versetzung. "Correction" (Verstoss): Zustand bleibt.
+local function onCorrection(cframe: CFrame, reason: string)
+	if typeof(cframe) ~= "CFrame" then
+		return
+	end
+	hop = nil
+	if reason == "Teleport" then
+		FlightInput.SuppressAscendUntilRelease()
+		if not FlightController.SetActive(false, "Ground", nil, Vector3.zero) then
+			return
+		end
+		Descent.Reset()
+	end
+	if not FlightController.ApplyCorrection(cframe) then
+		return
+	end
+	if state == "Ground" or reason == "Teleport" then
+		-- Bodengang neu aufsetzen: GroundMovement liest die (nun 0) Ist-Geschwindigkeit beim Eintritt.
+		GroundMovement.Reset()
+		setState("Ground")
+	end
+end
+
 -- Doppeltipp-Wirkung. Ohne lebenden Charakter / Session wirkungslos.
 function MovementState.RequestToggle()
 	local humanoid = currentHumanoid
@@ -385,6 +410,7 @@ function MovementState.Start()
 	FlightController.SetTargetProvider(dispatch)
 	MovementState.RegisterStateProvider("Descent", Descent.Provider)
 	FlightController.OnSession(onSession)
+	Remotes.MovementCorrection.OnClientEvent:Connect(onCorrection)
 	FlightInput.OnAscendPressed(onAscendPressed)
 	FlightInput.OnToggleFlight(MovementState.RequestToggle)
 	RunService:BindToRenderStep(GROUND_MOVE_BINDING, GROUND_MOVE_PRIORITY, groundStep)

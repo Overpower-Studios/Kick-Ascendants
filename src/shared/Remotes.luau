@@ -9,6 +9,7 @@
 --                   best: number? (UserId des besten Spielers, nil = keiner) }
 --   CrystalFeedback Server -> Client: Art (Pickup/Deposit/Dropped/Released) + Menge + Position
 --   VaultAlert      Server -> Team-Clients: eigener Hort nimmt Schaden
+--   MovementCorrection Server -> Client: Ziel-CFrame + Grund "Correction" (Verstoss, Zustand bleibt) / "Teleport" (Server-Versetzung, Zustand Ground, Tempo 0), T-012
 --   MovementFxState Client -> Server: rein kosmetische Zustandsmeldung (Art "Boost"/"Dash" + bool), Server setzt Fx-Attribute am Character (T-013)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -22,6 +23,7 @@ export type RemotesMap = {
 	CrystalFeedback: RemoteEvent,
 	VaultAlert: RemoteEvent,
 	MovementFxState: RemoteEvent,
+	MovementCorrection: RemoteEvent,
 }
 
 local isServer = RunService:IsServer()
@@ -63,6 +65,7 @@ local remotes: RemotesMap = {
 	CrystalFeedback = getRemote("CrystalFeedback"),
 	VaultAlert = getRemote("VaultAlert"),
 	MovementFxState = getRemote("MovementFxState"),
+	MovementCorrection = getRemote("MovementCorrection"),
 }
 
 return table.freeze(remotes)
