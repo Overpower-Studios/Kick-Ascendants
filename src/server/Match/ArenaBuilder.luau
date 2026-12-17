@@ -14,6 +14,7 @@ local ActiveArena: ArenaLayout.ArenaLayout = require(Shared.Data.Arenas.Active)
 local CrystalMode = require(Shared.Data.CrystalMode)
 local ArenaValidator = require(script.Parent.ArenaValidator)
 local BoundaryVisual = require(script.Parent.BoundaryVisual)
+local ArenaMarkers = require(script.Parent.ArenaMarkers)
 local RingGeometry = require(Shared.Arena.RingGeometry)
 
 local ARENA_FOLDER_NAME = "Arena"
@@ -502,6 +503,7 @@ function ArenaBuilder.build(): Folder
 	buildLid(colors, geometry)
 
 	BoundaryVisual.build(ActiveArena, arena)
+	ArenaMarkers.build(ActiveArena, arena)
 
 	arena.Parent = Workspace
 	return arena

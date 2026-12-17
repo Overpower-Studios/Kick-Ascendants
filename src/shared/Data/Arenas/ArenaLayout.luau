@@ -149,6 +149,30 @@ export type BoundaryVisual = {
 	ShowWalls: boolean?, -- Rückfall true; false: nur die Decke (Ringmauer: Aussenmauer ist die Grenze)
 }
 
+-- Orientierungszeichen (T-052): nicht kollidierende Leuchtstreifen an Toren, Fenstern und Riegel-Durchlässen plus
+-- Kernfeuer. Alle Teile liegen in Workspace.Arena.Markers, ohne Tag ArenaSolid.
+export type CoreFire = {
+	Diameter: number,
+	YMin: number,
+	YMax: number,
+	Transparency: number,
+	Color: Color3, -- neutral
+}
+
+export type Markers = {
+	Enabled: boolean,
+	StripeWidth: number, -- Studs, Breite eines Streifens (senkrecht: quer; waagrecht: Höhe)
+	StripeSpacing: number, -- Studs, Lücke zwischen zwei Streifen
+	StripeStandoff: number, -- Studs, Abstand zur Mauerfläche
+	StripeDepth: number, -- Studs, Dicke des Streifens (senkrecht zur Mauerfläche)
+	EdgeMargin: number, -- Studs, Abstand des ersten Streifens zur Öffnungskante
+	StripeBottomOffset: number, -- Studs über dem Boden (Floor.TopY), wo senkrechte Torstreifen beginnen
+	StripeTopY: number, -- Y, wo senkrechte Torstreifen enden
+	StripesPerRing: { [string]: number }, -- Anzahl senkrechter Streifen je Ring (Schlüssel = RingWall.Name)
+	NeutralColor: Color3, -- Mitteltore
+	CoreFire: CoreFire?,
+}
+
 export type ArenaLayout = {
 	MirrorPlane: "X" | "Z", -- "X": x -> -x, "Z": z -> -z
 	Teams: { A: TeamInfo, B: TeamInfo },
@@ -186,6 +210,7 @@ export type ArenaLayout = {
 	MinGateWidth: number?, -- kleinste erlaubte Breite von Toren und Fenstern (Builder prüft, Validator ab T-047)
 	ContactTolerance: number?, -- Studs, bis zu der Teile als verbunden gelten (Validator ab T-047)
 	MaxDeadEndLength: number?, -- Studs; längste Sackgasse im Labyrinth (T-048); Rückfall DefaultMaxDeadEndLength
+	Markers: Markers?, -- Orientierungszeichen (T-052); fehlt oder Enabled = false: keine Marker
 	HoardWallMinGap: number?, -- Studs; Hort gegen Mauer: Kontakt oder mindestens dieser Abstand; Rückfall DefaultHoardWallMinGap (M22)
 }
 

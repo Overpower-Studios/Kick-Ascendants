@@ -91,7 +91,7 @@ local layout: ArenaLayout.ArenaLayout = {
 			Name = "Innenring",
 			Radius = RADIUS_INNER_RING,
 			Thickness = WALL_THICKNESS,
-			Color = Color3.fromRGB(85, 85, 90),
+			Color = Color3.fromRGB(65, 65, 70),
 			Gaps = { gap("Kerntor", 180), gap("SeitentorNord", 110), gap("SeitentorSued", 250) },
 			Windows = {},
 		},
@@ -112,7 +112,7 @@ local layout: ArenaLayout.ArenaLayout = {
 			Name = "Aussenring",
 			Radius = RADIUS_OUTER_RING,
 			Thickness = WALL_THICKNESS,
-			Color = Color3.fromRGB(130, 130, 135),
+			Color = Color3.fromRGB(150, 150, 155),
 			Gaps = { gap("Heimtor", 180), gap("FlankentorNord", 110), gap("FlankentorSued", 250) },
 			Windows = {},
 		},
@@ -120,7 +120,7 @@ local layout: ArenaLayout.ArenaLayout = {
 			Name = "Aussenmauer",
 			Radius = RADIUS_OUTER_WALL,
 			Thickness = WALL_THICKNESS,
-			Color = Color3.fromRGB(155, 155, 160),
+			Color = Color3.fromRGB(200, 200, 205),
 			Gaps = {},
 			Windows = {},
 		},
@@ -244,6 +244,27 @@ local layout: ArenaLayout.ArenaLayout = {
 		ShowCeiling = true,
 		Thickness = 1,
 		SegmentOverlap = 1,
+	},
+
+	-- Orientierungszeichen (T-052): Streifen je Ring 1/2/3, Teamfarbe der Hälfte, Mitteltore neutral
+	Markers = {
+		Enabled = true,
+		StripeWidth = 2,
+		StripeSpacing = 7,
+		StripeStandoff = 0.5,
+		StripeDepth = 0.2,
+		EdgeMargin = 1,
+		StripeBottomOffset = 5,
+		StripeTopY = 250,
+		StripesPerRing = { Innenring = 1, Mittelring = 2, Aussenring = 3 },
+		NeutralColor = Color3.fromRGB(255, 255, 255),
+		CoreFire = {
+			Diameter = 6,
+			YMin = 234, -- Oberkante der Kernsäulen-Plattform
+			YMax = 1000,
+			Transparency = 0.3,
+			Color = Color3.fromRGB(255, 244, 214),
+		},
 	},
 
 	MinObstacleGap = 25, -- Studs, wie Kreuzwind
