@@ -404,6 +404,15 @@ local function onStateChanged(newState: string, oldState: string)
 	endBoost(now)
 end
 
+-- Server-Korrektur/-Versetzung (T-012): laufender Schub, Auslauf und Schwung-Merker enden (Energie bleibt verbraucht).
+local function onCorrection()
+	carry = nil
+	carryHoldUntil = -math.huge
+	dashTailUntil = -math.huge
+	tailUntil = -math.huge
+	Boost.Cancel(0)
+end
+
 -- Einmal starten (init.client, nach MovementState.Start und vor FlightController.Start, damit der Session-Rueckruf die erste
 -- Session sieht).
 function Boost.Start()
@@ -415,6 +424,7 @@ function Boost.Start()
 	player:SetAttribute(FlightConfig.Attributes.IsBoosting, false)
 	FlightController.OnSession(onSession)
 	MovementState.OnChanged(onStateChanged)
+	MovementState.OnCorrection(onCorrection)
 	FlightInput.OnActionPressed("Boost", function()
 		Boost.Trigger()
 	end)

@@ -26,6 +26,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = game:GetService("ReplicatedStorage").Shared
 local FlightConfig = require(Shared.Data.FlightConfig)
+local Remotes = require(Shared.Remotes)
 
 local Descent = require(script.Parent.Descent)
 local FlightController = require(script.Parent.FlightController)
@@ -46,6 +47,7 @@ local player = Players.LocalPlayer
 
 local state: State = FlightConfig.States.StartState
 local changedCallbacks: { ChangedCallback } = {}
+local correctionCallbacks: { () -> () } = {} -- Server-Korrektur/Versetzung (T-012): Schub/Haken verwerfen ihre laufenden Zustaende
 local stateProviders: { [string]: FlightController.TargetProvider } = {}
 local currentHumanoid: Humanoid? = nil
 local currentRoot: BasePart? = nil
@@ -334,6 +336,34 @@ local function onAscendPressed(): boolean
 	return true
 end
 
+-- Server-Korrektur (T-012, Remote MovementCorrection): Position setzen, Tempo 0. "Teleport" (Server-Versetzung, z. B. Spawn,
+-- Absturz-Ruecksetzung): zusaetzlich Zustand Ground, kein Schwung ueber die Versetzung. "Correction" (Verstoss): Zustand bleibt.
+local function onCorrection(cframe: CFrame, reason: string)
+	if typeof(cframe) ~= "CFrame" then
+		return
+	end
+	hop = nil
+	-- Laufender Schub/Haken (Merker, Auslauf, carry) endet mit der Korrektur, sonst wirkt ein Override danach weiter (Review K6).
+	for _, callback in table.clone(correctionCallbacks) do
+		task.spawn(callback)
+	end
+	if reason == "Teleport" then
+		FlightInput.SuppressAscendUntilRelease()
+		if not FlightController.SetActive(false, "Ground", nil, Vector3.zero) then
+			return
+		end
+		Descent.Reset()
+	end
+	if not FlightController.ApplyCorrection(cframe) then
+		return
+	end
+	if state == "Ground" or reason == "Teleport" then
+		-- Bodengang neu aufsetzen: GroundMovement liest die (nun 0) Ist-Geschwindigkeit beim Eintritt.
+		GroundMovement.Reset()
+		setState("Ground")
+	end
+end
+
 -- Doppeltipp-Wirkung. Ohne lebenden Charakter / Session wirkungslos.
 function MovementState.RequestToggle()
 	local humanoid = currentHumanoid
@@ -369,6 +399,18 @@ function MovementState.OnChanged(callback: ChangedCallback): () -> ()
 	end
 end
 
+-- Rueckruf bei jeder Server-Korrektur/-Versetzung (MovementCorrection), vor dem Setzen der Position. Gibt eine Funktion zurueck,
+-- die den Rueckruf entfernt.
+function MovementState.OnCorrection(callback: () -> ()): () -> ()
+	table.insert(correctionCallbacks, callback)
+	return function()
+		local index = table.find(correctionCallbacks, callback)
+		if index then
+			table.remove(correctionCallbacks, index)
+		end
+	end
+end
+
 -- Registriert den Ziel-Provider eines Zustands (siehe Kopfkommentar). Ersetzt einen vorhandenen Provider desselben Zustands.
 function MovementState.RegisterStateProvider(forState: State, provider: FlightController.TargetProvider)
 	stateProviders[forState] = provider
@@ -385,6 +427,7 @@ function MovementState.Start()
 	FlightController.SetTargetProvider(dispatch)
 	MovementState.RegisterStateProvider("Descent", Descent.Provider)
 	FlightController.OnSession(onSession)
+	Remotes.MovementCorrection.OnClientEvent:Connect(onCorrection)
 	FlightInput.OnAscendPressed(onAscendPressed)
 	FlightInput.OnToggleFlight(MovementState.RequestToggle)
 	RunService:BindToRenderStep(GROUND_MOVE_BINDING, GROUND_MOVE_PRIORITY, groundStep)

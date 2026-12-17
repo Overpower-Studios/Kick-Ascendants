@@ -1028,6 +1028,36 @@ function FlightController.SetActive(active: boolean, label: string, initialVeloc
 	return true
 end
 
+-- Server-Korrektur/-Versetzung (T-012, MovementCorrection): setzt Position und Blickrichtung, Tempo 0 (Ist-Geschwindigkeit,
+-- Soll currentVelocity, Rampe/Override/Auslauf/Blend/Bremse). Ein Sprung auf 0 ist hier gewollt (kein Schwung ueber die
+-- Versetzung hinweg), er ist als Impuls markiert und zaehlt nicht im Sprung-Zaehler. Der Zustand bleibt; den Wechsel nach
+-- Ground bei "Teleport" erledigt MovementState. Gibt false ohne Charakter / bei ungueltigem CFrame zurueck.
+function FlightController.ApplyCorrection(cframe: CFrame): boolean
+	local current = session
+	if current == nil or not isFiniteVector(cframe.Position) then
+		return false
+	end
+	current.root.CFrame = cframe
+	current.root.AssemblyLinearVelocity = Vector3.zero
+	current.root.AssemblyAngularVelocity = Vector3.zero
+	current.currentVelocity = Vector3.zero
+	current.pendingInstant = { velocity = Vector3.zero, impulse = true }
+	current.override = nil
+	current.exitRate = nil
+	current.exitHold = nil
+	current.brakeRate = nil
+	current.brakeHeld = 0
+	current.blend = nil
+	current.accel = 0
+	current.linearVelocity.VectorVelocity = Vector3.zero
+	local facing = horizontal(cframe.LookVector)
+	if facing ~= Vector3.zero then
+		current.facing = facing
+		current.align.CFrame = CFrame.lookAt(Vector3.zero, facing)
+	end
+	return true
+end
+
 -- Registriert einen Rueckruf fuer Session-Start (active = true, mit Humanoid/Root) und -Ende (Respawn/Tod,
 -- active = false). Gibt eine Funktion zurueck, die den Rueckruf wieder entfernt. Laeuft in eigenem Thread (task.spawn).
 function FlightController.OnSession(callback: SessionCallback): () -> ()
