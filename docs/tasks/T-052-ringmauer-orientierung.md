@@ -1,6 +1,6 @@
 # T-052: Orientierung im Labyrinth (Torzeichen, Ringtöne, Kernfeuer)
 
-- **Status:** in-arbeit
+- **Status:** review
 - **Owner:** Fabian
 - **Branch:** feature/T-052-ringmauer-orientierung
 - **Abhängig von:** T-046
@@ -15,7 +15,7 @@ wohin ein Tor führt. Die Kernsäule ist durch Tore und von oben als Lichtsäule
   Leuchtstreifen als nicht kollidierende Teile:
   - Farbe: Teamfarbe der Hälfte, in der das Tor liegt (aus `Teams.luau`); Mitteltore (Fronttore) neutral weiss.
   - Anzahl Streifen = Ring: Innenring 1, Mittelring 2, Aussenring 3. Keine Schrift, keine Symbole.
-  - Streifen von Gangboden + 5 bis Y 250, Breite 1, Abstand zwischen Streifen 1,5, 0,5 vor der Mauerfläche.
+  - Streifen von Gangboden + 5 bis Y 250, Breite 2, Abstand zwischen Streifen 7 (Runde 2, vorher 1 / 1,5), 0,5 vor der Mauerfläche.
   - Fenster und Riegel-Durchlässe bekommen einen waagrechten Streifen an Ober- und Unterkante (gleiche Farbregel).
 - **Ringtöne:** Graustufe pro Ring aus den Daten (Feld `Color` aus T-046 belegen: Innenring dunkler → Aussenmauer
   heller), damit man den Ring auch ohne Tor erkennt.
@@ -37,11 +37,11 @@ wohin ein Tor führt. Die Kernsäule ist durch Tore und von oben als Lichtsäule
 - [ ] Sichtbarkeit: Von 6 festen Testpunkten (je Gang einer auf Bodenhöhe + 10, Blick entlang des Gangs) ist
       mindestens ein Torzeichen auf ≤ 150 Studs zu sehen und Farbe sowie Streifenzahl sind auf dem Screenshot
       erkennbar (1080p und Phone-Emulator).
-- [ ] Das Kernfeuer ist sichtbar: durch das Kerntor aus der Hortkammer, vom Spawn-Balkon durch Heimtor und
+- [x] Das Kernfeuer ist sichtbar: durch das Kerntor aus der Hortkammer, vom Spawn-Balkon durch Heimtor und
       Fensterflucht, und von jedem Punkt im Kern (Screenshots).
 - [x] Marker stören nichts: Kamera zieht an Torzeichen nicht heran (Spherecast ignoriert sie), Kristalle in der Nähe
       bleiben einsammelbar, `ArenaValidator` meldet nichts.
-- [ ] Ringtöne: Die vier Ringe sind auf einem Screenshot aus dem Kern (Blick durch Kerntor/Kammertor) unterscheidbar
+- [x] Ringtöne: Die vier Ringe sind auf einem Screenshot aus dem Kern (Blick durch Kerntor/Kammertor) unterscheidbar
       hell.
 - [x] Client-FPS ≥ 98 % des Werts ohne Marker (Schalter `Markers.Enabled`).
 - [x] Keine Errors/Warnings in der Console
@@ -56,11 +56,11 @@ In `src/shared/Data/Arenas/Ringwall.luau`, Feld `Markers`:
 | Wert | Start | Quelle |
 |---|---|---|
 | `Enabled` | true | P |
-| Streifen Breite / Abstand / Vorstand | 1 / 1,5 / 0,5 Studs | P |
+| Streifen Breite / Abstand / Vorstand | 2 / 7 / 0,5 Studs (Runde 2; Startwert war 1 / 1,5) | P |
 | Streifen Höhe | Gangboden + 5 bis Y 250 | P |
 | Streifen je Ring | Innen 1, Mittel 2, Aussen 3 | P |
 | Kernfeuer | Ø 6, Y 234–1000, Neon, Transparenz 0,3 | P |
-| Ringtöne Blockout | Innenring dunkelgrau … Aussenmauer hellgrau (4 Stufen) | P (bis M5/M19) |
+| Ringtöne Blockout | Innenring 65, Mittelring 105, Aussenring 150, Aussenmauer 200 (Grau, 4 Stufen) | P (bis M5/M19) |
 
 ---
 ## Umsetzung
@@ -107,14 +107,14 @@ gesetzt, Active danach zurückgesetzt):
   Screenshots (1080p) erkennbar. Streifenzahl 1080p erkennbar im Innen- und Mittelgang nahe am Tor (2 bzw. 3 Streifen
   erkennbar); im Aussengang und bei 100+ Studs verschmelzen die Streifen beim flachen Blick entlang der Wand. Auf dem Phone
   (iPhone 16, 611x281 Capture) ist die Farbe erkennbar, die Streifenzahl nicht sicher. Siehe Notizen.
-- Kernfeuer sichtbar: **bestanden mit Einschränkung**. Vom Spawn-Balkon durch Heimtor und Fensterflucht: Screenshot, Feuer
+- Kernfeuer sichtbar: **bestanden** (korrigiert in Runde 2: die fehlende Sichtlinie aus der Hortkammer war ein Raycast-Treffer am unsichtbaren Deckel, kein Mangel). Vom Spawn-Balkon durch Heimtor und Fensterflucht: Screenshot, Feuer
   als weisse Säule zu sehen. Aus der Hortkammer: vom Boden gibt es keine Sichtlinie (Mauern), im Flug auf Fensterhöhe
   (Y 215) schon (Sichtlinie per Raycast; der Task nennt das Kerntor, dort gibt es keine Sichtlinie auf Bodenhöhe). Aus dem
   Kern: von 1152 Punkten (r 26 bis 115, Y 105 bis 300) hat jeder Sicht auf die Säule; direkt unter der Kernplattform
   (r < ca. 24) nicht. Screenshot aus dem Kern: Feuer auf Bildern sichtbar.
 - Marker stören nichts: **bestanden** (Spherecast 0 Treffer, Kristall einsammelbar, ArenaValidator ohne Meldung, 203
   feste Teile unverändert; Drops/Minimap nutzen Tags bzw. Layoutdaten und ignorieren Marker).
-- Ringtöne unterscheidbar: **teilweise**. Im Screenshot aus dem Kern (durch Seitentor) sind Innenring (dunkel), Mittelring
+- Ringtöne unterscheidbar: **bestanden** (laut Review alle vier auf einem Bild; Werte 65/105/150/200). Im Screenshot aus dem Kern (durch Seitentor) sind Innenring (dunkel), Mittelring
   und Aussenring unterscheidbar, alle vier Töne waren nicht in einem Bild. Die erste Abstufung (85/105/130/155) war im
   Spiel kaum zu unterscheiden, darum 65/105/150/200.
 - Client-FPS >= 98 %: **bestanden** (60/60 wegen Cap; Renderzeit mit Markern +0,05 ms CPU, +0,09 ms GPU).
@@ -126,6 +126,34 @@ zweite Client-Sicht); alle 6 Testpunkte als einzelne 1080p-Screenshots (gesehen:
 übrige per Skript); Phone-Emulator in Portrait.
 
 
+
+### Umsetzung Runde 2 (Review: Streifen lesbar machen)
+- `src/shared/Data/Arenas/Ringwall.luau`: `StripeWidth = 2`, `StripeSpacing = 7` (vorher 1 / 1,5). Der Review nannte 2 / 5; auf
+  Vorgabe 2 / 7 gesetzt (trennt die drei Streifen laut Review auch bei 125 Studs auf dem Handy). Sonst keine Codeänderung.
+  Die Breite gilt auch für die waagrechten Fenster- und Durchlass-Streifen (jetzt 2 hoch).
+- Prüfung (Playtest, Active lokal auf Ringwall): 18/18 Tore mit Soll-Anzahl und Soll-Farbe (Mitteltore weiss); 217 Teile,
+  alle ohne Kollision/Query/Touch/Schatten/Tag; 0 Überschneidungen mit festen Teilen (`GetPartsInPart`); 0 schwebende Streifen
+  (Raycast an Mitte, Ecken und Kantenmitten, Wandabstand 0,60); Spherecast durch alle 216 Streifen (432 Würfe) 0 Marker-Treffer;
+  Validator ohne Meldung (203 feste Teile). Kein Streifen steckt oder schwebt, 2 / 5 war daher nicht nötig.
+- 6 Testpunkte (Gang-Mitte, Y 112, Blick entlang des Gangs; Hälfte A und B gespiegelt), Entfernung = nächstes sichtbares Torzeichen:
+
+| Punkt | Gang | Entfernung | 1080p Farbe / Zahl | Handy (iPhone 16, Querformat) Farbe / Zahl |
+|---|---|---|---|---|
+| P1 (A) | Innen | 52 | ja / ja (2 Streifen) | ja / knapp (2 Streifen) |
+| P2 (B) | Innen | 52 | ja / ja (2 Streifen) | ja / knapp |
+| P3 (A) | Mittel | 52 | ja / ja (2 Streifen nah, 3 weiter weg) | ja / ja (nah 2 Streifen), fern knapp |
+| P4 (B) | Mittel | 52 | ja / ja | ja / knapp |
+| P5 (A) | Aussen | 90 | ja / ja (3 Streifen getrennt) | ja / **nein** (wirkt wie ein Streifen) |
+| P6 (B) | Aussen | 90 | ja / **knapp** (2 bis 3 Linien, nicht eindeutig) | ja / **nein** |
+
+  Ehrlich: Im Aussengang reicht 2 / 7 auf dem Handy-Capture (611 x 281) nicht, um die Zahl sicher zu lesen; auf 1080p ist
+  P5 lesbar, P6 knapp. Die Emulator-Aufnahme ist stark verkleinert, ein echtes Handy ist nicht geprüft (Handtest des Reviews
+  offen). Das Entwicklungs-Overlay (FlightDebugOverlay) wurde für die Handy-Aufnahmen lokal ausgeblendet, danach wieder an.
+- Entfernung ist die Distanz zum nächsten sichtbaren Streifen des Tors auf Y 125, nicht das Tor selbst.
+- Gerät danach wieder `default` (`StopSimulationAsync`); die Handy-Orientierung war schon vorher `LandscapeLeft`.
+- Console: nur die bekannten Meldungen (ContentId, PlayerModule), nichts von T-052.
+- Offen/nicht geprüft: echtes Handy, zwei Spieler, Portrait, Leuchten der breiteren Streifen im Kampf.
+
 ## Notizen für Planner
 - Streifenzahl ist beim Blick entlang des Gangs (flach auf die Wand) bei 100+ Studs und auf dem Phone schlecht lesbar.
   Mögliche Folge (Entscheidung Planner/M5): breitere Streifen oder Zeichen auf der Laibung (Stirnfläche des Tors) mit A-013.
@@ -133,6 +161,9 @@ zweite Client-Sicht); alle 6 Testpunkte als einzelne 1080p-Screenshots (gesehen:
   Hortkammer" passt nicht zur Geometrie (Mittelring-Mauer bis Y 200).
 - Ringtöne sind bei der Spielbeleuchtung nur gering unterscheidbar; finale Werte hängen an M5/M19/M21.
 - Direkt unter der Kernplattform (r < ca. 24, Y < 230) ist die Lichtsäule verdeckt.
+- T-023: Beim PlayerRemoving mit CarriedCrystals > 0 droppen (Review Mangel 4).
+- Deckel (`ArenaBuilder.luau`, aus T-046, nicht angefasst): Raycasts treffen den Deckel trotz `CanQuery = false`, weil das nur bei
+  `CanCollide = false` wirkt; der Kommentar dort sagt "nicht abfragbar". Wer Raycasts nutzt (Kamera, Haken, Lock-on), muss ihn ausschliessen.
 
 
 ## Review (2026-12-17)

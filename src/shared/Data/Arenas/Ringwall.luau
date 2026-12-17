@@ -249,8 +249,8 @@ local layout: ArenaLayout.ArenaLayout = {
 	-- Orientierungszeichen (T-052): Streifen je Ring 1/2/3, Teamfarbe der Hälfte, Mitteltore neutral
 	Markers = {
 		Enabled = true,
-		StripeWidth = 1,
-		StripeSpacing = 1.5,
+		StripeWidth = 2,
+		StripeSpacing = 7,
 		StripeStandoff = 0.5,
 		StripeDepth = 0.2,
 		EdgeMargin = 1,
