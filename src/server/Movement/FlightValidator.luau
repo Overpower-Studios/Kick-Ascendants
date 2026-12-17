@@ -9,7 +9,7 @@
 -- Gesamtvektor auf Momentum.AbsoluteMaxSpeed (Haken, Schub, Sturz, alle Kombinationen), der Rueckdruck der Arena (T-011) kann
 -- das Tempo nie darueber heben (Schwung-Deckel). Maximaltempo = AbsoluteMaxSpeed * SpeedToleranceFactor.
 -- Tempo-Modifikator (T-014, SpeedModifiers): Maximaltempo = max(AbsoluteMaxSpeed * Multiplikator, Boden) * SpeedToleranceFactor; der
--- Boden (unskalierte Segel-Sinkrate bzw. Sprung-Abfluggeschwindigkeit) wird nie unterschritten. Beim Senken des Multiplikators
+-- Boden (unskalierte Segel-Sinkrate Descent.SinkSpeed) wird nie unterschritten. Beim Senken des Multiplikators
 -- gilt SpeedModifier.TransitionTime lang noch der alte Wert (Attribut kommt verzoegert an, der Client baut mit ClampDecay ab).
 -- Budget-Modell (statt "Strecke seit letzter gueltiger Probe"): Pro Probe zaehlt die Strecke zur vorigen Probe; in der
 -- vergangenen Zeit darf man bis MaxPlausibleSpeed * Zeit zurueckgelegt haben, jedes Mehr wird als Ueberschuss aufsummiert (nie
