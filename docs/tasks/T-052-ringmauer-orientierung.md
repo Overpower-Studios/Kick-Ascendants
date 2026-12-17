@@ -1,6 +1,6 @@
 # T-052: Orientierung im Labyrinth (Torzeichen, Ringtöne, Kernfeuer)
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Fabian
 - **Branch:** feature/T-052-ringmauer-orientierung
 - **Abhängig von:** T-046
@@ -135,5 +135,69 @@ zweite Client-Sicht); alle 6 Testpunkte als einzelne 1080p-Screenshots (gesehen:
 - Direkt unter der Kernplattform (r < ca. 24, Y < 230) ist die Lichtsäule verdeckt.
 
 
-## Review
-<!-- reviewer -->
+## Review (2026-12-17)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Nur ein Muss: zwei Zahlen in `Ringwall.luau`. Der Code selbst ist in Ordnung.
+
+### Akzeptanzkriterien
+- **18 Tore, Farbe und Anzahl:** erfüllt. Eigenes Prüfskript nach Lage statt nach Namen: 18/18 Tore, je 4 Gruppen, Y 105 bis 250,
+  Farbe nach Hälfte, Mitteltore weiss.
+- **Sichtbarkeit:** nicht erfüllt. Im Aussengang sehen die 3 Streifen bei rund 125 Studs wie **ein** Streifen aus (1080p, beide
+  Hälften). Das ist nicht nur undeutlich, sondern falsch: 1 Streifen heisst Innenring. Innen- und Mittelgang sind lesbar.
+  Kein Widerspruch im Task: Mit anderen Werten geht es, siehe Muss-Mangel.
+- **Kernfeuer:** erfüllt. Vom Spawn-Balkon sichtbar. Aus der Hortkammer auch am Boden: Screenshot aus (−262, 110, 0), Blick durch
+  Fensterflucht und Kerntor. Die gemeldete fehlende Sichtlinie ist ein Messfehler, denn der Raycast trifft den unsichtbaren
+  Deckel. Näher am Mittelring (x −240) geht es erst weiter oben (bei Y 110 nicht, bei Y 150 ja). Im Kern überall, ausser direkt
+  unter der Plattform (r ≤ 22, unter Y 230). Das ist Geometrie und in Ordnung.
+- **Marker stören nichts:** erfüllt. Spherecast durch 144 Torstreifen ohne Treffer, Validator ohne Meldung. Kristall nicht selbst
+  eingesammelt.
+- **Ringtöne:** erfüllt. Alle vier auf einem Bild aus dem Kern: Kamera (−95, 220, 0), Blick nach −X durch Kerntor und
+  Fensterflucht. Der Aussenring ist nur als schmaler Streifen zu sehen. Die Werte 65/105/150/200 passen.
+- **FPS:** 60/60 mit und ohne Marker, aber durch den 60er-Deckel wenig aussagekräftig. Renderzeit nicht selbst messbar (Werte 0).
+- **Console:** erfüllt. Nur die bekannten Meldungen (ContentId, PlayerModule).
+
+### Versuch mit anderen Streifenwerten (nur im Playtest)
+Anteil der Positionen im Gang, an denen ein Torzeichen lesbar bzw. sichtbar, aber nicht lesbar ist (berechnet für 1080p, Y 110,
+beide Blickrichtungen; Rest: kein Zeichen im Blick):
+
+| Breite / Abstand | Innengang | Mittelgang | Aussengang |
+|---|---|---|---|
+| 1 / 1,5 (jetzt) | 67 % / 1 % | 47 % / 37 % | 11 % / 31 % |
+| 2 / 4 | 68 % / 1 % | 72 % / 13 % | 23 % / 22 % |
+| 2 / 5 | 68 % / 2 % | 74 % / 12 % | 26 % / 19 % |
+| 2 / 6 (Dicke 0,1) | 68 % / 2 % | 76 % / 10 % | 29 % / 17 % |
+
+Screenshots: Mit 2 / 4 und 2 / 5 sind im Aussengang bei rund 125 Studs drei Streifen zu sehen (1080p). iPhone 16 mit 2 / 5: bei 87
+Studs klar, bei 125 Studs nur knapp; mit 2 / 7 auch dort getrennt. Bei 2/5 bis 2/8 und 3/8 steckt kein Streifen in Wand, Riegel,
+Kanzel oder Brücke, keiner ragt über die Wandkante, kein Segment ist zu kurz. Vorstand: nicht variiert. Er verschiebt die Streifen
+nur von der Wand weg und trennt sie beim flachen Blick nicht.
+
+### Zusätzlich geprüft
+- Spiegelung, Fenster- und Durchlass-Streifen: keine Überschneidung, keiner schwebt, Abstand zur Wand 0,52 bis 0,60.
+- Neubau der Arena: ein Ordner `Markers`, 217 Teile, keine doppelten Namen. Feste Teile unverändert.
+- `Enabled = false`, kein `Markers`, Kreuzwind, Testarena: nichts gebaut, kein Fehler.
+- Alle 217 Teile ohne Kollision, Query, Touch, Schatten und Tag.
+
+### Mängel
+**Muss (wichtig):**
+- `src/shared/Data/Arenas/Ringwall.luau:252-253`: `StripeWidth = 2`, `StripeSpacing = 5` setzen (statt 1 / 1,5). Danach die 6
+  Testpunkte auf 1080p und iPhone 16 zeigen, im Aussengang auf dem Handy höchstens etwa 90 Studs vom Tor. Startwerte-Tabelle und
+  Umfang in dieser Task-Datei nachziehen.
+
+**Kann:**
+- `src/server/Match/ArenaBuilder.luau:283-294` (aus T-046, nicht dieser Task): Der Deckel gilt laut Kommentar als nicht abfragbar.
+  Raycasts treffen ihn trotzdem, weil `CanQuery = false` nur bei `CanCollide = false` wirkt. Kommentar berichtigen. Wer Raycasts
+  nutzt (Kamera, Haken, Lock-on), muss ihn selbst ausschliessen.
+- Für den Planner: Im Aussengang bleibt rund ein Fünftel der Positionen unlesbar, weil man fast parallel zur Wand schaut. Zusätzliche
+  Streifen auf der Stirnfläche der Öffnung (A-013) brächten laut Rechnung 35 % lesbar / 12 % unlesbar. Durch die Fensterflucht sieht
+  man bei weiterem Abstand nicht immer alle 3 Streifen des Heimtors.
+
+### Regeln
+Keine Remotes oder Connections, `--!strict`, Werte in `Data/`, kein zusätzlicher Umfang, keine Original-Namen. `src/shared/`
+(`ArenaLayout`, `Ringwall`) im PR erwähnen.
+
+### Handtest vor dem Merge
+- Auf einem echten Handy durch alle drei Gänge fliegen: Streifenzahl im Flug erkennbar?
+- Zwei Spieler, je Team einer: stimmen die Farben aus beiden Sichten?
+- Stört das Leuchten der breiteren Streifen beim Kämpfen oder Sammeln?
