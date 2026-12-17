@@ -1,8 +1,9 @@
 --!strict
 -- Server-Plausibilitaetspruefung fuer den Flug (T-012). Der Client besitzt die Bewegung (Network Ownership), der Server
 -- prueft nur: zu schnell / Teleport / weit ausserhalb der Arena -> nach ViolationsBeforeCorrection Verstoessen in Folge
--- Korrektur auf die letzte gueltige Position. Wer unter die Absturzgrenze faellt, wird ohne Zaehlung und ohne Tod an den
--- Spawn gesetzt.
+-- Korrektur auf die letzte gueltige Position. Wer PLAUSIBEL unter die Absturzgrenze faellt, wird ohne Zaehlung und ohne Tod
+-- an den Spawn gesetzt. Erst wird gemessen, dann der Absturz gewertet: Eine Probe unter MinHeight, die von der letzten Probe
+-- aus ueber dem Budget liegt (oder direkt nach einem Verstoss kommt), ist ein Verstoss (Korrektur auf die Basis, kein Spawn).
 --
 -- Tempo: Der Server kennt den Bewegungszustand des Clients nicht und prueft zustandsunabhaengig. Der Client klemmt den
 -- Gesamtvektor auf Momentum.AbsoluteMaxSpeed (Haken, Schub, Sturz, alle Kombinationen), der Rueckdruck der Arena (T-011) kann
@@ -14,12 +15,16 @@
 -- ueber dem Maximum waechst den Ueberschuss von Probe zu Probe und fliegt auf.
 -- Ohne AutoCatchFall kommt fuer die ABWAERTS-Komponente die freie Fallgeschwindigkeit (Gravity, MaxHeight - MinHeight) dazu.
 --
--- Versetzungen (ServerTeleport): Ziel = neue Basis. In der Schonfrist werden nur Proben ignoriert, die naeher am ALTEN Standort
--- als am Ziel liegen (der Client hat die Versetzung noch nicht uebernommen); alles andere wird normal gegen das Ziel geprueft.
--- Neuer Charakter ohne Basis: waehrend der Schonfrist keine Pruefung, danach wird die erste Position (mit Grenzpruefung) Basis.
+-- Versetzungen (ServerTeleport): Ziel = neue Basis. In der Schonfrist wird nur eine Probe ignoriert, die plausibel vom ALTEN
+-- (server-bekannten) Standort stammt: |Probe - alter Standort| <= MaxPlausibleSpeed * (Zeit seit Versetzung) + Ueberschuss-Grenze
+-- (der Client hat die Versetzung noch nicht uebernommen). Alles andere wird normal gegen das Ziel geprueft. Ignorierte Proben
+-- schieben die Zeitbasis der Messung mit (kein Budget der ganzen Schonfrist). Nach einer Korrektur gibt es keinen alten
+-- Standort (er ist nicht als gueltig bekannt): dort wird sofort gegen das Ziel gemessen.
+-- Neuer Charakter: Basis = HumanoidRootPart-Position beim Spawn (mit Grenzpruefung), keine ungemessene erste Probe.
 --
--- Harte Grenze: horizontal um die begehbare Flaeche der aktiven Arena (Radius, Boden, Sicherheitsboden, Bounds) + HardLimitMargin,
--- sonst wuerden Fussgaenger in den Ecken des Sicherheitsbodens als "ausserhalb" gelten (Rueckdruck wirkt nur im Flug).
+-- Harte Grenze passend zur Kartenform (alles aus Arenas/Active und ArenaConfig, + HardLimitMargin): Karten mit BoundsRadius als
+-- Kreis (Radius, Boden, BoundsRadius), Karten ohne als Rechteck (Bounds, Sicherheitsboden). Fussgaenger auf Boden/Sicherheitsboden
+-- liegen nie ausserhalb (Rueckdruck wirkt nur im Flug).
 --
 -- Signale: FlightValidator.FellOut(player, position) bei Absturz (Kristall-Modus, GDD F32, T-033).
 
@@ -44,9 +49,12 @@ type PlayerState = {
 	excess: number, -- aufsummierter Tempo-Ueberschuss in Studs
 	violations: number,
 	graceUntil: number, -- os.clock()
-	graceFrom: Vector3?, -- alter Standort vor der Versetzung (noch nicht replizierte Proben dort werden ignoriert)
+	graceStart: number, -- os.clock() der Versetzung
+	graceFrom: Vector3?, -- alter Standort vor einer "Teleport"-Versetzung (plausibel von dort stammende Proben werden ignoriert)
 	characterConnection: RBXScriptConnection?,
 }
+
+type Rect = { MinX: number, MaxX: number, MinZ: number, MaxZ: number }
 
 local FlightValidator = {}
 
@@ -63,7 +71,8 @@ local validation = FlightConfig.Validation
 local COORDINATE_LIMIT = validation.CoordinateLimit
 local maxPlausibleSpeed = FlightConfig.Momentum.AbsoluteMaxSpeed * validation.SpeedToleranceFactor
 local excessLimit = maxPlausibleSpeed * validation.ReplicationSlack + validation.ExtraDistancePerInterval
-local limitRadius = ArenaConfig.Radius + ArenaConfig.HardLimitMargin -- wird in start() aus der Arena abgeleitet
+local limitRadius: number? = nil -- Kreisgrenze (Karten mit BoundsRadius); in start() aus der Arena abgeleitet
+local limitRect: Rect? = nil -- Rechteckgrenze (Karten ohne BoundsRadius); in start() aus der Arena abgeleitet
 local limitHeight = ArenaConfig.MaxHeight + ArenaConfig.HardLimitMargin
 
 local function newState(): PlayerState
@@ -75,6 +84,7 @@ local function newState(): PlayerState
 		excess = 0,
 		violations = 0,
 		graceUntil = 0,
+		graceStart = 0,
 		graceFrom = nil,
 		characterConnection = nil,
 	}
@@ -96,29 +106,45 @@ local function isFiniteVector(vector: Vector3): boolean
 		and math.abs(vector.Z) < COORDINATE_LIMIT
 end
 
--- Horizontaler Radius (um ArenaConfig.Center) der begehbaren/bespielbaren Flaeche der aktiven Arena. Eckpunkte von Bounds und
--- Sicherheitsboden zaehlen (Quadrate: Ecke = Halbdiagonale), die Zylinder-Arena (ArenaConfig.Radius) ist die Untergrenze.
-local function computeWalkableRadius(): number
-	local center = Vector2.new(ArenaConfig.Center.X, ArenaConfig.Center.Z)
-	local radius = ArenaConfig.Radius
+-- Leitet die horizontale harte Grenze der aktiven Arena ab (+ HardLimitMargin).
+-- BoundsRadius gesetzt: Kreis um ArenaConfig.Center aus ArenaConfig.Radius, Boden und BoundsRadius (die Bounds-Box ist dort nur
+-- das umschliessende Quadrat und zaehlt nicht).
+-- Sonst: Rechteck aus Bounds, Sicherheitsboden (zentriert auf die Bounds-Mitte, wie ArenaBuilder) und dem Quadrat der
+-- Zylinder-Arena (Rueckdruck-Radius), damit die weiche Randzone nie ausserhalb liegt.
+local function computeHorizontalLimit()
+	local margin = ArenaConfig.HardLimitMargin
 	local layout = ActiveArena
-	if layout.Floor then
-		radius = math.max(radius, layout.Floor.Radius)
-	end
-	if layout.BoundsRadius then
-		radius = math.max(radius, layout.BoundsRadius)
-	end
-	for _, x in { layout.Bounds.Min.X, layout.Bounds.Max.X } do
-		for _, z in { layout.Bounds.Min.Z, layout.Bounds.Max.Z } do
-			radius = math.max(radius, (Vector2.new(x, z) - center).Magnitude)
-		end
-	end
 	local safety = layout.SafetyFloor
-	if safety and safety.Enabled then
-		local half = Vector2.new(safety.Size.X / 2, safety.Size.Z / 2).Magnitude -- Halbdiagonale (Boden um Center)
-		radius = math.max(radius, half)
+	local safetyEnabled = safety ~= nil and safety.Enabled
+	if layout.BoundsRadius then
+		local radius = math.max(ArenaConfig.Radius, layout.BoundsRadius)
+		if layout.Floor then
+			radius = math.max(radius, layout.Floor.Radius)
+		end
+		if safety ~= nil and safetyEnabled then
+			radius = math.max(radius, Vector2.new(safety.Size.X / 2, safety.Size.Z / 2).Magnitude) -- Halbdiagonale
+		end
+		limitRadius = radius + margin
+		limitRect = nil
+		return
 	end
-	return radius
+	local bounds = layout.Bounds
+	local minX, maxX = bounds.Min.X, bounds.Max.X
+	local minZ, maxZ = bounds.Min.Z, bounds.Max.Z
+	if safety ~= nil and safetyEnabled then
+		local centerX = (bounds.Min.X + bounds.Max.X) / 2
+		local centerZ = (bounds.Min.Z + bounds.Max.Z) / 2
+		minX = math.min(minX, centerX - safety.Size.X / 2)
+		maxX = math.max(maxX, centerX + safety.Size.X / 2)
+		minZ = math.min(minZ, centerZ - safety.Size.Z / 2)
+		maxZ = math.max(maxZ, centerZ + safety.Size.Z / 2)
+	end
+	minX = math.min(minX, ArenaConfig.Center.X - ArenaConfig.Radius)
+	maxX = math.max(maxX, ArenaConfig.Center.X + ArenaConfig.Radius)
+	minZ = math.min(minZ, ArenaConfig.Center.Z - ArenaConfig.Radius)
+	maxZ = math.max(maxZ, ArenaConfig.Center.Z + ArenaConfig.Radius)
+	limitRadius = nil
+	limitRect = { MinX = minX - margin, MaxX = maxX + margin, MinZ = minZ - margin, MaxZ = maxZ + margin }
 end
 
 -- Freie Fallgeschwindigkeit (Studs/s) vom Dach der Arena bis zur Absturzgrenze; nur relevant ohne AutoCatchFall.
@@ -131,15 +157,30 @@ local function freeFallSpeed(): number
 end
 
 local function outOfHardLimit(position: Vector3): string?
-	local flat = Vector3.new(position.X - ArenaConfig.Center.X, 0, position.Z - ArenaConfig.Center.Z).Magnitude
-	if flat > limitRadius or position.Y > limitHeight then
-		return string.format(
-			"ausserhalb der harten Arena-Grenze (Abstand %.0f > %.0f, Hoehe %.0f > %.0f)",
-			flat,
-			limitRadius,
-			position.Y,
-			limitHeight
-		)
+	if position.Y > limitHeight then
+		return string.format("ausserhalb der harten Arena-Grenze (Hoehe %.0f > %.0f)", position.Y, limitHeight)
+	end
+	local rect = limitRect
+	if rect ~= nil then
+		if position.X < rect.MinX or position.X > rect.MaxX or position.Z < rect.MinZ or position.Z > rect.MaxZ then
+			return string.format(
+				"ausserhalb der harten Arena-Grenze (x %.0f, z %.0f ausserhalb [%.0f..%.0f] x [%.0f..%.0f])",
+				position.X,
+				position.Z,
+				rect.MinX,
+				rect.MaxX,
+				rect.MinZ,
+				rect.MaxZ
+			)
+		end
+		return nil
+	end
+	local radius = limitRadius
+	if radius ~= nil then
+		local flat = Vector3.new(position.X - ArenaConfig.Center.X, 0, position.Z - ArenaConfig.Center.Z).Magnitude
+		if flat > radius then
+			return string.format("ausserhalb der harten Arena-Grenze (Abstand %.0f > %.0f)", flat, radius)
+		end
 	end
 	return nil
 end
@@ -156,8 +197,10 @@ end
 -- Versetzt den Spieler an den Team-Spawn (MatchService.moveToSpawn laeuft ueber ServerTeleport), sonst auf den Rueckfall.
 -- Auch das Ziel eines selbst ausgeloesten Absturzes ist immer der Spawn: kein Teleport-Vorteil.
 local function sendToSpawn(player: Player, character: Model, root: BasePart, state: PlayerState)
+	local now = os.clock()
 	state.violations = 0
-	state.graceUntil = os.clock() + validation.SpawnGraceTime -- gegen doppeltes Ausloesen, bis der Client die Versetzung uebernommen hat
+	state.graceUntil = now + validation.SpawnGraceTime -- gegen doppeltes Ausloesen, bis der Client die Versetzung uebernommen hat
+	state.graceStart = now
 	state.graceFrom = root.Position
 	if player.Team ~= nil then
 		MatchService.moveToSpawn(player, character)
@@ -175,14 +218,24 @@ local function handleFellOut(player: Player, character: Model, root: BasePart, s
 	sendToSpawn(player, character, root, state)
 end
 
+-- Neuer Charakter: Zustand zuruecksetzen; Basis = HumanoidRootPart-Position beim Spawn, falls schon da und innerhalb der Grenze
+-- (sonst setzt sie checkPlayer bei der ersten Probe, ebenfalls mit Grenzpruefung).
 local function resetForCharacter(state: PlayerState, character: Model?, now: number)
 	state.character = character
-	state.lastValid = nil -- neue Basis kommt durch Teleported (Spawn) bzw. nach der Schonfrist
+	state.lastValid = nil
 	state.lastPos = nil
 	state.excess = 0
 	state.violations = 0
-	state.graceUntil = now + validation.SpawnGraceTime
+	state.graceUntil = 0
+	state.graceStart = now
 	state.graceFrom = nil
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if root ~= nil and root:IsA("BasePart") then
+		local position = root.Position
+		if isFiniteVector(position) and outOfHardLimit(position) == nil then
+			setBase(state, position, now)
+		end
+	end
 end
 
 local function checkPlayer(player: Player, now: number)
@@ -198,27 +251,12 @@ local function checkPlayer(player: Player, now: number)
 	end
 
 	local position = root.Position
-	local inGrace = now < state.graceUntil
-	if inGrace then
-		if state.lastPos == nil then
-			return -- neuer Charakter: Spawn-Versetzung steht noch aus
-		end
-		local graceFrom = state.graceFrom
-		if graceFrom ~= nil and isFiniteVector(position) and (position - graceFrom).Magnitude < (position - state.lastPos).Magnitude then
-			return -- Client hat die Versetzung noch nicht uebernommen: alte, noch nicht replizierte Position
-		end
-	end
-
-	if isFiniteVector(position) and position.Y < ArenaConfig.MinHeight then
-		handleFellOut(player, character, root, state)
-		return
-	end
-
+	local finite = isFiniteVector(position)
 	local lastPos = state.lastPos
 	local lastValid = state.lastValid
 	if lastPos == nil or lastValid == nil then
-		-- Neue Basis (nach Schonfrist ohne Versetzung): nur mit bestandener Grenzpruefung
-		local reason = if isFiniteVector(position) then outOfHardLimit(position) else "ungueltige Position"
+		-- Noch keine Basis (Root fehlte beim Spawn oder lag ausserhalb der Grenze): jetzt setzen, aber nur mit Grenzpruefung
+		local reason = if finite then outOfHardLimit(position) else "ungueltige Position"
 		if reason ~= nil then
 			warn(string.format("FlightValidator: %s - %s bei neuer Basis, Ruecksetzung an den Spawn", player.Name, reason))
 			sendToSpawn(player, character, root, state)
@@ -228,9 +266,20 @@ local function checkPlayer(player: Player, now: number)
 		return
 	end
 
-	-- Messung
+	-- Schonfrist: nur eine Probe ignorieren, die plausibel vom alten Standort stammt (Client hat die Versetzung noch nicht
+	-- uebernommen). Zeitbasis mitfuehren, damit die erste gemessene Probe nicht das Budget der ganzen Schonfrist bekommt.
+	local graceFrom = state.graceFrom
+	if finite and graceFrom ~= nil and now < state.graceUntil then
+		if (position - graceFrom).Magnitude <= maxPlausibleSpeed * math.max(now - state.graceStart, 0) + excessLimit then
+			state.lastTime = now
+			return
+		end
+	end
+
+	-- Erst messen ...
+	local wasClean = state.violations == 0
 	local reason: string? = nil
-	if not isFiniteVector(position) then
+	if not finite then
 		reason = "ungueltige Position"
 	else
 		local elapsed = math.max(now - state.lastTime, 0)
@@ -259,6 +308,16 @@ local function checkPlayer(player: Player, now: number)
 		end
 	end
 
+	-- ... dann den Absturz werten: nur ein plausibel erreichter (sauber gemessen, kein Verstoss davor) fuehrt zum Spawn.
+	if finite and position.Y < ArenaConfig.MinHeight then
+		if reason == nil and wasClean then
+			handleFellOut(player, character, root, state)
+			return
+		elseif reason == nil then
+			reason = "Absturz nach unplausibler Bewegung"
+		end
+	end
+
 	if reason == nil then
 		state.violations = 0
 		state.lastValid = position
@@ -273,14 +332,21 @@ local function checkPlayer(player: Player, now: number)
 	end
 end
 
--- Versetzung durch den Server: Ziel = neue Basis (nicht verwerfen!), Schonfrist nur fuer noch nicht replizierte alte Positionen.
-local function onTeleported(player: Player, from: Vector3, to: Vector3)
+-- Versetzung durch den Server: Ziel = neue Basis (nicht verwerfen!). Schonfrist mit altem Standort nur nach "Teleport"
+-- (Spawn, Absturz); nach einer Korrektur ist die alte Position nicht als gueltig bekannt, dort wird sofort gemessen.
+local function onTeleported(player: Player, from: Vector3, to: Vector3, reason: ServerTeleport.Reason?)
 	local state = getState(player)
 	local now = os.clock()
 	state.character = player.Character
 	setBase(state, to, now)
-	state.graceUntil = now + validation.SpawnGraceTime
-	state.graceFrom = from
+	state.graceStart = now
+	if reason == "Correction" then
+		state.graceUntil = 0
+		state.graceFrom = nil
+	else
+		state.graceUntil = now + validation.SpawnGraceTime
+		state.graceFrom = from
+	end
 end
 
 local function watchPlayer(player: Player)
@@ -289,7 +355,11 @@ local function watchPlayer(player: Player)
 		return
 	end
 	state.characterConnection = player.CharacterAdded:Connect(function(character: Model)
-		resetForCharacter(getState(player), character, os.clock())
+		local current = getState(player)
+		if current.character == character then
+			return -- Versetzung (Teleported) war schneller: Basis nicht verwerfen
+		end
+		resetForCharacter(current, character, os.clock())
 	end)
 end
 
@@ -298,7 +368,10 @@ local function onHeartbeat(dt: number)
 	if accumulator < validation.CheckInterval then
 		return
 	end
-	accumulator = 0
+	accumulator -= validation.CheckInterval -- Rest behalten: Proben-Abstand bleibt im Mittel CheckInterval
+	if accumulator > validation.CheckInterval then
+		accumulator = 0 -- nach einer Lag-Spitze nicht aufstauen
+	end
 	local now = os.clock()
 	for _, player in Players:GetPlayers() do
 		checkPlayer(player, now)
@@ -325,7 +398,7 @@ function FlightValidator.start()
 			and validation.ReplicationSlack >= 0,
 		"FlightValidator: Validation.CheckInterval > 0, ViolationsBeforeCorrection >= 1, SpawnGraceTime >= 0, ReplicationSlack >= 0 erwartet"
 	)
-	limitRadius = computeWalkableRadius() + ArenaConfig.HardLimitMargin
+	computeHorizontalLimit()
 	table.insert(connections, ServerTeleport.Teleported:Connect(onTeleported))
 	table.insert(connections, RunService.Heartbeat:Connect(onHeartbeat))
 	table.insert(connections, Players.PlayerAdded:Connect(watchPlayer))

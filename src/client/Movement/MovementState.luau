@@ -399,7 +399,6 @@ function MovementState.OnChanged(callback: ChangedCallback): () -> ()
 	end
 end
 
--- Registriert den Ziel-Provider eines Zustands (siehe Kopfkommentar). Ersetzt einen vorhandenen Provider desselben Zustands.
 -- Rueckruf bei jeder Server-Korrektur/-Versetzung (MovementCorrection), vor dem Setzen der Position. Gibt eine Funktion zurueck,
 -- die den Rueckruf entfernt.
 function MovementState.OnCorrection(callback: () -> ()): () -> ()
@@ -412,6 +411,7 @@ function MovementState.OnCorrection(callback: () -> ()): () -> ()
 	end
 end
 
+-- Registriert den Ziel-Provider eines Zustands (siehe Kopfkommentar). Ersetzt einen vorhandenen Provider desselben Zustands.
 function MovementState.RegisterStateProvider(forState: State, provider: FlightController.TargetProvider)
 	stateProviders[forState] = provider
 end

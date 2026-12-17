@@ -4,7 +4,7 @@
 -- Match-Code, damit kein Require-Kreis entsteht.
 --
 -- teleport(player, cframe, reason?) setzt den Charakter, nullt die Geschwindigkeit, schickt dem Client
--- MovementCorrection(cframe, reason) und feuert das Signal Teleported(player, fromPosition, toPosition).
+-- MovementCorrection(cframe, reason) und feuert das Signal Teleported(player, fromPosition, toPosition, reason).
 -- reason "Teleport" (Standard): Client geht in den Zustand Ground, Tempo 0. reason "Correction": Zustand bleibt, Tempo 0.
 -- Teleported nutzen: FlightValidator (neue gueltige Position, Schonfrist) und Kristall-Pickup (Segment-Start neu setzen,
 -- sonst sammelt die gedachte Linie von alter zu neuer Position Kristalle ein; Fabian, T-033).
@@ -21,7 +21,7 @@ export type Reason = "Teleport" | "Correction"
 local ServerTeleport = {}
 
 local teleportedEvent = Instance.new("BindableEvent")
--- (player: Player, fromPosition: Vector3, toPosition: Vector3)
+-- (player: Player, fromPosition: Vector3, toPosition: Vector3, reason: Reason)
 ServerTeleport.Teleported = teleportedEvent.Event
 
 -- Gibt false zurueck, wenn der Spieler keinen lebenden Charakter mit HumanoidRootPart hat oder der CFrame ungueltig ist.
@@ -46,7 +46,7 @@ function ServerTeleport.teleport(player: Player, cframe: CFrame, reason: Reason?
 	root.AssemblyLinearVelocity = Vector3.zero
 	root.AssemblyAngularVelocity = Vector3.zero
 	Remotes.MovementCorrection:FireClient(player, cframe, kind)
-	teleportedEvent:Fire(player, from, position)
+	teleportedEvent:Fire(player, from, position, kind)
 	return true
 end
 
