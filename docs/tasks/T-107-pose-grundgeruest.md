@@ -1,6 +1,6 @@
 # T-107: Pose-Grundgerüst (prozedurale Posen, Takt-Uhr, Posen-Daten)
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-107-pose-grundgeruest
 - **Abhängig von:** keine offenen Tasks – alles Nötige liegt auf main (T-002, T-101–T-106, T-008–T-011, T-013).
@@ -142,4 +142,88 @@ geprüft werden.
 - T-108 muss `PosePlayer` für fremde Charaktere nutzen können: `PosePlayer.new(character)` ist dafür bereits unabhängig vom lokalen Spieler.
 
 ## Review
-<!-- reviewer -->
+### Review Runde 1 (2026-12-17)
+Urteil: **ÄNDERUNGEN NÖTIG**
+
+Geprüft: `git diff origin/plan/animation-vfx...HEAD`, alle 9 Dateien, gegen Task, GDD „Movement-Animation & VFX“ und
+CLAUDE.md. **Nur statisch** (kein Studio-MCP verfügbar); `rojo build` fehlerfrei, kein Luau-Analyzer installiert.
+Kein Remote, kein Servercode: Sicherheit nicht betroffen. Keine Original-Namen oder -Inhalte (IP ok). Scope ok
+(Auto-Wechsel und Zähler sind Testhilfen für Kriterien; dass `FlightDebugOverlay.luau` über `AddExtraProvider` statt
+mit zwei Zeilen angebunden wird, ist eine sinnvolle Abweichung).
+
+#### Akzeptanzkriterien
+- Standardanimation aus: **nicht prüfbar** (kein Playtest). Code plausibel: `Animate` wird lokal zerstört, laufende
+  Tracks gestoppt, `AnimationPlayed` stoppt jeden neuen Track; pro Respawn neu, nur am eigenen Charakter.
+- Debug-Taste Neutral → TestA → TestB → TestSmear → Neutral, ≤ 1 Takt: **nicht prüfbar**; Code plausibel
+  (SetPose wirkt im nächsten Takt). Achtung: bei `InbetweenCount = 1` dauern grosse Wechsel 2 Takte (gewollt).
+- Pose-Updates/s 12 ±1 / 6 ±1: **nicht prüfbar**; Akkumulator-Logik korrekt (Rest wird übertragen, Hitch verwirft).
+- Transform zwischen Takten konstant: **nicht prüfbar, Testhilfe untauglich** (siehe Mangel W2).
+- HRP flüssig, nur Gliedmassen springen: **nicht prüfbar**; Code schreibt nur `Motor6D.Transform`, `Root` bleibt Identität.
+- Zwischentakt Neutral → TestB ja / Neutral → TestA nein: **nicht erfüllbar wie formuliert** – siehe W1.
+- Flugwerte unverändert, keine Kollisionsänderung: **nicht prüfbar**; Tempo sehr wahrscheinlich unverändert,
+  Kollision wird bei Waist/Root-Posen aber verändert (siehe W3).
+- Reset im One-Shot: **nicht prüfbar**; Code korrekt (Reset leert One-Shot/Pending, schreibt sofort Neutral).
+- 10× Respawn ohne Wachstum: **nicht prüfbar**; Code korrekt (1 Rig-Verbindung, 2 Takt-Hörer pro Player, Generationszähler).
+- Console ohne Errors/Warnings: **nicht prüfbar**.
+
+#### Antworten auf die Prüffragen
+- **Transform-Zeitpunkt:** `PreSimulation` läuft nach dem Animations-Schritt und vor der Physik – richtig, und es wird
+  jeden Frame geschrieben. Da keine Tracks laufen, überschreibt der Animator ohnehin nichts.
+- **Animate aus nach Respawn:** ja, `CharacterAdded` → `setupCharacter` pro Charakter. Fremd-Charaktere werden nicht
+  angefasst (nur `LocalPlayer`). Nebenwirkung: andere Clients sehen den eigenen Charakter bis T-108 starr in der
+  Grundstellung (gestoppte Tracks replizieren, `Transform` nicht) – erwartet, aber in Multiplayer-Tests sichtbar.
+- **Movement/Humanoid/Gamepad/Touch:** keine Berührung von Humanoid-Zuständen, `PlatformStand`, Constraints oder
+  Eingaben; Debug-Tasten nur Tastatur und nur in Studio.
+- **Leaks:** keine gefunden. `PoseClock` hält genau eine `PreSimulation`-Verbindung (trennt bei 0 Hörern),
+  `Destroy()` meldet beide Hörer ab, Rig-Verbindung wird bei `CharacterRemoving`/`CharacterAdded` getrennt.
+- **Achsen-Vorzeichen:** nachgerechnet, plausibel für Standard-R15 (C0/C1 ohne Drehung): Schulter z +90 → rechter
+  Arm nach +X (aussen), z −90 → linker Arm nach −X; Hüfte x +50 → Bein nach −Z (vorn); Taille x −30 → Rumpf vor.
+  Smear-Versatz +X an der rechten Schulter = nach aussen. Bei Avataren mit gedrehtem C0 nicht garantiert (AV-2).
+- **Debug-Tasten:** Numpad `.`, `+`, `-` kollidieren mit nichts (Numpad 0–9 sind T-002/T-004/T-106; sonst keine
+  Keypad-Belegung im Repo).
+
+#### Mängel
+**wichtig**
+- W1 `src/shared/Data/Poses.luau:41-51` + Task-Kriterium „Zwischentakt“ + Prüfanleitung Schritt 6 – Kriterium ist
+  mit den Daten **vertauscht**: Neutral → TestA = 90° (> 60, **mit** Zwischentakt), Neutral → TestB = max. 50°
+  (LeftHip, < 60, **ohne** Zwischentakt). Die Prüfanleitung Schritt 6 behauptet für TestB „genau ein Zwischenbild“ –
+  falsch. Vorschlag: Kriterium im Task korrigieren auf „Mit `InbetweenCount = 1`: Neutral → TestA (90°) zeigt genau
+  einen Zwischentakt; Neutral → TestB (max. 50° < `BigChangeAngle`) keinen.“ Posen nicht ändern (TestA/TestB bleiben
+  wie im Task beschrieben), Prüfanleitung Schritt 6 entsprechend umschreiben, den `BigChangeAngle = 100`-Umweg streichen.
+- W2 `src/client/Animation/PosePlayer.luau:209-223` – Zähler „Frames mit neuem Transform/s“ vergleicht den eigenen
+  gehaltenen Wert mit dem zuletzt **selbst** geschriebenen; er kann nie anschlagen, wenn ein anderer (Animator,
+  anderes Skript) `Transform` zwischen den Takten verändert. Damit prüft er das Kriterium nicht. Vorschlag: zu Beginn
+  von `_write` pro Gelenk `joint.Transform` **lesen** und mit `_lastWritten` vergleichen (fremde Änderung) und
+  zusätzlich zählen, wenn `_held` sich ändert; im Overlay beide Werte zeigen (fremde Änderungen/s soll 0 sein).
+- W3 `src/client/Animation/PosePlayer.luau:8` (Kommentar „keine Physik, kein Tempo, keine Kollision“) – sachlich
+  falsch: `Transform` an `Waist`/`Root` verschiebt `UpperTorso`, `LowerTorso`, `Head`, die bei R15 kollidieren
+  und Masse haben; Schwerpunkt und Kollisionsform der Baugruppe ändern sich (bei TestB 30° Taille spürbar, bei
+  späteren 90°-Sturzflug-Posen am Wurzelgelenk deutlich: Kopf/Torso ragen dann aus der HRP-Kapsel, `LinearVelocity`
+  greift ausserhalb des Schwerpunkts an, `AlignOrientation` muss Drehmoment ausgleichen). Widerspricht GDD-Ziel 4
+  und GDD-Technik („Wurzelgelenk … ändert die Physik nicht“). Vorschlag: Kommentar korrigieren und als Planner-Notiz
+  festhalten; für T-110/T-111 entscheiden, ob Rumpf-Gelenke beim Posen `Massless` + `CanCollide`/`CanQuery`
+  per Kollisionsgruppe neutralisiert werden (nur HRP kollidiert) oder Rumpf-Winkel begrenzt werden. Für T-107
+  reicht: Kommentar + Notiz + im Playtest Stichprobe Flug mit TestB (W 60 ±2, kein Wackeln).
+- W4 `src/client/Animation/PosePlayer.luau:178-192` – Rückkehr aus One-Shot bekommt entgegen Doku/GDD („danach
+  sofort die Zielpose“) einen Zwischentakt: Im End-Takt ist die lokale `oneShot` noch gesetzt, darum bleibt
+  `hardCut = false`; erst einen Takt später wird `_oneShotEnded` ausgewertet. Mit `InbetweenCount = 1` folgt auf
+  TestSmear also ein Halb-Bild. Vorschlag: im Zweig `oneShot.ticksLeft <= 0` direkt `hardCut = true` setzen und
+  `_oneShotEnded` ganz entfernen.
+
+**klein**
+- K1 `src/client/Animation/init.luau:41,53,54,59,70` – Timeouts `10`/`3` sind Magic Numbers → `AnimationConfig`
+  (z. B. `RigWaitTimeout`, `AnimateWaitTimeout`). `PosePlayer.luau:117` `0.5` (halbe Strecke) als benannte Konstante.
+- K2 `src/client/Animation/AnimationDebug.luau:35,121` ↔ `init.luau:105` – gegenseitiges `require` (in Funktionen,
+  läuft zur Laufzeit), erzeugt in Script Analysis wahrscheinlich „Cyclic module dependency“. Vorschlag: `Start()`
+  übergibt `GetLocalPlayer`/`GetRigConnectionCount` als Funktionen an `AnimationDebug.Start(...)`.
+- K3 `src/client/Animation/PosePlayer.luau:248-260` – `Reset()` setzt die Grundpose auf `Neutral` und löscht alle
+  Ebenen. Für T-108 ff. dokumentieren, dass Zustands-/Neigungslogik Pose und Ebenen danach neu setzen muss
+  (oder `Reset()` behält `_pose` und leert nur One-Shot/Pending/Ebenen – Entscheidung im Task notieren).
+- K4 `src/client/Animation/PoseClock.luau:30,34` – Reihenfolge der Hörer beim Iterieren eines Tabellen-Schlüssels
+  ist nicht garantiert (Auto-Wechsel vor/nach PosePlayer-Takt wechselt nach Respawn). Für T-107 unkritisch; für
+  T-109 ff. (Zustand setzt Pose im selben Takt) eine feste Reihenfolge (Array) oder Prioritäten vorsehen.
+- K5 Task-Datei, „Notizen für Planner“ – AV-8 (Ownership `src/client/Animation/`) weiterhin offen; im PR-Text die
+  shared-Änderungen (`AnimationConfig`, `Poses`, `InputConfig`) nennen.
+
+**Für die Freigabe zusätzlich nötig:** ein Playtest durch einen Menschen nach der (korrigierten) Prüfanleitung; ohne
+ihn ist kein Kriterium belegt.
