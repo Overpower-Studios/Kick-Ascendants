@@ -16,6 +16,7 @@ local CrystalData = require(Shared.Data.CrystalMode)
 local FlightConfig = require(Shared.Data.FlightConfig)
 local Remotes = require(Shared.Remotes)
 local MatchStats = require(script.Parent.Parent.Parent.Match.MatchStats)
+local ServerTeleport = require(script.Parent.Parent.Parent.Movement.ServerTeleport)
 local VaultService = require(script.Parent.VaultService)
 
 local TAG_CRYSTAL = "Crystal"
@@ -37,6 +38,7 @@ local count = 0
 local tracks: { [Player]: Track } = {}
 local checkConnection: RBXScriptConnection? = nil
 local playerConnection: RBXScriptConnection? = nil
+local teleportConnection: RBXScriptConnection? = nil
 
 local function getFolder(): Folder
 	local folder = Workspace:FindFirstChild(FOLDER_NAME)
@@ -278,6 +280,11 @@ function CrystalField.init()
 		return
 	end
 	Players.PlayerRemoving:Connect(function(player)
+		tracks[player] = nil
+	end)
+	-- T-033: Server-Versetzung (Teleport, Absturz, Korrektur, Spawn) verwirft den Track; die gedachte Linie alt -> neu
+	-- sammelt nichts ein, die naechste Pruefung wertet nur den aktuellen Punkt.
+	teleportConnection = ServerTeleport.Teleported:Connect(function(player: Player)
 		tracks[player] = nil
 	end)
 	playerConnection = Players.PlayerAdded:Connect(function(player)

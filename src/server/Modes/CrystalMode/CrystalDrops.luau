@@ -21,6 +21,7 @@ local ArenaConfig = require(Shared.Data.ArenaConfig)
 local Remotes = require(Shared.Remotes)
 local MatchService = require(script.Parent.Parent.Parent.Match.MatchService)
 local RespawnService = require(script.Parent.Parent.Parent.Match.RespawnService)
+local FlightValidator = require(script.Parent.Parent.Parent.Movement.FlightValidator)
 local CrystalField = require(script.Parent.CrystalField)
 
 local ATTR_CARRIED = "CarriedCrystals"
@@ -217,6 +218,11 @@ function CrystalDrops.start()
 		dropCarried(player, deathPosition)
 	end)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	-- T-033: Absturz (unter ArenaConfig.MinHeight) laesst die Kristalle wie beim Tod fallen. Die Position liegt per
+	-- Definition unter dem Flugraum und wuerde in spawnDrops als Abgrund an Fundorte gehen; deshalb vorher klemmen.
+	FlightValidator.FellOut:Connect(function(player: Player, position: Vector3)
+		dropCarried(player, if isFinite(position) then clampToBounds(position) else nil)
+	end)
 end
 
 return CrystalDrops
