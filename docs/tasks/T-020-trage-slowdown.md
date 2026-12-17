@@ -1,6 +1,6 @@
 # T-020: Trage-Slowdown (langsamer mit Kristallen)
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-020-trage-slowdown
 - **Abhängig von:** T-014 (Tempo-Modifikator, `SpeedModifiers`), T-015, T-019
@@ -94,3 +94,61 @@ Prüfanleitung für Reviewer/Playtest (Rojo verbunden, Debug-Overlay an):
 
 ## Review
 <!-- reviewer -->
+
+## Review (2026-12-17)
+Urteil: FREIGEGEBEN
+
+Grundlage: `git diff origin/feature/T-014-tempo-modifikator...HEAD` (3 Dateien), statisch gegen Task, CLAUDE.md, `SpeedModifiers`,
+`FlightValidator`, `FlightConfig`, `CrystalMode` (shared) und alle Schreibstellen von `CarriedCrystals` in `src/server/Modes/`.
+**Kein Playtest** (kein Studio-MCP in dieser Runde); `rojo build` fehlerfrei. Die Playtest-Kriterien sind daher „nicht prüfbar“,
+statisch aber durchgerechnet; vor dem Merge bzw. im Cross-Review einmal nach der Prüfanleitung (Abschnitt Umsetzung) abspielen.
+
+### Akzeptanzkriterien
+- Ohne Kristalle 1 / 60 / 16: nicht prüfbar (Playtest) – statisch ok: `apply` setzt bei 0 oder fehlendem Attribut 1 explizit.
+- 5 → 0,85 binnen 0,2 s / 51 / 13,6: nicht prüfbar – statisch ok: `1 − 5 × 0,03`, Setzen synchron im Changed-Handler, Replikation wie T-014.
+- 10 → 0,7 / 42: nicht prüfbar – statisch ok.
+- 17 und 30 → 0,5 / 30: nicht prüfbar – statisch ok (`math.max(MinSpeedMultiplier, …)`, Klemme 0,3 greift allein nie).
+- Echt Reihe aus 6 (Crosswind Hoch-/Tiefbahn) → 0,82: nicht prüfbar – statisch ok; Crosswind ist aktiv, beide Reihen `Count = 6`.
+  Die Umformulierung „Testarena“ → „aktive Arena (Crosswind)“ ist eine sachliche Korrektur, keine Aufweichung.
+- Einlagern / Tod → 0 und 1, Respawn 60: nicht prüfbar – statisch ok: DepositService:121 und CrystalDrops:115 setzen
+  `CarriedCrystals` = 0 per `SetAttribute` → Changed-Signal → 1. Multiplikator hängt am Player, überlebt Respawn korrekt.
+- Nicht kumulativ 0 → 10 → 0 → 10: statisch erfüllt – `SetModifier` ersetzt die Quelle `CrystalCarry`, kein Aufaddieren.
+- Zweite Quelle 0,8 + 5 Kristalle → 0,68: statisch erfüllt – eigene sourceId, `compute` multipliziert.
+- `MinSpeedMultiplier` 0,6 → 0,6: statisch erfüllt – keine eigene Formel, nur `CrystalMode.getSpeedMultiplier`.
+- Später beitretender Spieler: statisch erfüllt – `PlayerAdded` + Schleife über `GetPlayers()`, doppelt durch `connections[player]` geschützt.
+- 20 Kristalle 1 min inkl. Schub/Haken/Sturz ohne Validator-Verstoß: nicht prüfbar – statisch nachgerechnet:
+  Dauerzustand Client-Klemme 150 × 0,5 = 75 Studs/s, Validator-Grenze max(150 × 0,5, SinkSpeed) × 1,25 = 93,75 (25 % Luft).
+  Übergang beim Einsammeln einer Reihe: jede Aufnahme senkt um 0,03 (Klemme −4,5 Studs/s, Abbau mit ClampDecay 300 in 0,015 s);
+  `limitMultiplierFor` hält den Wert **vor** der ersten Senkung und startet die TransitionTime (1,5 s) bei jeder weiteren Senkung neu,
+  die Grenze sinkt also erst 1,5 s nach dem letzten Kristall. Schlimmster Fall Sammelaufnahme 0 → 20 auf einmal (Drop-Haufen):
+  Klemme 150 → 75 in 0,25 s + Ping, deutlich unter 1,5 s; währenddessen Grenze 187,5. Kein Überschuss-Aufbau zu erwarten.
+- Client setzt Attribut lokal → Server unverändert: statisch erfüllt – Client-Attributänderungen replizieren nicht, Server liest nur eigenes Attribut.
+- Keine Änderung unter `src/client/`, kein `Humanoid.WalkSpeed`: erfüllt (Diff geprüft).
+- Keine Errors/Warnings: nicht prüfbar – statisch keine Warn-Pfade im Normalbetrieb (Werte immer > 0, endliche Zahlen).
+
+### Regeln / Sicherheit / Robustheit
+- Ownership: nur `src/server/Movement/` (Patrick) + eine Zeile in `src/server/init.server.luau` (im Task vorgesehen, im PR erwähnen).
+  Nichts in `src/server/Modes/`, `src/server/Match/`, `src/client/`. Scope exakt wie Task.
+- `--!strict`, Services per `GetService`, keine deprecated APIs, keine Magic Numbers (Attribut-/Quellname als Konstanten, Werte aus Data).
+- Keine neuen Remotes; Client hat keinen Einfluss (Attribut nur serverseitig gelesen).
+- Alle Wege, auf denen Fabians Code `CarriedCrystals` ändert, laufen über `player:SetAttribute` am Player: CrystalField (Init bei
+  PlayerAdded/Start :284/:287, Aufnahme :244, Rundenende/Clear :168), CrystalDrops (Tod/Absturz :115), DepositService (:121);
+  CrystalOutcome liest nur. Alle lösen das Changed-Signal aus → abgedeckt. Attribut erst nach PlayerAdded gesetzt: Signal greift;
+  Attribut nie gesetzt: `apply` setzt beim Tracken 1.
+- Reihenfolge: `SpeedModifiers.start()` vor `CrystalCarrySpeed.start()` – `removing` ist gesetzt, bevor andere PlayerRemoving-Handler
+  laufen; ein `SetAttribute(…, 0)` beim Verlassen erzeugt höchstens einen abgewiesenen `SetModifier` (kein Leak, keine Warnung).
+  Auch bei umgekehrter Reihenfolge sicher (`player.Parent`/`removing`-Prüfung in SetModifier).
+- `start()` zweimal: durch `started` geschützt; `track` doppelt: durch `connections[player]` geschützt.
+- IP: keine Original-Namen oder -Inhalte.
+
+### Mängel (nach Schwere: kritisch / wichtig / klein)
+- kritisch: keine.
+- wichtig: keine.
+- klein: `src/server/Movement/CrystalCarrySpeed.luau:24` – `track` prüft nicht `player.Parent == Players`. Kommt ein (verzögertes)
+  `PlayerAdded` erst nach `PlayerRemoving` an, bleibt ein Tabelleneintrag mit Player-Referenz zurück (die Verbindung selbst stirbt mit
+  dem zerstörten Player). Sehr seltener Randfall, kein Funktionsfehler. Vorschlag: am Anfang von `track`
+  `if player.Parent ~= Players then return end`.
+- klein: `src/server/Movement/CrystalCarrySpeed.luau:20` – ein NaN-Attribut (nur serverseitig möglich, Fabians Code setzt nie NaN) würde
+  über `getSpeedMultiplier` zu einem abgewiesenen `SetModifier` mit Warnung führen. Optional `value == value` mitprüfen; kein Muss.
+- Hinweis: Akzeptanzkriterien sind nicht im Playtest bestätigt (weder vom Implementer noch hier). Vor dem Merge einmal nach der
+  Prüfanleitung abspielen, insbesondere „20 Kristalle 1 min ohne Validator-Warnung“.
