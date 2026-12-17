@@ -1,6 +1,6 @@
 # T-014: Tempo-Modifikator (Server setzt, Client wendet an)
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-014-tempo-modifikator
 - **Abhängig von:** T-012 (bringt T-102–T-106 mit)
@@ -143,3 +143,48 @@ Vorbereitung: Rojo verbunden, Play (Studio), Debug-Overlay an (Zeile „Tempo-Fa
 
 ## Review
 <!-- reviewer -->
+
+## Review (2026-12-17, Runde 1)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Grundlage: `git diff origin/feature/T-012-server-plausibilitaet...HEAD`, alle 14 Dateien gelesen, Pfade im Client-Movement auf
+unskalierte Tempo-Werte durchsucht, `rojo build` fehlerfrei. Kein Playtest (Auftrag: statisch, kein Studio-MCP); die Kriterien
+sind daher nur nachgerechnet, nicht im Spiel geprüft.
+
+### Akzeptanzkriterien
+1. Overlay 0,5 / Grundtempo 30 / Schub 55: **gerechnet erfüllt** (`computeTarget` 60 x 0,5; `Boost.triggerFlight` min(max(55, 30+0+7,5), 57,5) = 55). Playtest offen.
+2. Boden 8 / Sprung 7,2 / Segeln 10 + 12 / Sturz <= 50 / Schwung <= 42,5: **gerechnet erfüllt** (`SpeedScale.WalkSpeed`, `Humanoid.JumpHeight` unverändert, `Descent` skaliert nur waagrecht, `Momentum.DiveSpeed` mit skaliertem `MaxDiveSpeed`, `CruiseCap` x 0,5 = 42,5). Playtest offen.
+3. 0,5 x 0,8 = 0,4: **erfüllt** (Produkt in `compute`, >= 0,3).
+4. Senken 1 -> 0,5 bei 60 (W): **gerechnet erfüllt**. Nachgerechnet in `Momentum.StepExcess`: Überschuss 30 > maxExcess 20 -> 25/s (0,4 s), 20 -> capExcess 12,5 mit 25/s (0,3 s) = 42,5 nach 0,7 s, dann 5/s bis 30 (2,5 s) = 3,2 s. Größte Rate 25 Studs/s² (< 600). Klemme 75 greift nicht.
+5. 0,85: Grundtempo 51, Laufen 13,6: **gerechnet erfüllt**.
+6. 0,85 -> 1 in <= 0,2 s: **gerechnet erfüllt** (kein Überschuss bei 51 -> Rampe 171/s, 0,05 s; Klemme steigt sofort).
+7. 0,1 -> 0,3: **erfüllt** (Klemme in `SpeedModifiers.compute` und `SpeedScale.Get`).
+8. `ClearModifier` aller Quellen -> 60/110: **erfüllt** (Attribut 1).
+9. Setzen/Entfernen im Schub ohne Korrektur: **gerechnet erfüllt** (Server hält 1,5 s den alten Wert, Client-Klemme 110 -> 75 mit 300 Studs/s² in ca. 0,12 s; Erhöhen gilt sofort). Playtest offen.
+10. Cheat 150 bei 0,5: **gerechnet erfüllt mit der geänderten Schwelle** (93,75 Grenze, excessLimit 47,5, +14,06 pro Probe -> Verstöße bei Probe 4/5/6 = 1,5 s). Die Änderung des Kriteriums von <= 1 s auf <= 2 s hat der Implementer selbst vorgenommen; rechnerisch richtig (Budget-Modell aus T-012), muss aber der Planner bestätigen.
+11. Respawn behält / Verlassen räumt auf: **per Code erfüllt** (Attribut am Player, `PlayerRemoving`), mit Lücke siehe Mangel W3.
+12. Console sauber: **nicht prüfbar** (kein Playtest).
+
+Weitere Prüfpunkte (Auftrag):
+- **Vollständigkeit der Skalierung:** Keine modulweit gecachten Tempo-Konstanten mehr (`grep "^local .* = FlightConfig..."` nur Energie). Alle Pfade (Schwung/HeightToSpeed, Boost-Carry/`MomentumBonus`, Haken-Auslauf, Boden-Impuls über `SetImpulse` -> `ClampAbsolute`, Kehre über `ScaleExcess` mit skaliertem Grundtempo, Descent -> Flight mit Schwung, Override-Endwerte) enden in `Momentum.ClampAbsolute` mit `SpeedScale.ClampLimit()` (FlightController am Ende von `step`, GroundMovement waagrecht). Über dem skalierten Limit (75 bzw. 45) kommt nach Ablauf des Klemmen-Abbaus nichts. Unskaliert bleiben bewusst: `ArenaBounds` Schwung-Decke (max(Tempo, 60), wird aber von der Klemme begrenzt, Einwärtsanteil zusätzlich durch `ReturnSpeed`), `FlightDebugTools` (nur Debug), Humanoid-`WalkSpeed` in Exit/Startzustand (K2).
+- **Wechsel während Schub/Haken/Override:** Override-Tempo wird jeden Frame neu geklemmt; Klemme fällt mit 300 Studs/s² (Assert <= 600/2), Schwung-Verfall 25/s zusätzlich -> unter dem Sprung-Zähler-Prüfwert. Nach Override-Ende läuft `exitRate` vom geklemmten Wert auf skaliertes Grundtempo + alten gemerkten Überschuss; der bleibt unter der Klemme und baut im Schwung-Modell ab. Kein hängender Zustand gefunden.
+- **Entfernte `GroundMovement.SetSpeedMultiplier`:** in keinem Remote-Branch (inkl. `origin/main`) im Code benutzt, nur in Doku (T-105).
+- **Exploit „Client ignoriert Attribut“:** Server liest `SpeedModifiers.Get` (eigene Tabelle), nicht das Attribut; ein Client-seitig gesetztes Attribut repliziert nicht. Grenze greift nach `TransitionTime`. Ausnahme W1.
+- **IP:** keine Original-Namen oder -Inhalte. **Konventionen:** `--!strict` in beiden neuen Modulen, nur `task.*`, Services per `GetService`, keine neuen Remotes, keine neuen Magic Numbers.
+- **Ownership:** alles in Patricks Bereichen; shared `FlightConfig.luau` und eine Zeile `src/server/init.server.luau` sind dokumentiert und müssen im PR-Text stehen.
+
+### Mängel (nach Schwere)
+**Kritisch:** keine.
+
+**Wichtig**
+- W1 `src/server/Movement/FlightValidator.luau:191-195` – Der zusätzliche Boden „Sprung-Abfluggeschwindigkeit“ (sqrt(2 x 196,2 x 7,2) = 53,15) liegt über `AbsoluteMaxSpeed x Multiplikator` für alle Multiplikatoren < 0,354 und wird dann noch mit 1,25 multipliziert. Bei 0,3 darf ein Client dauerhaft 66,4 Studs/s fliegen statt 56,25 (+18 %, das sind 44 % statt 30 % des Normaltempos). Die Begründung in der Umsetzung („bei 0,3 läge sonst die Sprung-Spitze über der Grenze“) stimmt nicht: 53,15 < 45 x 1,25 = 56,25, und das Budget-Modell misst ohnehin Strecke pro 0,25-s-Probe (mittlere Steiggeschwindigkeit im ersten Intervall ca. 29), Spitzen zählen nicht. Die Task verlangt nur die Segel-Sinkrate als Boden. – Lösung: Sprung-Boden entfernen (`floorSpeed = FlightConfig.Descent.SinkSpeed`), Kommentar und Umsetzungs-Notiz anpassen. Falls doch ein Boden für die Vertikale gewünscht ist: nur auf die vertikale Komponente anwenden (getrenntes Budget), nicht auf den 3D-Betrag.
+- W2 `src/server/Movement/SpeedModifiers.luau:5` – Die Nutzungsdoku für Fabian nennt `require(ServerScriptService.Movement.SpeedModifiers)`; laut `default.project.json` liegt das Modul unter `ServerScriptService.Server.Movement.SpeedModifiers`. Wer die Zeile kopiert (T-020), bekommt einen Laufzeit-Error. – Lösung: Pfad korrigieren (z. B. `require(ServerScriptService.Server.Movement.SpeedModifiers)` bzw. aus `src/server/Modes/...` relativ `script.Parent.Parent.Movement.SpeedModifiers`).
+
+**Klein**
+- K1 `src/server/Movement/SpeedModifiers.luau:26, 89` – `sources` hält Player stark. Ruft ein Modus in seinem eigenen `PlayerRemoving`-Handler (z. B. T-020: Kristalle fallen lassen -> `SetModifier(..., 1)` oder neu setzen) nach unserem Handler noch `SetModifier` auf, ist `player.Parent` dort noch `Players`, der Eintrag wird neu angelegt und nie mehr entfernt (Player-Instanz bleibt im Speicher). – Lösung: Tabelle mit schwachen Schlüsseln (`setmetatable({}, { __mode = "k" })`) oder eine Menge „wird entfernt“ führen und in `SetModifier` ablehnen; alternativ Aufräumen per `task.defer` nach `PlayerRemoving`.
+- K2 `src/client/Movement/GroundMovement.luau:349`, `src/client/Movement/MovementState.luau:180` – Beim Verlassen des Bodengangs und im Startzustand wird `Humanoid.WalkSpeed` auf das unskalierte `Walk.Speed` gesetzt. Wirkt praktisch nicht (im Bodengang setzt `step` den skalierten Wert, sobald der Humanoid fährt), ist aber inkonsistent zu „Lauftempo skaliert“. – Lösung: dort `SpeedScale.WalkSpeed()` verwenden.
+- K3 `docs/tasks/T-014-tempo-modifikator.md` (Kriterium 10, `TransitionTime` statt `CheckInterval x 2`) – Akzeptanzkriterium und Vorgabe wurden vom Implementer selbst geändert. Begründung ist nachvollziehbar (Budget-Modell, Klemmen-Abbau), die Entscheidung gehört aber zum Planner. – Lösung: Planner bestätigt beides in der Task (ohne Codeänderung).
+- K4 `src/client/Movement/FlightDebugTools.luau:91-93, 279-282, 529` – Messwerkzeuge (Erreichen des Grund-/Lauf-/Segeltempos) rechnen mit unskalierten Werten; bei Multiplikator < 1 melden sie „nicht erreicht“. Nur Debug. – Lösung: optional über `SpeedScale`, oder in der Prüfanleitung erwähnen, dass diese Messungen nur bei Multiplikator 1 gelten.
+- K5 Doku T-105 (`docs/tasks/T-105-bodengang-schwung.md:77, 131`) nennt noch `SetSpeedMultiplier`. Bereits in den Planner-Notizen vermerkt; beim nächsten Planner-Durchgang nachziehen.
+
+Für die nächste Runde reichen W1 und W2 (K1 empfohlen, weil T-020 genau diesen Pfad nutzen wird). Danach Playtest nach der Prüfanleitung; ohne ihn bleiben die Kriterien 1, 2, 4, 9 und 12 offen.
