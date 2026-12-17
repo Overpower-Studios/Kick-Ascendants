@@ -14,7 +14,7 @@ local ActiveArena: ArenaLayout.ArenaLayout = require(Shared.Data.Arenas.Active)
 local CrystalMode = require(Shared.Data.CrystalMode)
 local ArenaValidator = require(script.Parent.ArenaValidator)
 local BoundaryVisual = require(script.Parent.BoundaryVisual)
-local RingGeometry = require(script.Parent.RingGeometry)
+local RingGeometry = require(Shared.Arena.RingGeometry)
 
 local ARENA_FOLDER_NAME = "Arena"
 local TAG_CRYSTAL_SPAWN = "CrystalSpawn"
@@ -28,7 +28,6 @@ local BEACON_HEAD_MATERIAL = Enum.Material.Neon -- leuchtet auf Distanz
 local CYLINDER_UPRIGHT = CFrame.Angles(0, 0, math.pi / 2) -- Roblox-Zylinder liegt auf der X-Achse
 local ANGLE_TOLERANCE = 1e-6 -- Grad; Vergleich von Winkeln
 local FULL_TURN = 360 -- Grad
-local SPOKE_RING_OVERLAP = 1 -- Studs, die ein Riegel in die Ringe hineinragt (keine Lichtspalte)
 local LID_TRANSPARENCY = 1 -- Deckel ist unsichtbar
 
 local ArenaBuilder = {}
@@ -170,74 +169,9 @@ local function newSolidBox(name: string, segment: RingGeometry.Segment, color: C
 	return markSolid(part)
 end
 
-type Arc = {
-	From: number,
-	To: number,
-	YMin: number,
-	YMax: number,
-	CutStart: boolean,
-	CutEnd: boolean,
-}
-
-type Blocked = { From: number, To: number, Window: ArenaLayout.RingWindow? }
-
 local function checkGateWidth(kind: string, ring: ArenaLayout.RingWall, name: string, width: number)
 	local minWidth = ActiveArena.MinGateWidth
 	assert(not minWidth or width >= minWidth, string.format("Arena: %s %s/%s Breite %.1f unter MinGateWidth", kind, ring.Name, name, width))
-end
-
--- Zerlegt einen Ring der Hälfte A in Bögen: Wand zwischen den Durchgängen (Tore und Fenster enden mit
--- Torkante) plus Stücke unter und über jedem Fenster (stossen an die Wand, keine Lichtspalte).
-local function planRingArcs(ring: ArenaLayout.RingWall, bottomY: number, topY: number): { Arc }
-	local low, high = RingGeometry.halfRange(ActiveArena.MirrorPlane)
-	local innerRadius = ring.Radius - ring.Thickness / 2
-	local blocked: { Blocked } = {}
-
-	for _, gap in ring.Gaps do
-		checkGateWidth("Tor", ring, gap.Name, gap.Width)
-		local halfAngle = math.deg(gap.Width / 2 / innerRadius)
-		local from, to = gap.Angle - halfAngle, gap.Angle + halfAngle
-		local onLow = math.abs(gap.Angle - low) < ANGLE_TOLERANCE
-		local onHigh = math.abs(gap.Angle - high) < ANGLE_TOLERANCE
-		assert(onLow or onHigh or (from >= low and to <= high), "Arena: Tor " .. ring.Name .. "/" .. gap.Name .. " ragt über die Hälfte hinaus")
-		assert(gap.Angle >= low - ANGLE_TOLERANCE and gap.Angle <= high + ANGLE_TOLERANCE, "Arena: Tor " .. gap.Name .. " liegt nicht in Hälfte A")
-		table.insert(blocked, { From = math.max(from, low), To = math.min(to, high) })
-	end
-	for _, window in ring.Windows do
-		checkGateWidth("Fenster", ring, window.Name, window.Width)
-		local halfAngle = math.deg(window.Width / 2 / innerRadius)
-		local from, to = window.Angle - halfAngle, window.Angle + halfAngle
-		assert(from >= low and to <= high, "Arena: Fenster " .. ring.Name .. "/" .. window.Name .. " ragt über die Hälfte hinaus")
-		table.insert(blocked, { From = from, To = to, Window = window })
-	end
-	table.sort(blocked, function(a: Blocked, b: Blocked)
-		return a.From < b.From
-	end)
-
-	local arcs: { Arc } = {}
-	local cursor = low
-	local cursorIsCut = false
-	for _, block in blocked do
-		assert(block.From >= cursor - ANGLE_TOLERANCE, "Arena: Durchgänge in Ring " .. ring.Name .. " überlappen")
-		if block.From > cursor + ANGLE_TOLERANCE then
-			table.insert(arcs, { From = cursor, To = block.From, YMin = bottomY, YMax = topY, CutStart = cursorIsCut, CutEnd = true })
-		end
-		local window = block.Window
-		if window then
-			if window.YMin > bottomY then
-				table.insert(arcs, { From = block.From, To = block.To, YMin = bottomY, YMax = window.YMin, CutStart = false, CutEnd = false })
-			end
-			if window.YMax < topY then
-				table.insert(arcs, { From = block.From, To = block.To, YMin = window.YMax, YMax = topY, CutStart = false, CutEnd = false })
-			end
-		end
-		cursor = block.To
-		cursorIsCut = true
-	end
-	if high > cursor + ANGLE_TOLERANCE then
-		table.insert(arcs, { From = cursor, To = high, YMin = bottomY, YMax = topY, CutStart = cursorIsCut, CutEnd = false })
-	end
-	return arcs
 end
 
 local function buildRingWall(ring: ArenaLayout.RingWall, colors: ArenaLayout.Colors, parent: Instance)
@@ -246,57 +180,38 @@ local function buildRingWall(ring: ArenaLayout.RingWall, colors: ArenaLayout.Col
 	local maxAngle = ActiveArena.SegmentMaxAngle or ArenaLayout.DefaultSegmentMaxAngle
 	local color = ring.Color or colors.Geometry
 
+	for _, gap in ring.Gaps do
+		checkGateWidth("Tor", ring, gap.Name, gap.Width)
+	end
+	for _, window in ring.Windows do
+		checkGateWidth("Fenster", ring, window.Name, window.Width)
+	end
+
 	local model = Instance.new("Model")
 	model.Name = "Ring_" .. ring.Name
 
 	local index = 0
-	for _, arc in planRingArcs(ring, bottomY, topY) do
-		local segments = RingGeometry.arcSegments({
-			Center = ArenaConfig.Center,
-			Radius = ring.Radius,
-			Thickness = ring.Thickness,
-			AngleFrom = arc.From,
-			AngleTo = arc.To,
-			YMin = arc.YMin,
-			YMax = arc.YMax,
-			MaxLength = maxLength,
-			MaxAngle = maxAngle,
-			CutStart = arc.CutStart,
-			CutEnd = arc.CutEnd,
-		})
-		for _, segment in segments do
-			index += 1
-			newSolidBox(string.format("Seg_A_%02d", index), segment, color, model)
-			newSolidBox(
-				string.format("Seg_B_%02d", index),
-				{ Index = segment.Index, CFrame = mirrorCFrame(segment.CFrame), Size = segment.Size },
-				color,
-				model
-			)
-		end
+	local pieces = RingGeometry.ringWallPieces(
+		ring,
+		ActiveArena.MirrorPlane,
+		ArenaConfig.Center,
+		bottomY,
+		topY,
+		maxLength,
+		maxAngle
+	)
+	for _, piece in pieces do
+		local segment = piece.Segment
+		index += 1
+		newSolidBox(string.format("Seg_A_%02d", index), segment, color, model)
+		newSolidBox(
+			string.format("Seg_B_%02d", index),
+			{ Index = segment.Index, CFrame = mirrorCFrame(segment.CFrame), Size = segment.Size },
+			color,
+			model
+		)
 	end
 	model.Parent = parent
-end
-
--- Höhenstücke eines Riegels: Gesamthöhe minus die Durchlässe (Openings), von unten nach oben.
-local function spokeHeightPieces(spoke: ArenaLayout.Spoke, bottomY: number, topY: number): { { YMin: number, YMax: number } }
-	local yMin, yMax = spoke.YMin or bottomY, spoke.YMax or topY
-	local openings = table.clone(spoke.Openings or {})
-	table.sort(openings, function(a: ArenaLayout.SpokeOpening, b: ArenaLayout.SpokeOpening)
-		return a.YMin < b.YMin
-	end)
-	local pieces: { { YMin: number, YMax: number } } = {}
-	local cursor = yMin
-	for _, opening in openings do
-		if opening.YMin > cursor then
-			table.insert(pieces, { YMin = cursor, YMax = math.min(opening.YMin, yMax) })
-		end
-		cursor = math.max(cursor, opening.YMax)
-	end
-	if yMax > cursor then
-		table.insert(pieces, { YMin = cursor, YMax = yMax })
-	end
-	return pieces
 end
 
 -- Riegel stehen 1 Stud tief in den Ringen (keine Lichtspalte).
@@ -309,12 +224,12 @@ local function buildSpoke(spoke: ArenaLayout.Spoke, onPlane: boolean, color: Col
 		)
 	end
 	local bottomY, topY = floorTopY(), ceilingHeight()
-	for k, piece in spokeHeightPieces(spoke, bottomY, topY) do
+	for k, piece in RingGeometry.spokeHeightPieces(spoke, bottomY, topY) do
 		local box = RingGeometry.spokeBox(
 			ArenaConfig.Center,
 			spoke.Angle,
-			spoke.RadiusFrom - SPOKE_RING_OVERLAP,
-			spoke.RadiusTo + SPOKE_RING_OVERLAP,
+			spoke.RadiusFrom - RingGeometry.SpokeRingOverlap,
+			spoke.RadiusTo + RingGeometry.SpokeRingOverlap,
 			spoke.Thickness,
 			piece.YMin,
 			piece.YMax

@@ -39,6 +39,9 @@ local CrystalMode = {
 	-- Drop bei Tod (K-1, K-3)
 	DropScatterRadius = 6,
 	DropLifetime = 15,
+	DropWallClearance = 3, -- Studs, Mindestabstand eines Drops zu ArenaSolid-Teilen (T-051, nur Karten mit BoundsRadius)
+	DropMaxPushDistance = 12, -- Studs, so weit wird eine Streu-Mitte an der Wand höchstens verschoben
+	DropStepDistance = 1, -- Studs, Schrittweite beim Zurückziehen und Verschieben
 	CountsCarriedAtEnd = false,
 	LostOnDeathAttribute = "CrystalsLostOnDeath", -- Player-Attribut (T-038): beim Tod verlorene Kristalle, nur der Server setzt es
 
