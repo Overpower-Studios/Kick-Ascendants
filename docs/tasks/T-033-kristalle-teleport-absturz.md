@@ -1,6 +1,6 @@
 # T-033: Kristall-Modus reagiert auf Teleport und Absturz
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-033-kristalle-teleport-absturz
 - **Abhängig von:** **T-012** (liefert `ServerTeleport.Teleported` und `FlightValidator.FellOut`), T-019, T-023;
@@ -119,3 +119,51 @@ Gesetzte Werte für "Kristalle tragen": `CarriedCrystals` per Attribut, mit `Cry
 
 ## Review
 <!-- reviewer -->
+
+## Review (2026-12-17)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git show 37764e7` (nur `CrystalField.luau`, `CrystalDrops.luau`, Task-Datei) und eigener Playtest in Studio (1 Spieler,
+Kreuzwind und Ringmauer, Sicherheitsboden bzw. Boden zur Laufzeit ohne Kollision, echte Modulinstanzen über Laufzeit-Skripte,
+Sync über Quelltext-Länge geprüft). „Tragen“ wurde per Attribut gesetzt, Summe Feld + getragen + eingelagert dabei immer 50.
+
+### Akzeptanzkriterien
+- **Absturz mit 8 Kristallen – erfüllt.** Kreuzwind: `FellOut` bei (289,8 / 7,8 / 11,4), im selben Frame 0 getragen und am Spawn
+  (-300, 113, 0), HP 100, 8 Drops um (290, 40, 11). Ringmauer (Kreis-Bounds): 8 Drops um (0, 104, 150).
+- **Heimweg-Exploit – erfüllt.** Nach dem Absturz direkt an den eigenen Hort gesetzt: Prompt `Enabled = false`, 2 s G halten
+  ändert nichts (Stored 5, StatDeposited 0). Gegenprobe mit 4 getragenen: Prompt aktiv, Halten lagert 4 ein.
+- **Drops einsammeln / Rückkehr nach 15 s – Rückkehr erfüllt** (0 Drops, Feld wieder voll). Einsammeln durch einen zweiten Spieler
+  nicht prüfbar (nur ein Client), Pfad unverändert aus T-023.
+- **Erhaltung 50 – erfüllt** in allen Läufen (auch mit eingelagerten Kristallen und beim Spielerabgang).
+- **Absturz ohne Kristalle – erfüllt** (keine Drops, kein Log). Das fehlende Feedback ist aus dem Code abgeleitet.
+- **Absturz in Countdown/Ended – nur per Code geprüft** (`isFightPhase()` in `dropCarried`; Messung siehe Umsetzung).
+- **Tod mit Kristallen – erfüllt** (Drops am Todesort).
+- **Teleport-Linie, Korrektur, Respawn – erfüllt.** Bei Absturz-, Korrektur- und Spawn-Versetzungen mit vollem Feld blieb
+  `StatCollected` 0. Den Kurzstrecken-Kontrolltest (25 Studs, mit/ohne Reset) habe ich nicht wiederholt, der Code passt dazu.
+- **Durchflug nach Teleport – nicht selbst wiederholt**; der Track wird bei der nächsten 10-Hz-Prüfung neu angelegt.
+- **Keine Errors/Warnings – erfüllt** (nur die bekannte ContentId-Meldung).
+
+Zusätzlich geprüft (Lücken des Implementers):
+- **SuddenDeath:** 7 getragen → 7 Drops, 0 getragen, Summe 50, Phase läuft weiter.
+- **Ohne Team:** 6 getragen, Team entfernt → Drops, Spieler landet bei (0, 250, 0) auf der Mittelplattform, Summe 50.
+- **Spielerabgang im Absturz-Moment** (Kick im `FellOut`-Handler): 8 Drops, Feld 50, keine Doppel-Drops. Der umgekehrte Fall
+  (Abgang zuerst) ist durch `CarriedCrystals = 0` vor dem Drop ebenfalls abgedeckt (Code-Analyse).
+- **Mit ca. 300 ms Ping:** Absturz mit 8 → ein `FellOut`, 0 getragen, Spawn, Summe 50.
+
+### Bewertung der offenen Fragen
+- **`CrystalsLostOnDeath` nach Absturz und Tod = 0: richtig, kein Fehler.** Gemessen 8 nach dem Absturz, 0 nach dem Tod. Das
+  Attribut wird nur in der Todesanzeige gezeigt und meint dort „bei diesem Tod verloren“ (T-038). 8 wäre falsch, weil die
+  Kristalle schon beim Absturz gefallen sind.
+- **Statistik (T-035) beim Absturz: richtig.** `Deaths` bleibt gleich (Absturz ist kein Tod), `Collected`/`Deposited` unverändert;
+  der anschliessende Tod zählt genau 1.
+
+### Mängel (nach Schwere: kritisch / wichtig / klein)
+Kritisch: keine. Wichtig: keine.
+- klein – `CrystalField.luau:41,287` – `teleportConnection` wird nur zugewiesen, nie gelesen oder getrennt. Variable weglassen
+  (wie bei `PlayerRemoving` direkt darüber) oder bei einem späteren `stop()` nutzen.
+- klein – `CrystalDrops.luau:1-12` – Der Kopfkommentar nennt nur Tod und Abgang als Auslöser; Absturz ergänzen. Bei
+  `LostOnDeathAttribute` ebenso: Der Wert wird jetzt auch beim Absturz gesetzt.
+- Hinweis (Folge-Task, kein Mangel) – Kein UI-Modul zeigt `CrystalFeedback` „Dropped“ an. Wer abstürzt, sieht nur, dass seine
+  Trage-Anzeige auf 0 springt. Eine kurze Meldung „N Kristalle verloren“ auch beim Absturz wäre hilfreich.
+
+Von Hand zu testen: zwei Spieler, einer stürzt ab, der andere sammelt die Drops ein.
