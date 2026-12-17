@@ -10,7 +10,7 @@
 -- und Lauf-Animation).
 --
 -- Regeln (alle Werte in FlightConfig.Walk):
---   * Ziel = Eingaberichtung (kamerarelativ, waagrecht) x Walk.Speed x Multiplikator; Rate Walk.Speed / AccelTime bei
+--   * Ziel = Eingaberichtung (kamerarelativ, waagrecht) x Walk.Speed x Tempo-Modifikator (SpeedScale, T-014); Rate Walk.Speed / AccelTime bei
 --     Eingabe (Anlaufen, Richtungswechsel), Walk.Speed / DecelTime ohne Eingabe. Gilt auch nach einem normalen Sprung.
 --   * Kraftgrenze: LinearVelocity.MaxForce = AssemblyMass x Walk.MaxForce (pro Masse). Blockade (Soll laenger als
 --     Walk.BlockedTime um > BlockedSpeedGap ueber dem Ist) fuehrt das Soll aufs Ist zurueck. Sitzen/Ragdoll: Constraint aus.
@@ -20,7 +20,7 @@
 --   * Eintritt (Enter): der waagrechte Anteil der Ist-Geschwindigkeit bleibt (Landen), der Abwaertsanteil entfaellt
 --     (kein Zurueckprallen). Der Eintritt ist ein Impuls (Sprung-Zaehler ignoriert ihn).
 --
--- Schnittstelle fuer T-004/T-007 (Boden-Schub/-Haken): ApplyImpulse, SetImpulse, SetSpeedMultiplier (T-014).
+-- Schnittstelle fuer T-004/T-007 (Boden-Schub/-Haken): ApplyImpulse, SetImpulse (der Tempo-Modifikator T-014 wirkt ueber SpeedScale).
 -- Aufrufer der Zustandsfunktionen (Enter/Exit/Reset) ist nur MovementState.
 
 local Players = game:GetService("Players")
@@ -32,6 +32,7 @@ local FlightConfig = require(Shared.Data.FlightConfig)
 local FlightController = require(script.Parent.FlightController)
 local FlightInput = require(script.Parent.FlightInput)
 local Momentum = require(script.Parent.Momentum)
+local SpeedScale = require(script.Parent.SpeedScale)
 
 local ATTACHMENT_NAME = "GroundAttachment"
 local VELOCITY_NAME = "GroundLinearVelocity"
@@ -57,7 +58,6 @@ local velocity = Vector3.zero
 local impulsePending = false -- naechster Schritt ist ein Impuls (Sprung-Zaehler ignoriert ihn)
 local override: { velocity: Vector3, expiresAt: number, endRate: number?, fresh: boolean }? = nil
 local exitRate: number? = nil -- Auslauf-Rate fuer den Abbau ueber Walk.Speed nach einem Impuls, nil = Walk.OverspeedDecel
-local speedMultiplier = 1 -- Tempo-Modifikator (T-014): multipliziert das Ziel Walk.Speed an genau dieser Stelle
 
 local function horizontalVector(vector: Vector3): Vector3
 	return Vector3.new(vector.X, 0, vector.Z)
@@ -197,7 +197,7 @@ local function step(dt: number)
 	if currentHumanoid.SeatPart ~= nil or not stateOk then
 		constraint.Enabled = false
 		-- Der Humanoid bekommt weiter die Eingabe (Klettern, Schwimmen brauchen Move/WalkSpeed).
-		currentHumanoid.WalkSpeed = FlightConfig.Walk.Speed * speedMultiplier
+		currentHumanoid.WalkSpeed = SpeedScale.WalkSpeed()
 		currentHumanoid:Move(inputDirection(), false)
 		local before = velocity
 		velocity = actualHorizontal(currentRoot)
@@ -224,7 +224,7 @@ local function step(dt: number)
 	constraint.MaxForce = currentRoot.AssemblyMass * forcePerMass
 
 	local config = FlightConfig.Walk
-	local walk = config.Speed * speedMultiplier
+	local walk = SpeedScale.WalkSpeed() -- T-014: Tempo-Modifikator
 	local direction = inputDirection()
 	local hasInput = direction.Magnitude > DIRECTION_EPSILON
 	local previous = velocity
@@ -442,14 +442,6 @@ function GroundMovement.CanImpulse(): boolean
 	return impulsePending
 		or ALLOWED_STATES[humanoidState] == true
 		or (humanoidState == Enum.HumanoidStateType.PlatformStanding and not currentHumanoid.PlatformStand)
-end
-
--- Tempo-Modifikator (T-014): Faktor auf das Ziel Walk.Speed (nicht auf Impulse). Untergrenze SpeedModifier.MinMultiplier.
-function GroundMovement.SetSpeedMultiplier(multiplier: number)
-	if multiplier ~= multiplier or multiplier == math.huge then
-		return
-	end
-	speedMultiplier = math.max(multiplier, FlightConfig.SpeedModifier.MinMultiplier)
 end
 
 -- Einmal starten (MovementState.Start). Die Verbindung lebt so lange wie das Modul; ohne aktiven Zustand tut step() nichts.

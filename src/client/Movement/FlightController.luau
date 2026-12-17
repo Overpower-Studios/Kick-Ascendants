@@ -22,6 +22,7 @@ local InputConfig = require(Shared.Data.InputConfig)
 local FlightInput = require(script.Parent.FlightInput)
 local FlightDebugOverlay = require(script.Parent.FlightDebugOverlay)
 local Momentum = require(script.Parent.Momentum)
+local SpeedScale = require(script.Parent.SpeedScale)
 local ArenaBounds = require(script.Parent.ArenaBounds)
 
 local ATTACHMENT_NAME = "FlightAttachment"
@@ -105,7 +106,7 @@ local function releaseBrake(current: typeof(session))
 	local velocity = current.currentVelocity
 	local held = math.min(current.brakeHeld, Momentum.GetExcess(velocity))
 	if Momentum.GetExcess(velocity) > held and velocity.Magnitude > DIRECTION_EPSILON then
-		current.exitRate = FlightConfig.Move.BaseSpeed / FlightConfig.Move.AccelTime
+		current.exitRate = SpeedScale.BaseSpeed() / FlightConfig.Move.AccelTime
 		current.exitHold = { direction = velocity.Unit, excess = held }
 	end
 	current.brakeHeld = 0
@@ -172,7 +173,8 @@ local function computeTarget(camera: Camera, move: Vector3): (Vector3, Vector3)
 		planar = planar.Unit
 	end
 	local planarDir = right * planar.X + forward * planar.Z
-	local velocity = planarDir * FlightConfig.Move.BaseSpeed + Vector3.yAxis * (move.Y * FlightConfig.Move.VerticalSpeed)
+	local scale = SpeedScale.Get()
+	local velocity = planarDir * (FlightConfig.Move.BaseSpeed * scale) + Vector3.yAxis * (move.Y * FlightConfig.Move.VerticalSpeed * scale)
 
 	-- Blickrichtung: horizontale Flugrichtung, sonst horizontale Kamerarichtung.
 	local facing = horizontal(planarDir)
@@ -247,8 +249,9 @@ local function step(dt: number)
 		else "Schweben"
 	-- Rampe: Beschleunigen in AccelTime auf Grundtempo, Abbremsen ohne Eingabe in DecelTime. Diese (T-002-)Raten gehen
 	-- an Zustands-Module (Provider); das Ausgleiten ohne Eingabe (Move.CoastDecel, T-106) gilt nur ohne Provider.
-	local accelRate = FlightConfig.Move.BaseSpeed / FlightConfig.Move.AccelTime
-	local maxRate = if hasInput then accelRate else FlightConfig.Move.BaseSpeed / FlightConfig.Move.DecelTime
+	local baseSpeed = SpeedScale.BaseSpeed() -- T-014: skaliertes Grundtempo; Raten bleiben zeitgleich (Tempo / Zeit)
+	local accelRate = baseSpeed / FlightConfig.Move.AccelTime
+	local maxRate = if hasInput then accelRate else baseSpeed / FlightConfig.Move.DecelTime
 	local inputTarget, inputMaxRate = target, maxRate
 	local providerActive = false
 	Momentum.ResetStats()
@@ -357,7 +360,7 @@ local function step(dt: number)
 			local flat = moveToward(Vector3.new(velocity.X, 0, velocity.Z), Vector3.zero, FlightConfig.Move.CoastDecel * dt)
 			local y = velocity.Y + math.clamp(target.Y - velocity.Y, -accelRate * dt, accelRate * dt)
 			local result = Vector3.new(flat.X, y, flat.Z)
-			local ceiling = math.max(velocity.Magnitude, FlightConfig.Move.BaseSpeed)
+			local ceiling = math.max(velocity.Magnitude, baseSpeed)
 			if result.Magnitude > ceiling then
 				result = result.Unit * ceiling
 			end
@@ -385,10 +388,10 @@ local function step(dt: number)
 			local hold = if exitRate then current.exitHold else nil
 			local rampTarget = target
 			if hold and hold.excess > 0 and not providerActive then
-				rampTarget = hold.direction * (FlightConfig.Move.BaseSpeed + hold.excess)
-			elseif (momentumMode or (hold ~= nil and not providerActive)) and target.Magnitude > FlightConfig.Move.BaseSpeed then
+				rampTarget = hold.direction * (baseSpeed + hold.excess)
+			elseif (momentumMode or (hold ~= nil and not providerActive)) and target.Magnitude > baseSpeed then
 				-- Auch im Schub-Auslauf mit gemerktem Schwung 0: Eingabeziel auf Grundtempo klemmen (W + Leertaste waeren sonst bis ca. 105).
-				rampTarget = target.Unit * FlightConfig.Move.BaseSpeed
+				rampTarget = target.Unit * baseSpeed
 			end
 			current.currentVelocity = moveToward(velocity, rampTarget, rate * dt)
 			if exitRate and current.currentVelocity == rampTarget then
@@ -768,7 +771,7 @@ function FlightController.GetDashHeldSpeed(): number?
 	local override = current.override
 	local hold = if override then override.hold elseif current.exitRate ~= nil then current.exitHold else nil
 	if hold and hold.keepRate then
-		return hold.heldSpeed or (FlightConfig.Move.BaseSpeed + hold.excess)
+		return hold.heldSpeed or (SpeedScale.BaseSpeed() + hold.excess)
 	end
 	return nil
 end

@@ -29,6 +29,7 @@ local Shared = game:GetService("ReplicatedStorage").Shared
 local FlightConfig = require(Shared.Data.FlightConfig)
 
 local Boost = require(script.Parent.Boost)
+local SpeedScale = require(script.Parent.SpeedScale)
 local BrakeAndTurn = require(script.Parent.BrakeAndTurn)
 local FlightController = require(script.Parent.FlightController)
 local FlightDebugOverlay = require(script.Parent.FlightDebugOverlay)
@@ -160,10 +161,11 @@ local function triggerFlight(): boolean
 		heldDirection = direction
 	end
 	-- Tempo ohne Haken (fuer den Sturz-Deckel des Segel-Providers nach einem Zustandswechsel waehrend des Hakens).
-	local heldSpeed = math.min(FlightController.GetSpeed(), FlightConfig.Move.BaseSpeed + stored)
+	local heldSpeed = math.min(FlightController.GetSpeed(), SpeedScale.BaseSpeed() + stored)
 	local rate = config.EndDecel
+	local dashSpeed = config.Speed * SpeedScale.Get()
 	local ok = FlightController.SetSpeedOverride(
-		config.Speed,
+		dashSpeed,
 		config.Duration,
 		direction,
 		rate,
@@ -171,7 +173,7 @@ local function triggerFlight(): boolean
 		{ direction = heldDirection, keepRate = true, heldSpeed = heldSpeed }
 	)
 	if ok then
-		Boost.NoteDashAir(stored, config.Duration + config.Speed / rate)
+		Boost.NoteDashAir(stored, config.Duration + dashSpeed / rate)
 	end
 	return ok
 end
@@ -189,7 +191,7 @@ local function triggerGround(): boolean
 	end
 	-- Nie langsamer als das aktuelle Tempo (z. B. nach einer Landung mit Schwung); Gesamtklemme in GroundMovement.
 	local before = GroundMovement.GetVelocity().Magnitude
-	local speed = math.max(config.GroundSpeed, before)
+	local speed = math.max(config.GroundSpeed * SpeedScale.Get(), before)
 	local ok = GroundMovement.SetImpulse(speed, direction, config.Duration, config.EndDecel)
 	if ok then
 		Boost.NoteDashGround(before, config.Duration)
@@ -210,15 +212,15 @@ local function triggerDescent(): boolean
 	-- Sinkrate bleibt; das Gesamttempo bleibt unter Momentum.AbsoluteMaxSpeed (im Sturz sonst darueber).
 	local velocity = FlightController.GetVelocity()
 	local sink = velocity.Y
-	local limit = FlightConfig.Momentum.AbsoluteMaxSpeed
+	local limit = SpeedScale.AbsoluteMaxSpeed()
 	local capped = math.sqrt(math.max(limit * limit - sink * sink, 0))
-	local dashVelocity = direction * math.min(config.GroundSpeed, capped) + Vector3.yAxis * sink
+	local dashVelocity = direction * math.min(config.GroundSpeed * SpeedScale.Get(), capped) + Vector3.yAxis * sink
 	local stored, heldDirection = storedAfterDash()
 	if heldDirection == Vector3.zero then
 		heldDirection = direction
 	end
 	-- Tempo ohne Haken fuer den Sturz-Deckel des Segel-Providers: nie mehr als vorher und nie mehr als Grundtempo + gehaltener Schwung.
-	local heldSpeed = math.min(velocity.Magnitude, FlightConfig.Move.BaseSpeed + stored)
+	local heldSpeed = math.min(velocity.Magnitude, SpeedScale.BaseSpeed() + stored)
 	local rate = config.EndDecel
 	local ok = FlightController.SetSpeedOverride(
 		dashVelocity.Magnitude,

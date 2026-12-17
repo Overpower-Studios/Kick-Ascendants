@@ -4,11 +4,12 @@
 local Players = game:GetService("Players")
 
 local FlightConfig = require(game:GetService("ReplicatedStorage").Shared.Data.FlightConfig)
+local SpeedScale = require(script.Parent.SpeedScale)
 
 local OVERLAY_NAME = "FlightDebugOverlay"
 local TEXT_SIZE = 18
 local PADDING_OFFSET = UDim2.fromOffset(12, 12)
-local LABEL_SIZE = UDim2.fromOffset(460, 280)
+local LABEL_SIZE = UDim2.fromOffset(460, 310)
 
 local FlightDebugOverlay = {}
 FlightDebugOverlay.__index = FlightDebugOverlay
@@ -77,14 +78,15 @@ function FlightDebugOverlay.Update(
 	momentumText: string?
 )
 	local text = string.format(
-		"Tempo: %.1f studs/s\nHoehe: %.1f\nZustand: %s\nBewegung: %s\nBeschleunigung: %.0f studs/s2 (Spitze %.0f)\nSprünge: %d",
+		"Tempo: %.1f studs/s\nHoehe: %.1f\nZustand: %s\nBewegung: %s\nBeschleunigung: %.0f studs/s2 (Spitze %.0f)\nSprünge: %d\nTempo-Faktor: %.2f",
 		speed,
 		height,
 		state,
 		movementState,
 		accel,
 		peakAccel,
-		jumps
+		jumps,
+		SpeedScale.Get()
 	)
 	if momentumText then
 		text ..= "\n" .. momentumText

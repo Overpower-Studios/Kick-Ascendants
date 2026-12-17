@@ -26,6 +26,7 @@ local Boost = require(script.Parent.Boost)
 local FlightController = require(script.Parent.FlightController)
 local FlightDebugOverlay = require(script.Parent.FlightDebugOverlay)
 local FlightInput = require(script.Parent.FlightInput)
+local SpeedScale = require(script.Parent.SpeedScale)
 local GroundMovement = require(script.Parent.GroundMovement)
 local MovementState = require(script.Parent.MovementState)
 
@@ -50,7 +51,7 @@ local started = false
 local function updateBrake()
 	local want = alive and MovementState.Is("Flight") and FlightInput.IsActionDown("Brake")
 	if want then
-		local rate = FlightConfig.Move.BaseSpeed / FlightConfig.Brake.TimeToStop
+		local rate = SpeedScale.BaseSpeed() / FlightConfig.Brake.TimeToStop
 		if FlightController.SetBrake(rate) then
 			braking = true
 			-- Jeden Frame: ein im selben Frame gestarteter Schub (Eingabe-Reihenfolge) wird sicher abgebrochen.

@@ -11,6 +11,7 @@ local FlightConfig = require(Shared.Data.FlightConfig)
 local FlightController = require(script.Parent.FlightController)
 local FlightInput = require(script.Parent.FlightInput)
 local Momentum = require(script.Parent.Momentum)
+local SpeedScale = require(script.Parent.SpeedScale)
 
 -- Numerische Schwelle (kein Balancing-Wert)
 local DIRECTION_EPSILON = 1e-3
@@ -128,8 +129,11 @@ function Descent.Provider(dt: number, _inputTarget: Vector3, _inputMaxRate: numb
 		direction = direction.Unit
 	end
 
-	local sailTarget = direction * config.HorizontalSpeed - Vector3.yAxis * config.SinkSpeed
-	local sailSpeed = Vector2.new(config.HorizontalSpeed, config.SinkSpeed).Magnitude
+	local scale = SpeedScale.Get() -- T-014: waagrechte Tempi skaliert, Sinkraten (SinkSpeed, MinSinkSpeed) nicht
+	local horizontalSpeed = config.HorizontalSpeed * scale
+	local minHorizontalSpeed = config.MinHorizontalSpeed * scale
+	local sailTarget = direction * horizontalSpeed - Vector3.yAxis * config.SinkSpeed
+	local sailSpeed = Vector2.new(horizontalSpeed, config.SinkSpeed).Magnitude
 	local velocity = FlightController.GetVelocity()
 	local speed = velocity.Magnitude
 	-- Haken (T-007): Waehrend eines Hakens und seines Auslaufs zaehlt nur das Tempo ohne Haken (Grundtempo + gehaltener Schwung),
@@ -143,7 +147,7 @@ function Descent.Provider(dt: number, _inputTarget: Vector3, _inputMaxRate: numb
 	local braking = move.Z <= -config.InputThreshold
 
 	local target = sailTarget
-	local rate = config.HorizontalSpeed / config.BlendTime
+	local rate = horizontalSpeed / config.BlendTime
 	local state = STATE_SAIL
 	if diving then
 		releasingBrake = false
@@ -158,13 +162,13 @@ function Descent.Provider(dt: number, _inputTarget: Vector3, _inputMaxRate: numb
 			rate = FlightConfig.Dive.RecoverRate
 		else
 			releasingBrake = true
-			target = direction * config.MinHorizontalSpeed - Vector3.yAxis * config.MinSinkSpeed
+			target = direction * minHorizontalSpeed - Vector3.yAxis * config.MinSinkSpeed
 			rate = (sailTarget - target).Magnitude / config.SlowRampTime
 		end
 	elseif aboveSail then
 		rate = FlightConfig.Dive.RecoverRate
 	elseif releasingBrake then
-		rate = (sailTarget - (direction * config.MinHorizontalSpeed - Vector3.yAxis * config.MinSinkSpeed)).Magnitude
+		rate = (sailTarget - (direction * minHorizontalSpeed - Vector3.yAxis * config.MinSinkSpeed)).Magnitude
 			/ config.SlowRampTime
 		if (sailTarget - velocity).Magnitude < SPEED_EPSILON then
 			releasingBrake = false

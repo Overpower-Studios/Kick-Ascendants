@@ -8,6 +8,7 @@
 
 local Shared = game:GetService("ReplicatedStorage").Shared
 local FlightConfig = require(Shared.Data.FlightConfig)
+local SpeedScale = require(script.Parent.SpeedScale)
 
 -- Numerische Schwellen (keine Balancing-Werte)
 local EXCESS_EPSILON = 1e-3 -- Studs/s; darunter gilt das Tempo als "nicht ueber Grundtempo"
@@ -29,12 +30,12 @@ local stats: Stats = { excess = 0, decay = 0, heightRate = 0, turnLossRate = 0, 
 
 -- Ueberschuss des Tempos (>= 0).
 function Momentum.GetExcess(velocity: Vector3): number
-	return math.max(velocity.Magnitude - FlightConfig.Move.BaseSpeed, 0)
+	return math.max(velocity.Magnitude - SpeedScale.BaseSpeed(), 0)
 end
 
 -- true, wenn das Tempo ueber dem Grundtempo liegt (Ueberschuss-Regime).
 function Momentum.HasExcess(velocity: Vector3): boolean
-	return velocity.Magnitude > FlightConfig.Move.BaseSpeed + EXCESS_EPSILON
+	return velocity.Magnitude > SpeedScale.BaseSpeed() + EXCESS_EPSILON
 end
 
 -- Skaliert den Ueberschuss (factor >= 0), die Richtung bleibt. Ohne Ueberschuss unveraendert.
@@ -42,13 +43,13 @@ function Momentum.ScaleExcess(velocity: Vector3, factor: number): Vector3
 	if not Momentum.HasExcess(velocity) then
 		return velocity
 	end
-	local base = FlightConfig.Move.BaseSpeed
+	local base = SpeedScale.BaseSpeed()
 	return velocity.Unit * (base + (velocity.Magnitude - base) * factor)
 end
 
 -- Begrenzt den Betrag des Gesamtvektors auf Momentum.AbsoluteMaxSpeed (Richtung bleibt).
 function Momentum.ClampAbsolute(velocity: Vector3): Vector3
-	local limit = FlightConfig.Momentum.AbsoluteMaxSpeed
+	local limit = SpeedScale.ClampLimit()
 	local speed = velocity.Magnitude
 	if speed > limit then
 		return velocity * (limit / speed)
@@ -97,12 +98,13 @@ end
 -- Rest mit FastExcessDecay bis MaxDiveSpeed (wie im Flug). Schreibt die Hoehe-Tempo-Rate in die Debug-Werte.
 function Momentum.DiveSpeed(speed: number, commandedDown: number, actualDownSpeed: number, dt: number): number
 	local config = FlightConfig.Momentum
+	local maxDive = SpeedScale.MaxDiveSpeed()
 	local rate = Momentum.HeightGainRate(commandedDown, speed, actualDownSpeed)
 	stats.heightRate = rate
-	if speed > config.MaxDiveSpeed then
-		return math.max(config.MaxDiveSpeed, speed - config.FastExcessDecay * dt)
+	if speed > maxDive then
+		return math.max(maxDive, speed - config.FastExcessDecay * dt)
 	end
-	return math.min(speed + rate * dt, config.MaxDiveSpeed)
+	return math.min(speed + rate * dt, maxDive)
 end
 
 -- Dreht `direction` hoechstens um `maxAngle` (rad) in Richtung `targetDirection` (beide normiert). Gibt die neue
@@ -142,14 +144,14 @@ function Momentum.StepExcess(
 	actualDownSpeed: number
 ): Vector3
 	local config = FlightConfig.Momentum
-	local base = FlightConfig.Move.BaseSpeed
+	local base = SpeedScale.BaseSpeed()
 	local speed = velocity.Magnitude
 	local direction = velocity / speed
 	local excess = speed - base
 
 	-- Bremsen gegen die Flugrichtung
 	if hasInput and targetDirection ~= Vector3.zero and direction:Dot(targetDirection) < math.cos(math.rad(config.BrakeAngleDegrees)) then
-		local brakeRate = base / FlightConfig.Move.AccelTime
+		local brakeRate = base / FlightConfig.Move.AccelTime -- base skaliert: gleiche Bremszeit
 		local braked = math.max(excess - brakeRate * dt, 0)
 		stats.excess = braked
 		stats.decay = brakeRate
@@ -173,8 +175,8 @@ function Momentum.StepExcess(
 	local effectiveDown = if hasInput then math.min(commandedDown, actualDownSpeed / speed) else 0
 	local down = if commandedDown < 0 then commandedDown else math.max(effectiveDown, 0)
 	local heightRate = config.HeightToSpeed * down
-	local capExcess = config.CruiseCap - base
-	local maxExcess = config.MaxDiveSpeed - base
+	local capExcess = SpeedScale.CruiseCap() - base
+	local maxExcess = SpeedScale.MaxDiveSpeed() - base
 	local newExcess = excess + heightRate * dt
 	if heightRate > 0 then
 		newExcess = math.min(newExcess, math.max(excess, maxExcess))

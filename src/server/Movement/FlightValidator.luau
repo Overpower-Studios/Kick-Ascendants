@@ -8,6 +8,9 @@
 -- Tempo: Der Server kennt den Bewegungszustand des Clients nicht und prueft zustandsunabhaengig. Der Client klemmt den
 -- Gesamtvektor auf Momentum.AbsoluteMaxSpeed (Haken, Schub, Sturz, alle Kombinationen), der Rueckdruck der Arena (T-011) kann
 -- das Tempo nie darueber heben (Schwung-Deckel). Maximaltempo = AbsoluteMaxSpeed * SpeedToleranceFactor.
+-- Tempo-Modifikator (T-014, SpeedModifiers): Maximaltempo = max(AbsoluteMaxSpeed * Multiplikator, Boden) * SpeedToleranceFactor; der
+-- Boden (unskalierte Segel-Sinkrate bzw. Sprung-Abfluggeschwindigkeit) wird nie unterschritten. Beim Senken des Multiplikators
+-- gilt SpeedModifier.TransitionTime lang noch der alte Wert (Attribut kommt verzoegert an, der Client baut mit ClampDecay ab).
 -- Budget-Modell (statt "Strecke seit letzter gueltiger Probe"): Pro Probe zaehlt die Strecke zur vorigen Probe; in der
 -- vergangenen Zeit darf man bis MaxPlausibleSpeed * Zeit zurueckgelegt haben, jedes Mehr wird als Ueberschuss aufsummiert (nie
 -- unter 0). Verstoss, sobald der Ueberschuss ReplicationSlack * MaxPlausibleSpeed + ExtraDistancePerInterval uebersteigt.
@@ -40,6 +43,7 @@ local FlightConfig = require(Shared.Data.FlightConfig)
 
 local MatchService = require(script.Parent.Parent.Match.MatchService)
 local ServerTeleport = require(script.Parent.ServerTeleport)
+local SpeedModifiers = require(script.Parent.SpeedModifiers)
 
 type PlayerState = {
 	character: Model?, -- Charakter, fuer den der Zustand gilt
@@ -51,6 +55,9 @@ type PlayerState = {
 	graceUntil: number, -- os.clock()
 	graceStart: number, -- os.clock() der Versetzung
 	graceFrom: Vector3?, -- alter Standort vor einer "Teleport"-Versetzung (plausibel von dort stammende Proben werden ignoriert)
+	limitMultiplier: number?, -- Tempo-Modifikator (T-014): Multiplikator der geltenden Grenze (Senken verzoegert, Erhoehen sofort); nil = noch nicht gelesen
+	observedMultiplier: number, -- zuletzt gesehener Multiplikator (erkennt ein erneutes Senken)
+	limitHoldUntil: number, -- os.clock(): bis dahin gilt nach einem Senken noch der alte, hoehere Multiplikator
 	characterConnection: RBXScriptConnection?,
 }
 
@@ -69,8 +76,6 @@ local accumulator = 0
 
 local validation = FlightConfig.Validation
 local COORDINATE_LIMIT = validation.CoordinateLimit
-local maxPlausibleSpeed = FlightConfig.Momentum.AbsoluteMaxSpeed * validation.SpeedToleranceFactor
-local excessLimit = maxPlausibleSpeed * validation.ReplicationSlack + validation.ExtraDistancePerInterval
 local limitRadius: number? = nil -- Kreisgrenze (Karten mit BoundsRadius); in start() aus der Arena abgeleitet
 local limitRect: Rect? = nil -- Rechteckgrenze (Karten ohne BoundsRadius); in start() aus der Arena abgeleitet
 local limitHeight = ArenaConfig.MaxHeight + ArenaConfig.HardLimitMargin
@@ -86,6 +91,9 @@ local function newState(): PlayerState
 		graceUntil = 0,
 		graceStart = 0,
 		graceFrom = nil,
+		limitMultiplier = nil,
+		observedMultiplier = 1,
+		limitHoldUntil = 0,
 		characterConnection = nil,
 	}
 end
@@ -154,6 +162,40 @@ local function freeFallSpeed(): number
 	end
 	local height = math.max(ArenaConfig.MaxHeight - ArenaConfig.MinHeight, 0)
 	return math.sqrt(2 * Workspace.Gravity * height)
+end
+
+-- Multiplikator, mit dem die Grenze gerade gerechnet wird (Tempo-Modifikator, T-014). Erhoehung gilt sofort. Beim SENKEN gilt
+-- SpeedModifier.TransitionTime lang noch der alte, hoehere Wert: Der Client bekommt das Attribut verzoegert (Ping) und baut ein zu
+-- hohes Tempo mit SpeedModifier.ClampDecay ab, er soll dafuer nicht korrigiert werden. Senkt der Server erneut, startet die Frist neu.
+local function limitMultiplierFor(player: Player, state: PlayerState, now: number): number
+	local current = SpeedModifiers.Get(player)
+	local held = state.limitMultiplier
+	if held == nil or current >= held then
+		state.limitMultiplier = current
+		state.observedMultiplier = current
+		return current
+	end
+	if current < state.observedMultiplier then
+		state.limitHoldUntil = now + FlightConfig.SpeedModifier.TransitionTime
+	end
+	state.observedMultiplier = current
+	if now >= state.limitHoldUntil then
+		state.limitMultiplier = current
+		return current
+	end
+	return held
+end
+
+-- Hoechste plausible Geschwindigkeit (Studs/s) bei Multiplikator `multiplier`: AbsoluteMaxSpeed x Multiplikator x Toleranz, mindestens
+-- aber der UNSKALIERTE Boden aus Segel-Sinkrate und Sprung-Abfluggeschwindigkeit (beide bleiben beim Modifikator gleich).
+local function maxPlausibleSpeedFor(multiplier: number): number
+	local jumpSpeed = math.sqrt(2 * Workspace.Gravity * FlightConfig.Walk.JumpHeight)
+	local floorSpeed = math.max(FlightConfig.Descent.SinkSpeed, jumpSpeed)
+	return math.max(FlightConfig.Momentum.AbsoluteMaxSpeed * multiplier, floorSpeed) * validation.SpeedToleranceFactor
+end
+
+local function excessLimitFor(maxPlausibleSpeed: number): number
+	return maxPlausibleSpeed * validation.ReplicationSlack + validation.ExtraDistancePerInterval
 end
 
 local function outOfHardLimit(position: Vector3): string?
@@ -265,6 +307,9 @@ local function checkPlayer(player: Player, now: number)
 		setBase(state, position, now)
 		return
 	end
+
+	local maxPlausibleSpeed = maxPlausibleSpeedFor(limitMultiplierFor(player, state, now))
+	local excessLimit = excessLimitFor(maxPlausibleSpeed)
 
 	-- Schonfrist: nur eine Probe ignorieren, die plausibel vom alten Standort stammt (Client hat die Versetzung noch nicht
 	-- uebernommen). Zeitbasis mitfuehren, damit die erste gemessene Probe nicht das Budget der ganzen Schonfrist bekommt.
