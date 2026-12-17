@@ -115,6 +115,7 @@ geprüft werden.
 **Prüfanleitung (Studio, Rojo verbunden, Playtest mit Numpad; Overlay ist in Studio an)**
 
 > **Vorab (Orchestrator, 2026-12-17):** `AnimationConfig.PosesEnabled` ist auf `main` **false**, damit die Roblox-Standardanimation bleibt, bis T-108/T-109 echte Posen und Replikation liefern. Für diesen Playtest lokal in `src/shared/Data/AnimationConfig.luau` auf `true` setzen (nicht committen). T-109 schaltet ihn dauerhaft ein.
+
 1. Playtest starten, Rojo-Sync prüfen. Console: keine Errors/Warnings. Im Overlay stehen die Zeilen „Pose: Neutral | Pose-Updates/s | …“ und „PosePlayer aktiv: 1 …“.
 2. Standardanimation weg: im Explorer `Workspace > <Spieler> > Humanoid > Animator`: kein `Animate`-Skript im Charakter; in der Command Bar (Client) `print(#game.Players.LocalPlayer.Character.Humanoid.Animator:GetPlayingAnimationTracks())` → 0. W am Boden gedrückt: Beine schwingen nicht im Standard-Laufzyklus.
 3. Numpad `.` mehrfach: Neutral → TestA (Arme waagrecht) → TestB (Rumpf vorgeneigt, Bein vorn) → TestSmear (rechter Arm waagrecht und länger) → Neutral. Jede Pose wechselt hart innerhalb eines Takts (≤ 0,09 s). **Vorzeichen der Achsen sind nur berechnet, nicht gesehen:** falls ein Arm/Bein in die falsche Richtung geht, in `Poses.luau` das Vorzeichen umdrehen und notieren.
