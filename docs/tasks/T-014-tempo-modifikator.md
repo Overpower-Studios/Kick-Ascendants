@@ -1,6 +1,6 @@
 # T-014: Tempo-Modifikator (Server setzt, Client wendet an)
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-014-tempo-modifikator
 - **Abhängig von:** T-012 (bringt T-102–T-106 mit)
@@ -199,3 +199,52 @@ Behoben nach Review Runde 1 (nur statisch geprüft, `rojo build` fehlerfrei, kei
 - **K4:** `FlightDebugTools` misst mit skalierten Zielwerten (`SpeedScale.WalkSpeed()`, `SpeedScale.BaseSpeed()`, Segel-Horizontaltempo x `SpeedScale.Get()`).
 - **K5:** `docs/tasks/T-105-bodengang-schwung.md` (Zeilen 77, 131): `SetSpeedMultiplier` als überholt gekennzeichnet.
 Geänderte Dateien: `src/server/Movement/FlightValidator.luau`, `src/server/Movement/SpeedModifiers.luau`, `src/client/Movement/GroundMovement.luau`, `src/client/Movement/MovementState.luau`, `src/client/Movement/FlightDebugTools.luau`, `docs/tasks/T-105-bodengang-schwung.md`, diese Task-Datei. Playtest-Kriterien weiterhin offen (Prüfanleitung).
+
+## Review (2026-12-17, Runde 2)
+Urteil: FREIGEGEBEN
+
+Grundlage: `git diff 26cefae..HEAD` (Runde-2-Änderungen, 7 Dateien) und Gesamtdiff `git diff origin/feature/T-012-server-plausibilitaet...HEAD`
+erneut auf neue Fehler durchgesehen; `rojo build` fehlerfrei. Kein Playtest (Auftrag: statisch, kein Studio-MCP).
+
+### Runde-1-Mängel
+- **W1 behoben.** `FlightValidator.maxPlausibleSpeedFor` (Z. 192-195): Boden nur noch `Descent.SinkSpeed`. Bei 0,3: Grenze 56,25 Studs/s,
+  `excessLimit` 32,5 Studs. Nachgerechnet über die ganze Dauer (Budget-Modell; mit `AutoCatchFall = true` ist `freeFallSpeed()` = 0,
+  es gibt also **keine** Fall-Zulage):
+  - *Flug, Segeln, Sturz aus dem Segeln, Abheb-Sprung:* laufen alle durch `FlightController.step`, das am Ende den Gesamtvektor mit
+    `Momentum.ClampAbsolute` auf `SpeedScale.ClampLimit()` (0,3: 45) klemmt. `HeightToSpeed` unskaliert ändert nur die Zunahme-Rate,
+    `Momentum.DiveSpeed` deckelt bei skaliertem `MaxDiveSpeed` (30); Sinkrate 12 + waagrecht 6 = 13,4; Abheb-Sprung 6/0,25 = 24 Studs/s
+    aufwärts + waagrecht, ebenfalls in der Klemme. Dauerhaft höchstens 45 < 56,25: Überschuss wächst nie.
+  - *Fallen im Bodengang bis zum Auffangen:* einzige ungeklemmte Vertikale (Schwerkraft). Auffangen, sobald Freefall und Bodenabstand > 8:
+    höchstens 8 Studs freier Fall = sqrt(2 x 196,2 x 8) = 56,0 Studs/s nach 0,29 s; mit Lauftempo 4,8 waagrecht 56,2 < 56,25. Danach
+    Segelabstieg, dort sofort auf 45 geklemmt und mit `BlendTime` auf 12 abgebaut. Kein Überschuss über mehrere Proben. Mit Boden-Haken
+    (42) bzw. -Schub (33) beim Abrutschen über eine Kante: 3D-Tempo liegt nur ca. 0,09 s über 56,25, Überschuss ca. 1 Stud, weit unter 32,5.
+  - *Normaler Sprung bei 0,3:* Abflug 53,15 + 4,8 = 53,4 < 56,25 (auch als Spitze). Mit Landungs-Schwung 45 waagrecht kurz 69,6, aber
+    nach ca. 0,06 s unter der Grenze (Abbau 100 Studs/s², Schwerkraft): Überschuss < 1 Stud.
+  - Ergebnis: Ein ehrlicher Spieler wird bei 0,3 in keinem dieser Fälle korrigiert. Restrisiko nur für theoretische Geometrie, auf der man
+    im Bodengang lange ungefangen fällt (sehr steiler, langer Hang direkt unter dem Spieler): erst nach ca. 0,6 s zusätzlichem freien
+    Fall Verstoß 1, Korrektur nach ca. 1,1 s. In den aktuellen Arenen nicht erkennbar; beim Bau von Arenen mit langen Steilhängen beachten.
+- **W2 behoben.** Pfad in der Nutzungsdoku `ServerScriptService.Server.Movement.SpeedModifiers` passt zu `default.project.json`.
+- **K1 behoben.** `removing`-Menge + `task.defer`: Mit Deferred- wie Immediate-Signalen laufen andere `PlayerRemoving`-Handler vor dem
+  Aufräum-Defer, ihr `SetModifier` wird abgelehnt; Handler, die vor unserem verbunden sind, werden von unserem Handler danach geleert.
+  Ein Handler, der yieldet und erst später `SetModifier` ruft, scheitert an `player.Parent ~= Players`. Rejoin desselben Users ist eine neue
+  Player-Instanz (eigener Schlüssel): kein Übertrag, kein Konflikt; der Modifikator gilt beim Rejoin bewusst nicht weiter.
+- **K2 behoben.** `Exit` und Startzustand setzen `SpeedScale.WalkSpeed()`. Wechsel des Multiplikators während des Laufens: `step` liest
+  das Ziel pro Frame aus `SpeedScale` und setzt `Humanoid.WalkSpeed = Soll-Tempo` pro Frame (Z. 227/303), Abbau über `OverspeedDecel`,
+  Kletter-/Schwimm-Zweig ebenfalls pro Frame (Z. 200). In anderen Zuständen bleibt der Wert bis zum nächsten Bodengang-Frame stehen,
+  wirkungslos.
+- **K3 erledigt** (Bestätigung Orchestrator in der Task vermerkt). **K4 behoben** (Debug-Messungen skaliert). **K5 behoben** (T-105 Doku).
+
+### Akzeptanzkriterien
+Unverändert zu Runde 1: 3, 7, 8 erfüllt (Code); 1, 2, 4, 5, 6, 9, 10, 11 rechnerisch erfüllt; 12 nicht prüfbar (kein Playtest).
+Kriterium 2 („keine Server-Korrektur“) ist nach dem Entfernen des Sprung-Bodens neu nachgerechnet (siehe W1), weiter erfüllt.
+Der Playtest nach Prüfanleitung bleibt vor dem Merge empfohlen.
+
+### Mängel (nach Schwere)
+**Kritisch:** keine. **Wichtig:** keine.
+
+**Klein**
+- K6 `src/server/Movement/FlightValidator.luau:11-12` – Modulkopf nennt noch „Boden (unskalierte Segel-Sinkrate bzw.
+  Sprung-Abfluggeschwindigkeit)“, der Sprung-Boden ist entfernt. – Kommentar auf „Boden (unskalierte Segel-Sinkrate)“ kürzen
+  (bei nächster Gelegenheit, blockiert nicht).
+- Hinweis (kein Mangel dieses Tasks): Künftiger Kampf-Rückstoß (Knockback) muss ebenfalls in `Momentum.ClampAbsolute` landen; bei 0,3
+  liegt die Server-Grenze nur bei 56,25 Studs/s.
