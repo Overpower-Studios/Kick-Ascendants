@@ -1,6 +1,6 @@
 --!strict
 -- Debug-Testhilfen der Posen (T-107), nur in Studio (AnimationConfig.Debug.Enabled). Tasten: InputConfig.Debug.
---   PoseNext      Neutral -> TestA -> TestB -> TestSmear -> Neutral
+--   PoseNext      Neutral -> TestA -> TestB -> TestSmear -> TestFlat -> Neutral
 --   PoseAutoCycle Auto-Wechsel der Testposen in jedem Takt (an/aus) -> misst Pose-Updates/s und Frames mit geaendertem Transform
 --   PoseResetTest TestSmear als One-Shot, nach ResetTestDelayTicks Takten Reset() -> Neutral im naechsten Takt
 -- Overlay-Zeilen ueber FlightDebugOverlay.AddExtraProvider (die Overlay-Datei bleibt unveraendert).
@@ -18,7 +18,7 @@ local PosePlayer = require(script.Parent.PosePlayer)
 
 local AnimationDebug = {}
 
-local CYCLE = { "Neutral", "TestA", "TestB", "TestSmear" }
+local CYCLE = { "Neutral", "TestA", "TestB", "TestSmear", "TestFlat" }
 local cycleIndex = 1
 local disconnectAuto: (() -> ())? = nil
 local disconnectReset: (() -> ())? = nil

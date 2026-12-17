@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 -- Legt ReplicatedStorage.Remotes früh an, damit Clients nicht auf den Ordner warten müssen.
 require(ReplicatedStorage.Shared.Remotes)
 require(script.Movement.MovementFxService).start()
+require(script.Movement.CharacterPhysicsService).start() -- T-124; vor RespawnService.start(), das die Charaktere laedt
 
 local ArenaBuilder = require(script.Match.ArenaBuilder)
 local MatchService = require(script.Match.MatchService)

@@ -26,6 +26,7 @@ export type AnimationConfig = {
 	AnimateWaitTimeout: number,
 	AnimatorWaitTimeout: number,
 	TorsoJointMaxAngle: { [string]: number },
+	TorsoJointMaxAngleCoupled: { [string]: number },
 	TickPriority: { Default: number, PosePlayer: number },
 	Debug: DebugConfig,
 }
@@ -45,9 +46,12 @@ local config: AnimationConfig = {
 	RigWaitTimeout = 10, -- s; Warten auf Humanoid/Fuesse beim Spawn
 	AnimateWaitTimeout = 3, -- s; Warten auf das Animate-Skript
 	AnimatorWaitTimeout = 3, -- s; Warten auf den Animator
-	-- Grad; maximale Drehung der Rumpf-Gelenke (Physik-Entscheidung T-107: Rumpf/Kopf haben Masse und Kollision, Posen duerfen
-	-- den Physik-Koerper nicht merklich veraendern). Groessere Winkel erst nach Massless/Kollisionsgruppe-Umbau (T-110/T-111).
-	TorsoJointMaxAngle = table.freeze({ Root = 15, Waist = 35, Neck = 45 }),
+	-- Grad; maximale Drehung der Rumpf-Gelenke, wenn der Physik-Koerper entkoppelt ist (T-124: Koerperteile ausser
+	-- HumanoidRootPart sind Massless und kollidieren mit nichts, CharacterPhysicsService, PhysicsConfig.Enabled = true).
+	TorsoJointMaxAngle = table.freeze({ Root = 180, Waist = 90, Neck = 90 }),
+	-- Grad; Begrenzung der T-107 (Physik-Entscheidung: Rumpf/Kopf haben Masse und Kollision), gilt solange
+	-- PhysicsConfig.Enabled = false ist, damit TestFlat die Physik dann nicht veraendert.
+	TorsoJointMaxAngleCoupled = table.freeze({ Root = 15, Waist = 35, Neck = 45 }),
 	TickPriority = table.freeze({ Default = 0, PosePlayer = 100 }), -- Takt-Reihenfolge: niedrig zuerst; Zustandslogik vor PosePlayer
 	Debug = table.freeze({
 		Enabled = RunService:IsStudio(), -- bool; Debug-Tasten und Overlay-Zeilen, nur Studio

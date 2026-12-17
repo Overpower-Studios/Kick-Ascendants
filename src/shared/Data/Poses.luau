@@ -54,6 +54,13 @@ local poses: { [string]: Pose } = {
 	TestSmear = {
 		RightShoulder = { rot = Vector3.new(0, 0, 90), pos = Vector3.new(AnimationConfig.SmearStretch, 0, 0) },
 	},
+
+	-- Test-Flat (T-124): Superhelden-Haltung; Rumpf 90 Grad nach vorn (Wurzelgelenk, x negativ = vor), Beine hängen am
+	-- Rumpf und zeigen damit gestreckt nach hinten, linker Arm nach vorn. Nur Debug. Vorzeichen im Playtest pruefen.
+	TestFlat = {
+		Root = { rot = Vector3.new(-90, 0, 0) },
+		LeftShoulder = { rot = Vector3.new(180, 0, 0) },
+	},
 }
 
 for _, pose in poses do

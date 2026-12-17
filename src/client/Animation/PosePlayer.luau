@@ -7,7 +7,8 @@
 -- PreSimulation (PoseClock), also NACH dem Animator-Schritt; der Animator hat hier keine Tracks mehr (Animation/init.luau
 -- stoppt sie), ueberschreibt also nichts. Posen aendern nur Motor6D.Transform, keine Constraints und kein Tempo. ACHTUNG: Transform an
 -- Root/Waist/Neck bewegt echte Teile (Torso, Kopf: Masse, Schwerpunkt, Kollision). Darum begrenzt compose() diese Gelenke auf
--- AnimationConfig.TorsoJointMaxAngle (Begruendung: Task T-107, "Physik-Entscheidung").
+-- AnimationConfig.TorsoJointMaxAngle (Begruendung: Task T-107, "Physik-Entscheidung"). Seit T-124 gelten grosse Werte, wenn
+-- PhysicsConfig.Enabled (Koerperteile massless/kollisionsfrei, CharacterPhysicsService), sonst TorsoJointMaxAngleCoupled.
 -- Hinweis: Transform wird nicht repliziert; andere Spieler sehen die Posen erst mit T-108.
 --
 -- API (Form von T-107 festgelegt):
@@ -21,6 +22,7 @@
 local Shared = game:GetService("ReplicatedStorage").Shared
 local AnimationConfig = require(Shared.Data.AnimationConfig)
 local PoseData = require(Shared.Data.Poses)
+local PhysicsConfig = require(Shared.Data.PhysicsConfig)
 
 local PoseClock = require(script.Parent.PoseClock)
 
@@ -89,7 +91,7 @@ local function clampRotation(cf: CFrame, maxDegrees: number): CFrame
 	if math.abs(angle) <= limit then
 		return cf
 	end
-	warnOnce("clamp", "Rumpf-Gelenk ueber TorsoJointMaxAngle, Drehung wird begrenzt (T-107 Physik-Entscheidung)")
+	warnOnce("clamp", "Rumpf-Gelenk ueber TorsoJointMaxAngle, Drehung wird begrenzt (T-107/T-124)")
 	return CFrame.new(cf.Position) * CFrame.fromAxisAngle(axis, if angle < 0 then -limit else limit)
 end
 
@@ -109,7 +111,8 @@ local function compose(self: PosePlayer, poseName: string): JointCFrames
 				cf = cf * layerCf
 			end
 		end
-		local maxAngle = AnimationConfig.TorsoJointMaxAngle[jointName]
+		local limits = if PhysicsConfig.Enabled then AnimationConfig.TorsoJointMaxAngle else AnimationConfig.TorsoJointMaxAngleCoupled
+		local maxAngle = limits[jointName]
 		if maxAngle then
 			cf = clampRotation(cf, maxAngle)
 		end

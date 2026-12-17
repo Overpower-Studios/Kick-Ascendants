@@ -1,6 +1,6 @@
 # T-124: Physik-Körper unabhängig von Posen (Massless + eigene Kollisionsgruppe)
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Patrick
 - **Branch:** feature/T-124-physik-koerper
 - **Abhängig von:** T-107 (Pose-Grundgerüst, `AnimationConfig.TorsoJointMaxAngle`, Debug-Posenwechsel).
@@ -120,10 +120,89 @@ In `src/shared/Data/AnimationConfig.luau` und der gewählten Physik-Config:
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Stand: umgesetzt, NICHT im Studio getestet** (kein Studio-MCP in diesem Lauf). Alle Akzeptanzkriterien sind offen und
+muessen im Playtest durch einen Menschen geprueft werden. Geprueft: `rojo build` laeuft fehlerfrei; sonst nichts (kein
+Luau-Analyzer verfuegbar).
+
+### Geaenderte Dateien
+- `src/server/Movement/CharacterPhysicsService.luau` (neu): registriert `CharacterBody` (kollidiert mit keiner Gruppe, auch nicht
+  mit sich selbst und `Default`); pro Charakter synchron (kein `WaitForChild`): `DescendantAdded` zuerst verbinden, dann
+  `GetDescendants()` durchlaufen; Nicht-HRP-Teile `CollisionGroup = CharacterBody`, `Massless = true`; HRP ausdruecklich
+  `CollisionGroup = Default`, `Massless = false`, `CanCollide = true`. Bereits vorhandene Spieler/Charaktere werden bei `start()`
+  mitbehandelt; Verbindungen werden bei `CharacterRemoving`/Entfernen/Tod getrennt.
+- `src/shared/Data/PhysicsConfig.luau` (neu, shared): `Enabled`, `BodyGroup`, `DefaultGroup`, `RestoreGroupOnDeath`.
+- `src/server/init.server.luau` (**Shared-Datei, Fabian nutzt sie mit**): eine Zeile `require(script.Movement.CharacterPhysicsService).start()`
+  direkt nach `MovementFxService.start()`, also vor `RespawnService.start()`. Im PR erwaehnen.
+- `src/shared/Data/AnimationConfig.luau` (shared): `TorsoJointMaxAngle` = Root 180 / Waist 90 / Neck 90; neu
+  `TorsoJointMaxAngleCoupled` = 15 / 35 / 45 (alte T-107-Werte, gelten bei `PhysicsConfig.Enabled = false`).
+- `src/shared/Data/Poses.luau` (shared): Debug-Pose `TestFlat` (Root x -90, linke Schulter x 180). Vorzeichen/Armrichtung im
+  Playtest pruefen; bei falscher Richtung nur die Zahl in `Poses.luau` drehen.
+- `src/client/Animation/PosePlayer.luau`: waehlt Limits nach `PhysicsConfig.Enabled`; Kommentare auf T-124.
+- `src/client/Animation/AnimationDebug.luau`: Wechsel Neutral -> TestA -> TestB -> TestSmear -> TestFlat -> Neutral.
+
+### Entscheidungen
+1. **Eigener Schalter `PhysicsConfig.Enabled` (Standard `false`), nicht an `PosesEnabled` gekoppelt.** Begruendung: Die Aenderung
+   wirkt serverseitig auf jeden Spieler und auch ohne Posen (Massenaenderung, Tod-Optik, Kollisionen) -- sie soll darum
+   unabhaengig pruefbar sein (`Neutral`-Kriterien). Eine Kopplung an `PosesEnabled` wuerde "Physik ohne Posen" nicht testbar
+   machen. Mit `false` bleibt main exakt wie vorher spielbar. Beide Schalter muessen fuer den Playtest auf `true`; das
+   Einschalten im Repo erst nach bestandenem Playtest (Reviewer/Planner, spaetestens T-110). Die Rumpf-Limits haengen am
+   selben Schalter, sonst koennte `TestFlat` bei ausgeschalteter Physik den kollidierenden Rumpf drehen.
+2. **Tod:** Beim `Died` gehen die Koerperteile zurueck in `Default` (`PhysicsConfig.RestoreGroupOnDeath = true`), damit sie nach
+   `BreakJointsOnDeath` nicht durch den Boden fallen. `BreakJointsOnDeath` selbst bleibt unveraendert. Eine Todes-Optik
+   (Ragdoll o. ae.) gehoert in einen eigenen Task.
+3. **HRP-Groesse unveraendert** (2x2x1). Rueckfall bei stoerender Kopffreiheit/Wand-Durchragen (AV-10, Decke **und** Wand bei
+   flacher Haltung, Kopf liegt mit `TestFlat` ~2-3 Studs vor dem HRP): unsichtbare, `Massless` Kollisionsbox fest am HRP,
+   nicht eine grossere HRP und nicht das Mitdrehen des HRP (Flugphysik, nicht Teil von T-124). Entscheidung erst nach Playtest.
+4. **Rumpf-Limits:** angehoben statt entfernt (Sicherheitsnetz bleibt, Warnung nur bei > 180/90/90).
+5. **Fabians Code geprueft (nicht geaendert):** `src/server/Match`, `src/server/Modes`, `RespawnService`. Keine Annahmen ueber
+   Koerperteil-Kollision: kein `Touched`, keine Abfragen auf Koerperteile; `CrystalDrops` nutzt nur eine `Include`-Liste der Arena;
+   `RespawnService` liest nur HRP-Position bzw. `GetPivot()` und `Humanoid.Died`; `MatchService` iteriert nur Spawns. Aufsammeln
+   per HRP-Radius bleibt gleich.
+6. **Graybox-Treppe fehlt:** nicht in Fabians `ArenaBuilder` gebaut. Fuer das Kriterium "Treppe/Rampe" im Testaufbau per
+   Command Bar anlegen (Schritt 7 unten). Gleiches fuer den 5-Studs-Ueberhang.
+7. **Massless-Folge:** Die Baugruppe wiegt nur noch ~HRP-Masse; Spieler-gegen-Spieler-Verhaeltnis bleibt gleich. Fuehlt sich das
+   Abprallen anders an, hier notieren.
+8. **Nicht abgedeckt:** vom Client lokal angehaengte Teile (Effekte T-108/T-112 ff.) -- diese muessen selbst `CanCollide = false`,
+   `CanQuery = false`, `CanTouch = false`, `Massless = true` setzen. Gruppen, die spaeter registriert werden, kollidieren
+   standardmaessig mit `CharacterBody`? Nein: `CollisionGroupSetCollidable` wirkt nur auf beim Start bekannte Gruppen; neue Gruppen
+   waeren standardmaessig kollidierbar. Heute gibt es nur `Default`; bei neuen Gruppen die Kollidierbarkeit setzen.
+9. **Kampf-Hinweis** (nur Doku): Kick-Hitbox ueber Overlap/Raycast mit eigenen `OverlapParams`; Teile in `CharacterBody` muessen
+   getroffen werden koennen (Params-`CollisionGroup` beachten); nie `Touched` zwischen Koerperteilen.
+
+### Prüfanleitung (nummeriert, fuer den Menschen)
+0. Vorbereitung: in `src/shared/Data/PhysicsConfig.luau` `Enabled = true` und in `AnimationConfig.luau` `PosesEnabled = true`
+   setzen (nur lokal, nicht committen). Rojo verbinden.
+1. Playtest mit 1 Client. Server-Explorer: `Workspace > <Spieler>`: alle Teile ausser HRP `CollisionGroup = CharacterBody`,
+   `Massless = true`; HRP `Default`, `Massless = false`, `CanCollide = true`. Client-Explorer gegenpruefen. 5x Respawn, erneut.
+2. Command Bar (Server und Client): `game.PhysicsService:CollisionGroupsAreCollidable("CharacterBody","Default")` und
+   `("CharacterBody","CharacterBody")` ergeben `false`. Server: ein Teil per `Instance.new("Part", workspace.<Spieler>)`
+   anhaengen, Gruppe pruefen.
+3. Debug-Taste (PoseNext) bis `TestFlat`: abheben, W halten: Rumpf waagrecht (Overlay-Winkel 90 +-5), keine Begrenzungs-Warnung.
+   Zeigt der Arm/Rumpf in die falsche Richtung, Vorzeichen in `Poses.luau` drehen.
+4. Mess-Overlay (Numpad 4): W (60 +-2 in <= 0,4 s), Loslassen (< 1 Stud/s in <= 0,7 s), Leertaste 45 +-2; Sprung-Zaehler bleibt 0;
+   kein Wackeln.
+5. Landen: Standhoehe `HRP.Position.Y` in `Neutral` und `TestFlat` vergleichen (+-0,2); Laufen 16 +-1, Sprung-Scheitel 7,2 +-1.
+6. Aus >= 200 Studs Sturzflug bis zur Landung (T-105: kein Prellen > 1 Stud, horizontal >= 72 im ersten Frame).
+7. Testaufbau per Command Bar (Server, nicht in `ArenaBuilder`): Treppe (6 Stufen, je 1 Stud hoch/2 tief), Rampe und
+   Ueberhang mit 5 Studs lichter Hoehe als anchored Parts. 10x Plattformkante, 5x Treppe/Rampe hoch/runter mit `TestFlat`;
+   unter dem Ueberhang in `Neutral` laufen; Kopf/Torso-Durchragen notieren (AV-10).
+8. 5 s mit W gegen Wand und gegen Arena-Grenze fliegen (TestFlat): Charakter durchquert nie; Durchragen von Kopf/Armen notieren.
+9. Kamera an einer Wand drehen: Heranruecken wie vorher, eigene Teile loesen es nie aus.
+10. Kristall-Modus (Fabians Testablauf): je 3x aufsammeln und abgeben mit `TestFlat` und `Neutral`.
+11. 2 Clients (Studio "Clients and Servers"): frontal mit `TestFlat` ineinander fliegen: abprallen ueber HRPs, kein Verhaken.
+12. Tod: Humanoid auf 0 Health setzen (Command Bar); Koerperteile liegen am Boden (nicht durchgefallen), keine Errors; Respawn ok.
+13. Console Server und Client auf Errors/Warnings pruefen. Danach beide Schalter wieder auf `false`.
+14. Zusatzcheck Schalter aus: mit `PhysicsConfig.Enabled = false` ist alles wie vor T-124 (Teile in `Default`, nicht massless).
+
+### Ergebnis pro Kriterium
+Alle Kriterien: **nicht geprueft** (kein Studio). Zusaetzlich offen: Kriterium "Tod" (ergaenzt, siehe Review-Hinweise): Verhalten
+der Koerperteile wie in Entscheidung 2, keine Errors.
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- Akzeptanzkriterium "Tod" ist ergaenzt (Entscheidung 2); bitte in die Kriterienliste uebernehmen.
+- `PhysicsConfig.Enabled` und `PosesEnabled` muessen nach bestandenem Playtest eingeschaltet werden (T-109/T-110 koordinieren).
+- `src/server/init.server.luau` (eine Zeile) im PR-Text fuer Fabian erwaehnen.
+
 
 ## Review
 <!-- reviewer -->
