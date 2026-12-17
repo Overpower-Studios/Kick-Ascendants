@@ -4,6 +4,7 @@
 -- und Masse. So veraendern Posen (Wurzelgelenk/Taille drehen Torso und Kopf) weder Kollisionsform noch Schwerpunkt.
 -- Alles synchron im CharacterAdded-Handler (kein WaitForChild), damit die Werte mit der ersten Replikation beim Client ankommen.
 -- Aktiv nur mit PhysicsConfig.Enabled. Kosmetik-Teile, die ein Client lokal anhaengt, sieht der Server nicht (siehe Task T-124).
+-- Neu registrierte Kollisionsgruppen: isolateGroup(name) aufrufen (oder selbst mit BodyGroup auf nicht kollidierbar setzen).
 
 local Players = game:GetService("Players")
 local PhysicsService = game:GetService("PhysicsService")
@@ -15,6 +16,8 @@ local CharacterPhysicsService = {}
 
 local started = false
 local characterConnections: { [Model]: { RBXScriptConnection } } = {}
+local playerConnections: { [Player]: { RBXScriptConnection } } = {}
+local warnedNoHumanoid: { [Model]: boolean } = {}
 
 local function applyToPart(part: BasePart, isRoot: boolean)
 	if isRoot then
@@ -27,6 +30,30 @@ local function applyToPart(part: BasePart, isRoot: boolean)
 	end
 end
 
+local function restorePart(part: BasePart)
+	part.CollisionGroup = PhysicsConfig.DefaultGroup
+	part.Massless = false
+end
+
+-- BodyGroup mit jeder registrierten Gruppe (auch mit sich selbst) auf nicht kollidierbar setzen. Idempotent.
+local function isolateBodyGroup()
+	for _, group in PhysicsService:GetRegisteredCollisionGroups() do
+		if PhysicsService:CollisionGroupsAreCollidable(PhysicsConfig.BodyGroup, group.name) then
+			PhysicsService:CollisionGroupSetCollidable(PhysicsConfig.BodyGroup, group.name, false)
+		end
+	end
+end
+
+-- Oeffentlich: nach jeder neu registrierten Kollisionsgruppe aufrufen.
+function CharacterPhysicsService.isolateGroup(name: string)
+	if not started then
+		return
+	end
+	if PhysicsService:IsCollisionGroupRegistered(name) then
+		PhysicsService:CollisionGroupSetCollidable(PhysicsConfig.BodyGroup, name, false)
+	end
+end
+
 local function cleanup(character: Model)
 	local connections = characterConnections[character]
 	if connections then
@@ -35,6 +62,7 @@ local function cleanup(character: Model)
 		end
 		characterConnections[character] = nil
 	end
+	warnedNoHumanoid[character] = nil
 end
 
 local function setupCharacter(character: Model)
@@ -43,6 +71,7 @@ local function setupCharacter(character: Model)
 	end
 	local connections: { RBXScriptConnection } = {}
 	characterConnections[character] = connections
+	isolateBodyGroup() -- Gruppen, die seit dem Start registriert wurden
 
 	local function isRoot(part: BasePart): boolean
 		return part.Name == "HumanoidRootPart" and part.Parent == character
@@ -57,6 +86,15 @@ local function setupCharacter(character: Model)
 			end
 		end)
 	)
+	-- Teile, die den Charakter verlassen (Accessory abgelegt, Teil umgehaengt): zurueck auf Standardwerte.
+	table.insert(
+		connections,
+		character.DescendantRemoving:Connect(function(descendant)
+			if descendant:IsA("BasePart") and not isRoot(descendant) then
+				restorePart(descendant)
+			end
+		end)
+	)
 	for _, descendant in character:GetDescendants() do
 		if descendant:IsA("BasePart") then
 			applyToPart(descendant, isRoot(descendant))
@@ -64,6 +102,10 @@ local function setupCharacter(character: Model)
 	end
 
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid == nil and not warnedNoHumanoid[character] then
+		warnedNoHumanoid[character] = true
+		warn("[CharacterPhysicsService] Kein Humanoid in " .. character.Name .. ": Tod-Wiederherstellung entfaellt")
+	end
 	if humanoid and PhysicsConfig.RestoreGroupOnDeath then
 		table.insert(
 			connections,
@@ -73,7 +115,7 @@ local function setupCharacter(character: Model)
 				cleanup(character)
 				for _, descendant in character:GetDescendants() do
 					if descendant:IsA("BasePart") and not isRoot(descendant) then
-						descendant.CollisionGroup = PhysicsConfig.DefaultGroup
+						restorePart(descendant)
 					end
 				end
 			end)
@@ -90,8 +132,13 @@ local function setupCharacter(character: Model)
 end
 
 local function setupPlayer(player: Player)
-	player.CharacterAdded:Connect(setupCharacter)
-	player.CharacterRemoving:Connect(cleanup)
+	if playerConnections[player] then
+		return
+	end
+	playerConnections[player] = {
+		player.CharacterAdded:Connect(setupCharacter),
+		player.CharacterRemoving:Connect(cleanup),
+	}
 	local character = player.Character
 	if character then
 		setupCharacter(character)
@@ -107,12 +154,21 @@ function CharacterPhysicsService.start()
 	if not PhysicsService:IsCollisionGroupRegistered(PhysicsConfig.BodyGroup) then
 		PhysicsService:RegisterCollisionGroup(PhysicsConfig.BodyGroup)
 	end
-	-- Mit keiner Gruppe kollidieren: Default, sich selbst, und vorsorglich jede schon registrierte Gruppe.
-	for _, group in PhysicsService:GetRegisteredCollisionGroups() do
-		PhysicsService:CollisionGroupSetCollidable(PhysicsConfig.BodyGroup, group.name, false)
-	end
+	isolateBodyGroup()
 
 	Players.PlayerAdded:Connect(setupPlayer)
+	Players.PlayerRemoving:Connect(function(player)
+		local connections = playerConnections[player]
+		if connections then
+			for _, connection in connections do
+				connection:Disconnect()
+			end
+			playerConnections[player] = nil
+		end
+		if player.Character then
+			cleanup(player.Character)
+		end
+	end)
 	for _, player in Players:GetPlayers() do
 		setupPlayer(player)
 	end

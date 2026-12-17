@@ -14,7 +14,10 @@ local config: PhysicsConfig = {
 	-- T-124-Playtest gemacht ist). Fuer den Playtest zusammen mit AnimationConfig.PosesEnabled auf true setzen; die Einschaltung
 	-- im Repo macht der Reviewer/Planner nach dem Playtest (oder T-110).
 	Enabled = false,
-	BodyGroup = "CharacterBody", -- Kollisionsgruppe aller Koerperteile ausser HumanoidRootPart; kollidiert mit nichts
+	-- Kollisionsgruppe aller Koerperteile ausser HumanoidRootPart; kollidiert mit nichts.
+	-- HINWEIS (Fabian u. a.): Jede neu registrierte Kollisionsgruppe muss mit BodyGroup auf nicht kollidierbar gesetzt werden
+	-- (CollisionGroupSetCollidable(BodyGroup, neu, false)) oder CharacterPhysicsService.isolateGroup(name) aufrufen.
+	BodyGroup = "CharacterBody",
 	DefaultGroup = "Default", -- Gruppe des HumanoidRootPart (traegt allein die Welt-Kollision)
 	-- bool; Koerperteile gehen beim Tod zurueck in die Standardgruppe, damit die zerfallenden Teile nicht durch den Boden fallen.
 	RestoreGroupOnDeath = true,

@@ -91,7 +91,10 @@ local function clampRotation(cf: CFrame, maxDegrees: number): CFrame
 	if math.abs(angle) <= limit then
 		return cf
 	end
-	warnOnce("clamp", "Rumpf-Gelenk ueber TorsoJointMaxAngle, Drehung wird begrenzt (T-107/T-124)")
+	-- Bei ausgeschalteter Physik ist die enge Begrenzung gewollt (TestFlat wird absichtlich gekappt): keine Warnung.
+	if PhysicsConfig.Enabled then
+		warnOnce("clamp", "Rumpf-Gelenk ueber TorsoJointMaxAngle, Drehung wird begrenzt (T-107/T-124)")
+	end
 	return CFrame.new(cf.Position) * CFrame.fromAxisAngle(axis, if angle < 0 then -limit else limit)
 end
 

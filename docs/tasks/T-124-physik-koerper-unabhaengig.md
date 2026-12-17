@@ -329,3 +329,9 @@ Weitere Prüfpunkte:
 
 Für die Freigabe genügt die Behebung von #1; #2–#6 dürfen nach Ermessen mit erledigt oder als Notiz übernommen werden.
 Vor dem Einschalten von `PhysicsConfig.Enabled` im Repo: menschlicher Playtest aller Kriterien.
+
+### Umsetzung Runde 2 (Review-Punkte 1-6)
+1. `isolateBodyGroup()` beim Start und in jedem `setupCharacter`; neu `CharacterPhysicsService.isolateGroup(name)`; Hinweis in `PhysicsConfig.luau` und GDD (Technik).
+2. Tod setzt auch `Massless = false` (`restorePart`). 3. Player-Verbindungen werden bei `PlayerRemoving` getrennt.
+4. `PosePlayer`: Begrenzungs-Warnung nur bei `PhysicsConfig.Enabled`. 5. `DescendantRemoving` setzt Teile auf Default/`Massless=false`.
+6. Fehlender Humanoid: einmalige Warnung. Geprueft nur statisch (`rojo build`), kein Studio.

@@ -562,6 +562,9 @@ Abbruch zu Ende, starten aber keine neuen Pulse.
   rein optisch bleibt, macht **T-124** die sichtbaren Körperteile `Massless` und legt sie in eine eigene
   Kollisionsgruppe ohne Welt-Kollision; die Welt-Kollision trägt dann nur der HumanoidRootPart. Bis dahin begrenzt
   T-107 die Rumpf-Gelenke (`AnimationConfig.TorsoJointMaxAngle`, Übergangslösung). Kein Animation-Asset, kein Upload.
+  **Hinweis für Fabian (Match/Modus):** Jede neu registrierte Kollisionsgruppe muss mit `CharacterBody` auf nicht
+  kollidierbar gesetzt werden (`CollisionGroupSetCollidable("CharacterBody", neu, false)`) oder
+  `CharacterPhysicsService.isolateGroup(name)` aufrufen; sonst kollidieren die Körperteile mit Teilen dieser Gruppe.
 - **Rig:** R15 (mehr Gelenke für klare Posen, siehe AV-1). Pose-Tabellen müssen mit unterschiedlichen Avatar-
   Proportionen funktionieren (nur Drehungen + kleine relative Versätze).
 - **Takt-Uhr:** eine gemeinsame Uhr (`src/client/Animation/PoseClock.luau`) für Posen und Effekte, damit alles im
