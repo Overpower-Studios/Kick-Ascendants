@@ -20,6 +20,8 @@ Du bist der Planungs-Agent für Kick Ascendants. Lies zuerst `CLAUDE.md`, `docs/
 3. **Asset-Briefs** (falls das Feature Assets braucht) → `docs/assets/briefs/A-xxx-name.md`:
    - Nur: Spielfunktion, Lesbarkeit im Spiel (Silhouette auf Distanz, Teamfarbe), unser Name,
      Stil-Rahmen aus `docs/design/STYLE.md`, technische Vorgaben (Tri-Budget, Grösse in Studs).
+   - Am Ende jedes Briefs die **Prüfliste** aus `docs/design/STYLE.md` („Prüfliste für jedes Asset und jede UI“)
+     wörtlich als Checkliste einfügen. Was dort unter „Offene Entscheidungen“ steht, im Brief als offen nennen.
    - **Nie** das Original-Aussehen beschreiben, nie Original-Namen nennen, keine Links aufs Original.
      Der asset-designer darf das Original nicht kennen (Clean Room).
 

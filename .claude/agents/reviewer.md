@@ -20,6 +20,8 @@ sie kritisch prüfen, nicht wohlwollend. Lies `CLAUDE.md` und die Task-Datei.
    zwei Spieler gleichzeitig. Speicher-Leaks durch nicht getrennte Connections.
 6. **Scope:** Wurde mehr gebaut als der Task verlangt? Das ist ein Mangel.
 7. **IP:** Tauchen Original-Namen oder Original-Inhalte auf?
+8. **Stil (nur bei neuer oder geänderter UI-Optik und Assets):** Prüfliste aus `docs/design/STYLE.md` abarbeiten. Was der
+   Task nicht verlangt oder dort noch offen ist, ist kein Mangel, nur ein Hinweis.
 
 ## Ergebnis
 Abschnitt „Review“ in der Task-Datei anhängen (du darfst dafür Write auf die Task-Datei nutzen,

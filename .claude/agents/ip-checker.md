@@ -27,4 +27,6 @@ Für jedes Asset in `assets/pending/A-xxx/` (Bilder ansehen, `prompts.md` lesen)
 
 ## Ergebnis
 `docs/assets/review/A-xxx.md`: Urteil pro Asset, Begründung, Quellen-Links, Änderungsvorgaben.
+Dazu ein Abschnitt „Stil-Prüfliste“: die Prüfliste aus `docs/design/STYLE.md` Punkt für Punkt mit ja/nein und kurzer
+Begründung. Sie ändert das IP-Urteil nicht, nicht erfüllte Punkte kommen in die Änderungsvorgaben.
 Du generierst nichts und verschiebst keine Dateien.
