@@ -4,11 +4,15 @@
 -- einen aktuell freien Fundort zurueck (Kristalle merken sich ihren alten Fundort nicht; Drops bekommen
 -- beim Erzeugen und beim Ablaufen je einen freien Fundort als HomeSpawn).
 -- Erhaltung: erst CarriedCrystals senken, dann CrystalField.spawnAt (Gesamtzahl bleibt 50).
--- Todesort ausserhalb der Arena-Bounds wird geklemmt; nur bei Abgrund (unter dem Flugraum) oder unbekannter Position
--- gehen die Kristalle direkt an Fundorte.
+-- Todesort ausserhalb der Arena-Bounds wird geklemmt (mit BoundsRadius zusaetzlich auf den Kreis um ArenaConfig.Center).
+-- T-051: Streu-Mitte und Drops halten DropWallClearance Abstand zu ArenaSolid-Teilen und zum Hort (Tag Vault); eine
+-- Mitte in der Geometrie wird bis DropMaxPushDistance verschoben, sonst gehen die Kristalle an Fundorte. Nur bei
+-- Abgrund (unter dem Flugraum) oder unbekannter Position gehen die Kristalle ebenfalls direkt an Fundorte.
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrystalData = require(Shared.Data.CrystalMode)
@@ -22,10 +26,13 @@ local CrystalField = require(script.Parent.CrystalField)
 local ATTR_CARRIED = "CarriedCrystals"
 local ATTR_IS_DROP = "IsDrop"
 local ATTR_DROP_ID = "DropId"
+local OBSTACLE_TAGS = { "ArenaSolid", "Vault" } -- Hindernisse fuer Drops (Hort traegt kein ArenaSolid)
 
 local CrystalDrops = {}
 
 local started = false
+local obstacleParams = OverlapParams.new()
+obstacleParams.FilterType = Enum.RaycastFilterType.Include
 local nextDropId = 0
 
 local function isFinite(position: Vector3): boolean
@@ -33,14 +40,79 @@ local function isFinite(position: Vector3): boolean
 	return math.abs(position.X) < limit and math.abs(position.Y) < limit and math.abs(position.Z) < limit
 end
 
-
 local function clampToBounds(position: Vector3): Vector3
 	local min, max = ActiveArena.Bounds.Min, ActiveArena.Bounds.Max
-	return Vector3.new(
+	local clamped = Vector3.new(
 		math.clamp(position.X, min.X, max.X),
 		math.clamp(position.Y, min.Y, max.Y),
 		math.clamp(position.Z, min.Z, max.Z)
 	)
+	local radius = ActiveArena.BoundsRadius
+	if radius then
+		-- Kreis um die X/Z-Mitte der Arena (T-051)
+		local offset = Vector3.new(clamped.X - ArenaConfig.Center.X, 0, clamped.Z - ArenaConfig.Center.Z)
+		if offset.Magnitude > radius then
+			local limited = offset.Unit * radius
+			clamped = Vector3.new(ArenaConfig.Center.X + limited.X, clamped.Y, ArenaConfig.Center.Z + limited.Z)
+		end
+	end
+	return clamped
+end
+
+-- Hindernisliste (Tags ArenaSolid und Vault) neu aufbauen; einmal pro spawnDrops.
+local function refreshObstacles()
+	local list: { Instance } = {}
+	for _, tag in OBSTACLE_TAGS do
+		for _, part in CollectionService:GetTagged(tag) do
+			table.insert(list, part)
+		end
+	end
+	obstacleParams.FilterDescendantsInstances = list
+end
+
+-- Frei = kein Hindernis innerhalb DropWallClearance. Zylinder zaehlen als Box (konservativ).
+local function isWallClear(point: Vector3): boolean
+	return #Workspace:GetPartBoundsInRadius(point, CrystalData.DropWallClearance, obstacleParams) == 0
+end
+
+-- Schiebt eine Streu-Mitte an der Wand in kleinen Schritten zum naechsten freien Punkt (hoechstens
+-- DropMaxPushDistance). nil, wenn keiner frei ist.
+local function findClearCenter(point: Vector3): Vector3?
+	if isWallClear(point) then
+		return point
+	end
+	local step = CrystalData.DropStepDistance
+	for distance = step, CrystalData.DropMaxPushDistance, step do
+		for x = -1, 1 do
+			for y = -1, 1 do
+				for z = -1, 1 do
+					if x ~= 0 or y ~= 0 or z ~= 0 then
+						local candidate = clampToBounds(point + Vector3.new(x, y, z).Unit * distance)
+						if isWallClear(candidate) then
+							return candidate
+						end
+					end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+-- Geht von der freien Mitte Richtung Ziel und bleibt vor dem ersten Punkt stehen, der zu dicht an einer Wand
+-- liegt. So landet der Drop immer im selben Gang wie die Mitte.
+local function pullBackToClear(center: Vector3, target: Vector3): Vector3
+	local offset = target - center
+	local steps = math.ceil(offset.Magnitude / CrystalData.DropStepDistance)
+	local last = center
+	for index = 1, steps do
+		local candidate = center + offset * (index / steps)
+		if not isWallClear(candidate) then
+			break
+		end
+		last = candidate
+	end
+	return last
 end
 
 local function scatterOffset(): Vector3
@@ -51,6 +123,13 @@ local function scatterOffset(): Vector3
 	-- Kubikwurzel: gleichmaessig in der Kugel
 	local radius = CrystalData.DropScatterRadius * math.pow(math.random(), 1 / 3)
 	return direction.Unit * radius
+end
+
+local function dropPoint(center: Vector3?): Vector3
+	if not center then
+		return Vector3.zero
+	end
+	return pullBackToClear(center, clampToBounds(center + scatterOffset()))
 end
 
 local function scheduleExpiry(crystal: BasePart, id: number)
@@ -76,6 +155,8 @@ function CrystalDrops.spawnDrops(position: Vector3?, amount: number)
 	local center: Vector3? = nil
 	if position and isFinite(position) and position.Y >= ArenaConfig.MinHeight then
 		center = clampToBounds(position)
+		refreshObstacles()
+		center = findClearCenter(center) -- nil: kein freier Punkt, Kristalle gehen an Fundorte
 	end
 	local dropped = 0
 	for _ = 1, amount do
@@ -84,7 +165,7 @@ function CrystalDrops.spawnDrops(position: Vector3?, amount: number)
 			warn("CrystalDrops: keine Fundorte vorhanden")
 			break
 		end
-		local crystal = CrystalField.spawnAt(if center then clampToBounds(center + scatterOffset()) else Vector3.zero, home)
+		local crystal = CrystalField.spawnAt(dropPoint(center), home)
 		if not crystal then
 			warn("CrystalDrops: Drop nicht moeglich, alle Kristalle bereits in Umlauf")
 			break
