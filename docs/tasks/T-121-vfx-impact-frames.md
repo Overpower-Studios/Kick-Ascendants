@@ -1,9 +1,10 @@
 # T-121: Impact-Frames (Baustein + harte Landung)
 
-- **Status:** geplant
+- **Status:** geplant (Plan freigegeben: Patrick, 2026-12-17)
 - **Owner:** Patrick
 - **Branch:** feature/T-121-vfx-impact-frames
-- **Abhängig von:** T-115, T-112 (harte Landung + Impact-Pose), T-119 (grosser Staubring)
+- **Abhängig von:** T-115 (Bildschirm-Ebene), T-112 (harte Landung + Impact-Pose; bringt T-108/T-012 mit), T-119
+  (grosser Staubring). T-009/T-010 (Touch, Querformat) sind gemerged.
 - **GDD-Abschnitt:** docs/design/GDD.md#stilregeln-in-eigenen-worten
 
 ## Ziel
@@ -22,7 +23,9 @@ wiederverwendet.
     `FlashTransparency`). Modus `Off`: kein Bild-Akzent.
   - **Rate-Limit:** höchstens ein Bild-Akzent pro `ImpactMinInterval`; Welt-Bursts ohne Limit, aber im Budget.
 - **Erster Nutzer: harte Landung** (`Land` mit Aufprall ≥ `HardLandSpeed`): Welt-Burst am Aufsetzpunkt; beim eigenen
-  Spieler zusätzlich Bild-Akzent.
+  Spieler zusätzlich Bild-Akzent. Ein Server-Teleport (T-012) erzeugt keinen Impact (kein `Land`, siehe T-112).
+- **Bild-Akzent auf der Bildschirm-Ebene aus T-115:** unter Touch-Steuerung und HUD, `Active = false`; das
+  Abdunkeln (`GentleDim`) darf Buttons, Joystick und HUD nicht abdunkeln oder blockieren.
 - Modus als Config-Wert `ImpactScreenMode` (Einstellungs-UI für Spieler: späterer Task bei Fabian, GDD AV-4).
 - **Nicht** Teil dieses Tasks: Kick-Treffer (Kampf-Feature), Kamera-Wackeln.
 
@@ -34,6 +37,8 @@ wiederverwendet.
 - [ ] A landet aus vollem Sturzflug: B sieht am Aufsetzpunkt einen schwarz-weissen Strahlenkranz für 3 Takte (≤ 0,26 s), höchstens 10 Studs gross.
 - [ ] A sieht zusätzlich den Bild-Akzent (Modus `Gentle`): Abdunkeln + Strich-Akzente für 2 Takte; die Mittelzone bleibt frei.
 - [ ] B sieht A's Bild-Akzent **nicht**.
+- [ ] Touch-Emulator im Querformat: Während des Bild-Akzents bleiben Touch-Buttons, Joystick und HUD unverdunkelt und bedienbar (Schub-Button direkt nach der harten Landung löst Schub aus).
+- [ ] Rücksetzung unter `ArenaConfig.MinHeight` aus vollem Sturzflug (T-012): kein Welt-Burst, kein Bild-Akzent.
 - [ ] Weiche Landung (normaler Sprung): kein Impact.
 - [ ] Zwei harte Landungen innerhalb von 0,6 s (z. B. Debug-Taste `Impact.Play` doppelt): nur ein Bild-Akzent, zwei Welt-Bursts.
 - [ ] `ImpactScreenMode = Off` (lokal): kein Bild-Akzent, Welt-Burst bleibt; `Flash`: weisses Kontrastbild 2 Takte.

@@ -1,9 +1,10 @@
 # T-116: Antriebs-Stösse im Flug (Lagedüsen, Fussstösse, Abheben, Ausklinken)
 
-- **Status:** geplant
+- **Status:** geplant (Plan freigegeben: Patrick, 2026-12-17)
 - **Owner:** Patrick
 - **Branch:** feature/T-116-vfx-antrieb
-- **Abhängig von:** T-115, T-111 (Posen + Signale `Takeoff`/`Release`; bringt T-102/T-103/T-106/T-108/T-110 mit)
+- **Abhängig von:** T-115, T-111 (Posen + Signale `Takeoff`/`Release`; bringt T-108/T-110 und damit T-012 mit);
+  T-014 (PR #66, offen) für das Multiplikator-Kriterium. T-102/T-103/T-106 sind gemerged.
 - **GDD-Abschnitt:** docs/design/GDD.md#posen-und-effekte-pro-zustand
 
 ## Ziel
@@ -22,6 +23,10 @@ Steigen stossen die Füsse rhythmisch, und Abheben/Ausklinken zünden einen krä
     Priorität `High`. (Bodenring: T-119.)
   - **Ausklinken** (`Release`): wie Abheben, `ReleaseJetSize`. Priorität `High`.
 - Ansatzpunkte: Attachments an Händen und Füssen (R15-Teile), einmal pro Charakter angelegt.
+- **Tempo-Multiplikator (T-014):** Die Tempostufen für die Grösse der Fussstösse gelten relativ (Schwellen ×
+  `speedMultiplier`, wie `LeanSteps` in T-110). Takt der Stösse unverändert. Kein eigener „verlangsamt“-Effekt.
+- **Teleport/Korrektur (T-012):** Art `Teleport` → `VfxService.ClearCharacter`; ein Teleport löst **kein**
+  `Takeoff`/`Release` aus (es gibt keinen Abheb-Stoss am Spawn).
 - **Lesbarkeit:** Eigene Stösse werden halbtransparent (`OwnEffectTransparency`), wenn die Kamera näher als
   `OwnEffectFadeDistance` am Effekt ist; Stösse zeigen nie Richtung Kamera des eigenen Spielers (Richtung wird in
   diesem Fall auf „nach unten“ geklemmt).
@@ -39,6 +44,8 @@ Steigen stossen die Füsse rhythmisch, und Abheben/Ausklinken zünden einen krä
 - [ ] Doppeltipp am Boden: genau ein grosser Stoss nach unten beim Abheben (A und B). Ausklinken aus dem Segeln: genau ein grosser Stoss.
 - [ ] Teamfarbe: Stösse von A und B (verschiedene Teams) unterscheiden sich in der Farbe; Kern weiss.
 - [ ] Eigene Kamera nah am Charakter (Kamera-Abstand ≤ 8 Studs, z. B. vor einer Wand): eigene Stösse halbtransparent, verdecken das Fadenkreuz-Zentrum nicht.
+- [ ] Multiplikator 0,5 (`SetModifier(A, "test", 0.5)`): A fliegt mit W (30 Studs/s) → Fussstösse in der grössten Stufe (2,5 Studs), alle 0,3 ±0,09 s.
+- [ ] Rücksetzung unter `ArenaConfig.MinHeight` (T-012): am Spawn erscheint kein Abheb-Stoss, laufende Stösse brechen ab.
 - [ ] 4 Spieler schweben nebeneinander (Studio 4 Clients), Stufe `High`: aktive Elemente ≤ 160, keine Warnungen.
 - [ ] Keine Errors/Warnings in der Console
 

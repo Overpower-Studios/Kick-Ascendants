@@ -1,10 +1,12 @@
 # T-107: Pose-Grundgerüst (prozedurale Posen, Takt-Uhr, Posen-Daten)
 
-- **Status:** geplant
+- **Status:** geplant (Plan freigegeben: Patrick, 2026-12-17)
 - **Owner:** Patrick
 - **Branch:** feature/T-107-pose-grundgeruest
-- **Abhängig von:** T-002 (gemerged). Unabhängig von T-101–T-106, kann parallel laufen. Wenn T-101 vorher gemerged
-  wird, `init.client.luau` nach dessen Stand anpassen.
+- **Abhängig von:** keine offenen Tasks – alles Nötige liegt auf main (T-002, T-101–T-106, T-008–T-011, T-013).
+  Kann sofort starten. Merge-Nähe: `FlightDebugOverlay.luau` wird auch von T-014 (PR #66, offen; Overlay-Zeile für
+  den Multiplikator) geändert – eigene Zeilen getrennt anfügen; `init.client.luau` wird von Fabian mitgenutzt
+  (nur eine eigene Zeile, wie T-013).
 - **GDD-Abschnitt:** docs/design/GDD.md#movement-animation--vfx
 
 ## Ziel
@@ -27,7 +29,7 @@ noch als Daten hinzufügen.
   - harte Schnitte macht; bei Gelenk-Unterschied > `BigChangeAngle` und `InbetweenCount = 1` genau einen Takt mit
     der halben Strecke,
   - API für Folge-Tasks: `SetPose(name)`, `PlayOneShot(name, ticks)` (z. B. Smear/Impact, danach zurück),
-    `SetLayer(name, cframePerJoint)`, `Destroy()`. Form legt der implementer fest, dokumentieren.
+    `SetLayer(name, cframePerJoint)`, `Reset()`, `Destroy()`. Form legt der implementer fest, dokumentieren.
 - **`src/shared/Data/Poses.luau` (neu, shared):** Posen als Tabellen `Gelenkname → { rot = Vector3 (Grad), pos =
   Vector3? (Studs) }`, R15-Gelenknamen. In diesem Task nur: `Neutral` (alles 0), `TestA` (Arme waagrecht),
   `TestB` (ein Bein vorn, Rumpf 30° vorgeneigt), `TestSmear` (Arm um `SmearStretch` gestreckt).
@@ -36,6 +38,8 @@ noch als Daten hinzufügen.
 - **Debug (nur Studio):** Taste (in `InputConfig.Debug`, nicht mit Spiel-/Kampftasten kollidierend) schaltet die
   Testposen durch; Debug-Overlay zeigt aktuelle Pose und „Pose-Updates/s“ (gemessene Neuberechnungen pro Sekunde).
 - Respawn: altes PosePlayer-Objekt aufräumen, neues anlegen, keine verwaisten Verbindungen.
+- `PosePlayer` bietet ein `Reset()` (laufende One-Shots abbrechen, sofort ohne Zwischenpose auf die Grundpose), das
+  T-108 ff. bei Server-Teleport/Korrektur (T-012) aufrufen.
 - **Nicht** Teil dieses Tasks: Posen für Zustände (T-109–T-114), andere Spieler (T-108), Effekte.
 
 ## Betroffene Dateien (geplant)
@@ -54,6 +58,7 @@ noch als Daten hinzufügen.
 - [ ] Die Position des Charakters bewegt sich beim Fliegen weiter flüssig (HumanoidRootPart-CFrame ändert sich in jedem Frame); nur die Gliedmassen springen.
 - [ ] Mit `InbetweenCount = 1`: Wechsel Neutral → TestB zeigt genau einen Zwischentakt; Wechsel Neutral → TestA (Unterschied < `BigChangeAngle`) keinen.
 - [ ] Flugsteuerung und Messwerte aus T-002/T-104 unverändert (Stichprobe: W 60 ±2 Studs/s); Posen ändern weder Tempo noch Kollision.
+- [ ] Debug-Testhilfe ruft während `TestSmear` (als One-Shot) `Reset()` auf: spätestens im nächsten Takt (≤ 0,09 s) `Neutral`, kein Zwischentakt, der One-Shot setzt danach nicht wieder ein.
 - [ ] 10× Respawn: genau ein aktives PosePlayer-Objekt, Pose-Updates/s weiter 12 ±1, keine wachsende Anzahl Verbindungen (Debug-Zähler).
 - [ ] Keine Errors/Warnings in der Console
 

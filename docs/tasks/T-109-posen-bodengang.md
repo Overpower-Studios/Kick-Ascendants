@@ -1,9 +1,9 @@
 # T-109: Posen Bodengang (Stehen, Laufen, Sprung, weiche Landung)
 
-- **Status:** geplant
+- **Status:** geplant (Plan freigegeben: Patrick, 2026-12-17)
 - **Owner:** Patrick
 - **Branch:** feature/T-109-posen-bodengang
-- **Abhängig von:** T-108 (bringt T-107 und T-101 mit)
+- **Abhängig von:** T-108 (bringt T-107, T-012 und – für das Multiplikator-Kriterium – T-014 mit; T-101/T-105 gemerged)
 - **GDD-Abschnitt:** docs/design/GDD.md#posen-und-effekte-pro-zustand
 
 ## Ziel
@@ -23,6 +23,11 @@ alle anderen sichtbar.
     `ApexSpeed`), `JumpFall` (vertikal < 0).
   - **Weiche Landung:** beim Wechsel nicht-grounded → grounded im Zustand `Ground` `PlayOneShot("LandSoft",
     SoftLandTicks)`.
+- **Teleport/Korrektur (T-012):** Bei der Art `Teleport` aus `MovementSignals` `PosePlayer.Reset()` und dann
+  `GroundIdleA` – **keine** `LandSoft`, auch wenn der Charakter vorher in der Luft war (der Teleport setzt den Zustand
+  auf `Ground`, das ist keine Landung).
+- **Tempo-Multiplikator (T-014/T-020):** Der Lauf-Zyklus folgt der gelaufenen Strecke und wird dadurch automatisch
+  langsamer; `Ground.IdleSpeed` und `ApexSpeed` bleiben absolut.
 - Posen-Daten in `Poses.luau` (shared). Spiegelung links/rechts als Hilfsfunktion, nicht doppelt eintippen.
 - Rutschen und harte Landung kommen in T-112.
 - Nur Zustand `Ground`; andere Zustände behalten bis zu ihren Tasks die Pose `Neutral`.
@@ -36,7 +41,8 @@ alle anderen sichtbar.
 ## Akzeptanzkriterien (im Playtest prüfbar; 2 Clients A und B)
 - [ ] A steht still: A's Pose wechselt sichtbar alle 0,5 ±0,1 s zwischen zwei Standposen (auf A und auf B).
 - [ ] A läuft mit 16 Studs/s: Debug-Overlay zeigt 2,0 ±0,2 Doppelschritte pro Sekunde; Pose-Wechsel nur im Takt (Pose-Updates/s 12 ±1).
-- [ ] A läuft mit halbem Tempo (Touch/Controller halb ausgelenkt, oder Tempo-Multiplikator lokal 0,5): Doppelschritte halbieren sich (1,0 ±0,2/s).
+- [ ] A läuft mit halbem Tempo: einmal per Controller/Touch-Joystick halb ausgelenkt (T-008/T-009), einmal mit Tempo-Multiplikator 0,5 (Server-Command-Bar `SetModifier(A, "test", 0.5)`, T-014; Lauftempo 8 ±1 Studs/s): Doppelschritte halbieren sich jeweils (1,0 ±0,2/s), auch auf B.
+- [ ] Teleport: A läuft über eine Kante ins Leere und sinkt (Auffangen/Segeln) unter `ArenaConfig.MinHeight` (Rücksetzung auf den Spawn, T-012): A steht auf dem Spawn in Standpose, das Overlay zeigt **keine** `LandSoft` (auf A und B).
 - [ ] A springt: Reihenfolge Steigen → Scheitel → Fallen ist auf A und B sichtbar (Debug-Overlay zeigt Posen-Namen); bei der Landung 2 Takte Stauch-Pose.
 - [ ] B sieht A's Lauf-Zyklus synchron zur Bewegung (Beine laufen nicht weiter, wenn A anhält: ≤ 2 Takte nach Stillstand Standpose).
 - [ ] A in einem anderen Zustand (Doppeltipp → Flug): GroundPoses gibt keine Pose mehr vor.

@@ -18,6 +18,12 @@ Von den Menschen festgelegt. Beschreibt **unseren** Look, ohne Bezug auf andere 
 > Bis zur Bestätigung dürfen Platzhalter diese Werte nutzen; der asset-designer startet erst nach Bestätigung.
 
 ### Teamfarben
+> **Widerspruch, offen (2026-12-17):** GDD M5 (Arena-Plan, 2026-12-16) schlägt die **umgekehrte Zuordnung** vor:
+> Team A warmes Orange, Team B kräftiges Blau (siehe GDD M5 und F8). Einig sind sich beide Vorschläge über Blau gegen
+> Orange; welches Team welche Farbe bekommt, entscheiden Patrick und Fabian und tragen es hier ein. Bis dahin gilt
+> die Spalte „Team“ unten nur als Beispiel. Code und Effekte (T-115 ff.) lesen die Farbe aus dem Team und legen
+> keine Zuordnung fest.
+
 | Team | Name (Arbeitsname) | Hauptton | Hell (Kern/Glanz) | Dunkel (Schatten) |
 |---|---|---|---|---|
 | A | Himmelblau | `#2F80FF` (47, 128, 255) | `#9CC4FF` | `#1B4699` |
@@ -29,7 +35,8 @@ Warum diese zwei:
 - **Helligkeit unterscheidet zusätzlich:** Orange ist heller als Blau. Auch in Graustufen bleiben die Teams
   unterscheidbar. Prüfen mit einem Farbsehschwäche-Simulator (z. B. in einem Bildprogramm), bevor bestätigt wird.
 - Beide sind kräftig genug, um vor blauem Himmel bzw. grau-grünen Inseln zu stehen. Blau vor Himmel ist die
-  kritischere Kombination: Team-A-Effekte deshalb immer mit hellem Kern **und** dunklem Rand.
+  kritischere Kombination: Effekte des blauen Teams deshalb immer mit hellem Kern **und** dunklem Rand (gilt
+  sinnvollerweise für beide Teams gleich).
 
 Folgen für bestehende Daten (Fabian entscheidet):
 - Fabians Testarena nutzt heute Rot `(200, 60, 60)` / Blau `(60, 100, 210)` – bei Bestätigung umstellen.

@@ -1,9 +1,10 @@
 # T-120: Effekte Vollbremsung und Kehre
 
-- **Status:** geplant
+- **Status:** geplant (Plan freigegeben: Patrick, 2026-12-17)
 - **Owner:** Patrick
 - **Branch:** feature/T-120-vfx-bremse-kehre
-- **Abhängig von:** T-115, T-114 (Signale `BrakeOn`/`BrakeOff`/`Turn` + Posen), T-116 (Attachments)
+- **Abhängig von:** T-115, T-114 (Arten `Brake` an/aus und `Turn` + Posen; bringt T-108/T-012 mit), T-116 (Attachments).
+  T-006 ist gemerged.
 - **GDD-Abschnitt:** docs/design/GDD.md#posen-und-effekte-pro-manöver-und-übergang
 
 ## Ziel
@@ -13,10 +14,11 @@ alle sichtbar.
 ## Umfang
 - `src/client/Vfx/Effects/BrakeTurn.luau` (neu), für alle Charaktere:
   - **Vollbremsung:** solange aktiv `Jet`-Gegenstösse aus beiden Händen **und** Füssen in Flugrichtung (nach vorn)
-    alle `BrakePulseInterval`, dazu pro Puls ein kleiner neutraler `Puff` vorn. Endet mit `BrakeOff` oder
-    Sicherheitsnetz aus T-114. Priorität `High` für den ersten Puls, danach `Low`.
+    alle `BrakePulseInterval`, dazu pro Puls ein kleiner neutraler `Puff` vorn. Endet mit `Brake` aus
+    (`FxBraking = false`), `Teleport` oder dem Sicherheitsnetz aus T-114. Priorität `High` für den ersten Puls, danach `Low`.
   - **Kehre:** `Streak`-Bogen (aus `TurnArcSegments` Segmenten) halbkreisförmig um den Charakter in Drehrichtung,
     sichtbar `TurnArcTicks` Takte, Farbe Team-Hell. Priorität `High`.
+  - Tempo-Multiplikator (T-014): keine Änderung (Grösse und Takt unabhängig vom Tempo).
 - **Nicht** Teil dieses Tasks: neue Posen oder Mechanik.
 
 ## Betroffene Dateien (geplant)

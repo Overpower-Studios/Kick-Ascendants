@@ -1,9 +1,10 @@
 # T-119: Staubwolken am Boden (Landung, Rutschen, Boden-Schub/-Haken, Abheben)
 
-- **Status:** geplant
+- **Status:** geplant (Plan freigegeben: Patrick, 2026-12-17)
 - **Owner:** Patrick
 - **Branch:** feature/T-119-vfx-staub
-- **Abhängig von:** T-115, T-112 (Signal `Land` + Rutschen), T-117 (Boden-Schub/-Haken-Erkennung; bringt T-113/T-007 mit)
+- **Abhängig von:** T-115, T-112 (Signal `Land` + Rutschen; bringt T-108/T-012 mit), T-117 (Boden-Schub/-Haken-Erkennung;
+  bringt T-113 mit). T-007 ist gemerged.
 - **GDD-Abschnitt:** docs/design/GDD.md#posen-und-effekte-pro-manöver-und-übergang
 
 ## Ziel
@@ -18,6 +19,10 @@ Bodenkontakte mit Tempo wirbeln sichtbar flächige, zweitönige Comic-Staubwolke
   - **Boden-Schub / Boden-Haken:** 2 `Puff`s beim Start hinter den Füssen.
   - **Abheben** (`Takeoff`) mit Boden unter den Füssen (≤ `TakeoffDustMaxHeight`): kleiner Ring aus 5 `Puff`s.
 - Priorität: Landung gross = `High`, alles andere `Low`.
+- **Teleport/Korrektur (T-012):** Ein Server-Teleport ist keine Landung und kein Abheben: kein Staub am Spawn
+  (T-112 sendet dann kein `Land`); laufende Staubspur endet (`VfxService.ClearCharacter`).
+- **Tempo-Multiplikator (T-014):** `DustTiers` bleiben absolut (Aufprall-Wucht). Die Staubspur folgt der Pose `Slide`,
+  deren Schwelle T-112 schon skaliert.
 - **Nicht** Teil dieses Tasks: Impact-Burst und Bild-Akzent der harten Landung (T-121).
 
 ## Betroffene Dateien (geplant)
@@ -32,6 +37,7 @@ Bodenkontakte mit Tempo wirbeln sichtbar flächige, zweitönige Comic-Staubwolke
 - [ ] Rutschen nach Sturz-Landung: Staubspur, bis die Rutsch-Pose endet; danach keine weiteren Wolken.
 - [ ] Boden-Schub und Boden-Haken: je 2 Wolken beim Start.
 - [ ] Abheben vom Boden: Ring am Boden; Abheben aus einem Sprung > 6 Studs über Boden: kein Ring.
+- [ ] Rücksetzung unter `ArenaConfig.MinHeight` aus vollem Sturzflug (T-012): kein Staub am Spawn, auf A und B.
 - [ ] Staub ist neutral (weiss/hellgrau), nicht in Teamfarbe; Wolken zerfallen im Takt in Fetzen.
 - [ ] Keine Errors/Warnings in der Console
 
