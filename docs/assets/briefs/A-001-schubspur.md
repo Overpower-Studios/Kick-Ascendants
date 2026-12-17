@@ -1,7 +1,12 @@
 # A-001: Schubspur und Hakenstoss (VFX-Texturen)
 
-- **Status:** Brief – nicht blockierend (Platzhalter reichen für T-013)
-- **Verwendet in:** T-013 (Flug-Feedback)
+> **ÜBERHOLT (2026-12-15) – nicht mehr bearbeiten.** Ersetzt durch die Briefs der Planung „Movement-Animation & VFX“:
+> Schubspur → **A-101** (Antriebsstoss) und **A-103** (Tempo-Streifen/Speedlines), Hakenstoss → **A-104**
+> (Nachbild). Grund: Der neue Stil (flächig, zweitönig, getaktet, stossweise) und die Aufteilung von T-013 in
+> T-117/T-118. Der Text unten bleibt nur zur Nachvollziehbarkeit stehen.
+
+- **Status:** überholt (siehe oben)
+- **Verwendet in:** – (früher T-013)
 - **Stil-Rahmen:** `docs/design/STYLE.md` – Palette und Teamfarben dort sind **noch nicht ausgefüllt**;
   Start erst, wenn die Menschen sie festgelegt haben (GDD Offene Entscheidung F8).
 

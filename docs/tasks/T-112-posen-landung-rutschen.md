@@ -1,0 +1,54 @@
+# T-112: Posen Landung (weich/hart) und Rutschen am Boden
+
+- **Status:** geplant
+- **Owner:** Patrick
+- **Branch:** feature/T-112-posen-landung-rutschen
+- **Abhängig von:** T-105 (Lande-Schwung am Boden; bringt T-101–T-104/T-106 mit), T-109, T-111
+- **GDD-Abschnitt:** docs/design/GDD.md#posen-und-effekte-pro-manöver-und-übergang
+
+## Ziel
+Eine Landung aus grosser Geschwindigkeit sieht wuchtig aus (gehaltene Lande-Pose), und wer mit Schwung landet,
+rutscht sichtbar aus, bevor er normal weiterläuft.
+
+## Umfang
+- **Signal `Land`** mit Aufprall-Tempo (Betrag der Geschwindigkeit im letzten Frame vor dem Aufsetzen):
+  senden in `MovementState`/`GroundMovement` beim Wechsel `Descent`/Fall/`Flight` → `Ground`.
+  Fremde Clients nehmen das Aufprall-Tempo aus dem Signal (nicht neu ableiten).
+- **Weich** (Aufprall < `HardLandSpeed`): `LandSoft` wie in T-109.
+- **Hart** (≥ `HardLandSpeed`): Impact-Takt: `PlayOneShot("LandHard", ImpactHoldTicks)` – die Pose wird gehalten,
+  die Bewegung läuft normal weiter (kein Einfrieren der Physik).
+- **Rutschen:** im Zustand `Ground`, `grounded` und `horizontalSpeed > SlideSpeedFactor × Walk.Speed` → Pose
+  `Slide` (zurückgelehnt, ein Bein vorn). Ende mit Hysterese bei `SlideSpeedFactor × Walk.Speed − 3`, dann Lauf-Zyklus.
+  Gilt nach Landung, nach Flug → Bodengang und nach Boden-Haken (Boden-Schub hat ab T-113 eine eigene Pose, die Vorrang hat).
+- **Nicht** Teil dieses Tasks: Staub (T-119), Impact-Bildakzent (T-121).
+
+## Betroffene Dateien (geplant)
+- `src/client/Animation/States/GroundPoses.luau`
+- `src/client/Movement/MovementState.luau` bzw. `src/client/Movement/GroundMovement.luau` (nur `Emit("Land", …)`)
+- `src/shared/Data/Poses.luau`, `src/shared/Data/AnimationConfig.luau` (shared)
+
+## Akzeptanzkriterien (im Playtest prüfbar; 2 Clients A und B, Baseplate + 60-Studs-Turm)
+- [ ] Normaler Sprung (Aufprall ≈ 53 Studs/s): weiche Landung (`LandSoft`, 2 Takte), keine `LandHard`.
+- [ ] Landung aus vollem Sturzflug (Aufprall ≈ 100): `LandHard` genau 2 Takte gehalten (Overlay), danach `Slide`; B sieht dieselbe Folge, Billboard zeigt `Land` mit Tempo 100 ±5.
+- [ ] Während des gehaltenen Impact-Takts bewegt sich A weiter (waagrechtes Tempo laut Overlay ≥ 72 Studs/s im ersten Frame, wie in T-105).
+- [ ] Nach der Sturz-Landung ohne Eingabe: `Slide`, bis das Tempo unter 21 Studs/s fällt, dann Stand-/Laufpose; kein Flackern zwischen `Slide` und Lauf (höchstens 1 Wechsel).
+- [ ] Landung aus dem Segeln (≈ 20 Studs/s waagrecht): kein `Slide` (unter 24 Studs/s).
+- [ ] Messwerte aus T-105 unverändert; Sprung-Zähler 0.
+- [ ] Keine Errors/Warnings in der Console
+
+## Balancing-Startwerte
+In `src/shared/Data/AnimationConfig.luau`:
+| Wert | Start | Quelle |
+|---|---|---|
+| HardLandSpeed | 70 Studs/s | Planner (Sprung ≈ 53 bleibt weich, Sturz 100 ist hart) |
+| SlideSpeedFactor | 1,5 × Walk.Speed (= 24 Studs/s), Hysterese 3 | Planner |
+
+---
+## Umsetzung
+<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+
+## Notizen für Planner
+<!-- implementer: entdeckte Zusatzarbeit -->
+
+## Review
+<!-- reviewer -->
