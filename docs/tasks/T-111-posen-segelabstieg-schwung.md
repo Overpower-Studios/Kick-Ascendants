@@ -3,7 +3,8 @@
 - **Status:** geplant (Plan freigegeben: Patrick, 2026-12-17)
 - **Owner:** Patrick
 - **Branch:** feature/T-111-posen-segelabstieg-schwung
-- **Abhängig von:** T-110 (bringt T-108/T-107/T-012 mit); T-014 (PR #66, offen) für das Multiplikator-Kriterium.
+- **Abhängig von:** T-110 (bringt T-108/T-107/T-012 mit); **T-124** (Physik-Körper unabhängig von Posen – nötig für
+  `Dive` 40° und die flache `Arrow`-Pose; über T-110 ohnehin vorausgesetzt); T-014 (PR #66, offen) für das Multiplikator-Kriterium.
   T-102, T-103, T-106 sind gemerged.
 - **GDD-Abschnitt:** docs/design/GDD.md#posen-und-effekte-pro-zustand
 
