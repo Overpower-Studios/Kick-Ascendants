@@ -210,6 +210,8 @@ local function hasWalls(layout: ArenaLayout.ArenaLayout): boolean
 	return (layout.RingWalls ~= nil and #layout.RingWalls > 0)
 		or (layout.Spokes ~= nil and #layout.Spokes > 0)
 		or (layout.CenterSpokes ~= nil and #layout.CenterSpokes > 0)
+		or (layout.Ledges ~= nil and #layout.Ledges > 0)
+		or (layout.CenterLedges ~= nil and #layout.CenterLedges > 0)
 end
 
 local function ceilingHeight(layout: ArenaLayout.ArenaLayout): number
@@ -307,6 +309,31 @@ local function collectWallSolids(layout: ArenaLayout.ArenaLayout, solids: { Soli
 	end
 	for _, spoke in layout.CenterSpokes or {} do
 		addSpoke(spoke, true)
+	end
+
+	-- Bogen-Plattformen (T-050): wie ArenaBuilder.buildLedge. Sie zählen als Mauer-Bauteile (Spalt-Regel) und
+	-- tragen nie die Decke.
+	local function addLedge(ledge: ArenaLayout.Ledge, onPlane: boolean)
+		local segments = RingGeometry.ledgeSegments(ledge, { Center = ArenaConfig.Center, MaxLength = maxLength, MaxAngle = maxAngle })
+		for k, segment in segments do
+			if onPlane then
+				local group = "CenterLedge_" .. ledge.Name
+				local solid = newSegmentSolid(layout, string.format("%s_%d", group, k), group, segment, false)
+				solid.IsCenterPiece = true
+				add(solid, false, false)
+			else
+				for _, suffix in { "A", "B" } do
+					local group = string.format("Ledge_%s_%s", suffix, ledge.Name)
+					add(newSegmentSolid(layout, string.format("%s_%d", group, k), group, segment, suffix == "B"), false, false)
+				end
+			end
+		end
+	end
+	for _, ledge in layout.Ledges or {} do
+		addLedge(ledge, false)
+	end
+	for _, ledge in layout.CenterLedges or {} do
+		addLedge(ledge, true)
 	end
 end
 
@@ -504,8 +531,14 @@ end
 -- Höhenstücke) irgendein Teil der Gruppe `group` berührt (Abstand <= contact)? Ein Riegel trifft unter 90 Grad auf
 -- die Ringwand; die paarweise Rechnung misst sonst die offene Innenecke zu weiter entfernten Segmenten (gemessen
 -- 1,8 bis 23,4 Studs), obwohl die Ringwand dort durchgeht. Pfeiler und Inseln sind nicht befreit.
+-- Ebenso Bogen-Plattformen (Gruppe "Ledge_..." bzw. "CenterLedge_...", T-050): Eine Kanzel, die an der Ringwand
+-- anliegt, misst sonst die Ringsegmente neben dem Berührpunkt als Spalt (gemessen 15,2 Studs).
 local function isAttachedTo(solid: Solid, group: string, solids: { Solid }, contact: number): boolean
-	if solid.Kind ~= "Wall" or not (string.find(solid.Group, "^Spoke_") or string.find(solid.Group, "^CenterSpoke_")) then
+	local isAttachable = string.find(solid.Group, "^Spoke_")
+		or string.find(solid.Group, "^CenterSpoke_")
+		or string.find(solid.Group, "^Ledge_")
+		or string.find(solid.Group, "^CenterLedge_")
+	if solid.Kind ~= "Wall" or not isAttachable then
 		return false
 	end
 	for _, mine in solids do
@@ -683,6 +716,57 @@ local function checkPassages(layout: ArenaLayout.ArenaLayout): { [ArenaLayout.Ri
 		end
 	end
 	return result
+end
+
+-- Höhenschichten (T-050): Riegel mit eigener Höhe und Bogen-Plattformen.
+-- Riegel: entweder ganz geschlossen (Boden bis Decke, nur Durchlässe offen) oder eine Plattform mit passierbarem
+-- Raum darunter bzw. darüber (RingGeometry.spokeClosure). Ein Riegel dazwischen ist ein Fehler.
+-- Plattformen: gültige Masse, Hälfte A (Ledges) bzw. genau auf der Mittelebene (CenterLedges, Toleranz 0,01 Grad).
+local function checkHeightLayers(layout: ArenaLayout.ArenaLayout)
+	local low, high = RingGeometry.halfRange(layout.MirrorPlane)
+	local contact = layout.ContactTolerance or ArenaLayout.DefaultContactTolerance
+	local passable = layout.MinGateWidth or contact
+	if layout.Spokes or layout.CenterSpokes then
+		local bottomY, topY = floorTopY(layout), ceilingHeight(layout)
+		for _, list in { layout.Spokes or {}, layout.CenterSpokes or {} } do
+			for _, spoke in list do
+				local closure, free = RingGeometry.spokeClosure(spoke, bottomY, topY, contact, passable)
+				if closure == "Gap" then
+					fail(
+						"Riegel %s: %.1f Studs frei zu Boden oder Decke, weder geschlossen (≤ %.1f) noch passierbar (≥ %.1f)",
+						spoke.Name,
+						free,
+						contact,
+						passable
+					)
+				end
+			end
+		end
+	end
+
+	local function checkLedge(ledge: ArenaLayout.Ledge, onPlane: boolean)
+		local kind = if onPlane then "Mittelplattform" else "Plattform"
+		if ledge.RadiusFrom <= 0 or ledge.RadiusTo <= ledge.RadiusFrom then
+			fail("%s %s: Radien %.1f bis %.1f ungültig", kind, ledge.Name, ledge.RadiusFrom, ledge.RadiusTo)
+		end
+		if ledge.ArcLength <= 0 or ledge.YMax <= ledge.YMin then
+			fail("%s %s: Bogenlänge %.1f oder Höhe Y %.1f bis %.1f ungültig", kind, ledge.Name, ledge.ArcLength, ledge.YMin, ledge.YMax)
+		end
+		local half = RingGeometry.ledgeHalfSpan(ledge)
+		if onPlane then
+			if angleDistance(ledge.Angle, low) > ANGLE_CHECK_TOLERANCE and angleDistance(ledge.Angle, high) > ANGLE_CHECK_TOLERANCE then
+				fail("%s %s: Winkel %.2f liegt nicht auf der Mittelebene (%d oder %d)", kind, ledge.Name, ledge.Angle, low, high)
+			end
+		elseif ledge.Angle - half < low or ledge.Angle + half > high then
+			fail("%s %s: Winkel %.2f ± %.2f ragt über Hälfte A (%d bis %d) hinaus", kind, ledge.Name, ledge.Angle, half, low, high)
+		end
+	end
+	for _, ledge in layout.Ledges or {} do
+		checkLedge(ledge, false)
+	end
+	for _, ledge in layout.CenterLedges or {} do
+		checkLedge(ledge, true)
+	end
 end
 
 -- Ringe und Riegel ohne eigene Obergrenze reichen bis zur Decke: dann muss der Deckel aktiv sein.
@@ -943,6 +1027,7 @@ function ArenaValidator.validate(layout: ArenaLayout.ArenaLayout, crystals: { Cr
 	checkMirrorCenter(layout)
 	local passages = checkPassages(layout)
 	checkCeiling(layout)
+	checkHeightLayers(layout)
 	local solids = collectSolids(layout)
 	checkFlightZone(layout, solids, crystals)
 	checkMirrorPlane(layout, solids, crystals)

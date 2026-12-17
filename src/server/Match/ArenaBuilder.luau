@@ -248,6 +248,28 @@ local function buildSpoke(spoke: ArenaLayout.Spoke, onPlane: boolean, color: Col
 	end
 end
 
+-- Bogen-Plattform (T-050). Mittelebene: einmal gebaut (Lage prüft ArenaValidator), sonst Hälfte A und Spiegelbild B.
+local function buildLedge(ledge: ArenaLayout.Ledge, onPlane: boolean, color: Color3, parent: Instance)
+	local segments = RingGeometry.ledgeSegments(ledge, {
+		Center = ArenaConfig.Center,
+		MaxLength = ActiveArena.SegmentMaxLength or ArenaLayout.DefaultSegmentMaxLength,
+		MaxAngle = ActiveArena.SegmentMaxAngle or ArenaLayout.DefaultSegmentMaxAngle,
+	})
+	for k, segment in segments do
+		if onPlane then
+			newSolidBox(string.format("CenterLedge_%s_%d", ledge.Name, k), segment, color, parent)
+		else
+			newSolidBox(string.format("Ledge_A_%s_%d", ledge.Name, k), segment, color, parent)
+			newSolidBox(
+				string.format("Ledge_B_%s_%d", ledge.Name, k),
+				{ Index = segment.Index, CFrame = mirrorCFrame(segment.CFrame), Size = segment.Size },
+				color,
+				parent
+			)
+		end
+	end
+end
+
 local function buildFloor(colors: ArenaLayout.Colors, parent: Instance)
 	local floor = ActiveArena.Floor
 	if not floor then
@@ -470,6 +492,12 @@ function ArenaBuilder.build(): Folder
 	end
 	for _, spoke in ActiveArena.CenterSpokes or {} do
 		buildSpoke(spoke, true, colors.Geometry, geometry)
+	end
+	for _, ledge in ActiveArena.Ledges or {} do
+		buildLedge(ledge, false, colors.Platform, geometry)
+	end
+	for _, ledge in ActiveArena.CenterLedges or {} do
+		buildLedge(ledge, true, colors.Platform, geometry)
 	end
 	buildLid(colors, geometry)
 

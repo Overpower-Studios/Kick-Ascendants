@@ -85,6 +85,9 @@ export type SpokeOpening = {
 }
 
 -- Riegel: radiales Mauerstück (gedrehter Quader) zwischen zwei Ringen, 1 Stud in die Ringe hinein.
+-- Ohne YMin/YMax reicht er von Boden bis Decke und teilt den Gang. Mit YMin/YMax teilt er den Gang nur, wenn zu Boden
+-- und Decke höchstens ContactTolerance frei bleibt; bleibt mindestens MinGateWidth frei, ist er eine Plattform (Brücke,
+-- trennt nichts); dazwischen meldet ArenaValidator einen Fehler (RingGeometry.spokeClosure).
 export type Spoke = {
 	Name: string,
 	Angle: number,
@@ -94,6 +97,19 @@ export type Spoke = {
 	YMin: number?,
 	YMax: number?,
 	Openings: { SpokeOpening }?,
+}
+
+-- Bogen-Plattform (T-050): waagrechter Bogen zwischen RadiusFrom und RadiusTo (Aussenflächen), Mitte bei Angle,
+-- ArcLength = Bogenlänge auf der Mittellinie (RadiusFrom + RadiusTo) / 2. Ledges werden gespiegelt, CenterLedges
+-- (Angle genau auf der Mittelebene) einmal gebaut. Ledges trennen keine Gänge (siehe MazeGraph).
+export type Ledge = {
+	Name: string,
+	Angle: number,
+	ArcLength: number,
+	RadiusFrom: number,
+	RadiusTo: number,
+	YMin: number,
+	YMax: number,
 }
 
 export type FloorDisc = {
@@ -159,6 +175,8 @@ export type ArenaLayout = {
 	RingWalls: { RingWall }?, -- Hälfte A, werden gespiegelt
 	Spokes: { Spoke }?, -- Hälfte A, werden gespiegelt
 	CenterSpokes: { Spoke }?, -- liegen auf der Mittelebene, werden einmal gebaut
+	Ledges: { Ledge }?, -- Hälfte A, werden gespiegelt (T-050)
+	CenterLedges: { Ledge }?, -- liegen auf der Mittelebene, werden einmal gebaut (T-050)
 	Floor: FloorDisc?, -- Bodenscheibe, nötig für RingWalls/Spokes/Lid
 	Lid: Lid?,
 	CeilingClearance: number?, -- Decke = ArenaConfig.MaxHeight + CeilingClearance; nötig für RingWalls/Spokes/Lid
