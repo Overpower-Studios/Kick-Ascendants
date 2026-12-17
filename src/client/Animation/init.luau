@@ -89,7 +89,8 @@ local function setupCharacter(character: Model)
 end
 
 function Animation.Start()
-	if started then
+	if started or not AnimationConfig.PosesEnabled then
+		-- Hauptschalter aus: Standardanimation bleibt, kein PosePlayer (GetLocalPlayer liefert nil)
 		return
 	end
 	started = true

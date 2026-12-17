@@ -13,6 +13,7 @@ export type DebugConfig = {
 }
 
 export type AnimationConfig = {
+	PosesEnabled: boolean,
 	PoseRate: number,
 	InbetweenCount: number,
 	BigChangeAngle: number,
@@ -30,6 +31,9 @@ export type AnimationConfig = {
 }
 
 local config: AnimationConfig = {
+	-- bool; Hauptschalter fuer das Posen-System. false = Roblox-Standardanimation bleibt (main bleibt spielbar, bis T-108/T-109
+	-- echte Posen und Replikation liefern). Fuer den T-107-Playtest lokal auf true setzen. T-109 schaltet ihn dauerhaft ein.
+	PosesEnabled = false,
 	PoseRate = 12, -- Posen/s; Takt, in dem Gelenk-Posen neu berechnet werden (Choppy-Look; 8-24 testen) -- Tuning (P)
 	InbetweenCount = 0, -- 0 = keine Zwischenpose, 1 = genau ein Zwischentakt bei grossem Wechsel (mehr wird als 1 behandelt) -- Tuning (P)
 	BigChangeAngle = 60, -- Grad; Gelenk-Unterschied, ab dem ein Wechsel als gross gilt (nur relevant bei InbetweenCount >= 1) -- Tuning (P)
