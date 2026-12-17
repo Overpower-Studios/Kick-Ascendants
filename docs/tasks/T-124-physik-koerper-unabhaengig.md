@@ -163,9 +163,8 @@ Luau-Analyzer verfuegbar).
 7. **Massless-Folge:** Die Baugruppe wiegt nur noch ~HRP-Masse; Spieler-gegen-Spieler-Verhaeltnis bleibt gleich. Fuehlt sich das
    Abprallen anders an, hier notieren.
 8. **Nicht abgedeckt:** vom Client lokal angehaengte Teile (Effekte T-108/T-112 ff.) -- diese muessen selbst `CanCollide = false`,
-   `CanQuery = false`, `CanTouch = false`, `Massless = true` setzen. Gruppen, die spaeter registriert werden, kollidieren
-   standardmaessig mit `CharacterBody`? Nein: `CollisionGroupSetCollidable` wirkt nur auf beim Start bekannte Gruppen; neue Gruppen
-   waeren standardmaessig kollidierbar. Heute gibt es nur `Default`; bei neuen Gruppen die Kollidierbarkeit setzen.
+   `CanQuery = false`, `CanTouch = false`, `Massless = true` setzen. Spaeter registrierte Gruppen sind standardmaessig mit `CharacterBody` kollidierbar (der Dienst setzt
+   nur beim Start bekannte Gruppen). Heute gibt es nur `Default`; bei neuen Gruppen die Kollidierbarkeit setzen.
 9. **Kampf-Hinweis** (nur Doku): Kick-Hitbox ueber Overlap/Raycast mit eigenen `OverlapParams`; Teile in `CharacterBody` muessen
    getroffen werden koennen (Params-`CollisionGroup` beachten); nie `Touched` zwischen Koerperteilen.
 
