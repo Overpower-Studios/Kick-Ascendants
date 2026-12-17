@@ -1,7 +1,6 @@
 # A-010: Randschleier (sichtbare Grenze der Arena)
 
-- **Status:** Brief fertig (Funktion und Technik). **Konzeptstart wartet auf Stil-Entscheidung** (GDD M5 Palette,
-  M11 Sichtbarkeit, `docs/design/STYLE.md`).
+- **Status:** bereit für asset-designer (2026-12-17). Stil, Farben und Thema: `docs/design/STYLE.md` (entschieden).
 - **Verwendet in:** T-042 (ersetzt das Platzhalter-Material)
 
 ## Spielfunktion
@@ -23,7 +22,13 @@ fliegen.
 Im Spiel: **Randschleier**. Assetname: `BoundaryVeil`.
 
 ## Stil-Rahmen
-Siehe `docs/design/STYLE.md`. Farbe abgestimmt auf Himmel und Licht (A-011), Palette **offen (GDD M5)**.
+Siehe `docs/design/STYLE.md`. Farbe abgestimmt auf Himmel und Licht (A-011), Palette entschieden (siehe unten).
+
+## Farben und Thema (entschieden 2026-12-17)
+- Farben wie die Wolken der Karte: `#FFFFFF` / `#C9CED6`, zum Horizont hin `#D8EEF8` (Kreuzwind) bzw. `#F1E6D6`
+  (Himmelskrone). Flache, gezackte Wolkenformen statt Dunst mit Verlauf (STYLE.md). Keine Kontur.
+
+**Prompt-Ergänzung** (direkt nach dem Stil-Prompt aus STYLE.md, hat Vorrang, siehe STYLE.md S8): `flat 2D texture, straight front view, transparent background instead of grey, no ink outline, no three-quarter view, seamless where the brief asks for it`.
 
 ## Technische Vorgaben
 - Lieferung als **kachelbare Textur** (512 × 512, max. 1024, Alpha-Kanal), die auf 32 senkrechte Wandsegmente
@@ -33,3 +38,11 @@ Siehe `docs/design/STYLE.md`. Farbe abgestimmt auf Himmel und Licht (A-011), Pal
   200 Partikel gleichzeitig für die ganze Arena.
 - Kein eigenes Mesh nötig. Die Teile haben keine Kollision, keinen Raycast-Treffer und keinen Schatten.
 - Keine Schrift, keine Symbole, keine Muster, die als Zeichen gelesen werden können.
+
+## Prüfliste (aus `docs/design/STYLE.md`)
+- [ ] Silhouette als schwarze Fläche eindeutig?
+- [ ] Nur zwei Tonstufen pro Farbe, harte Kante?
+- [ ] Farb-Hierarchie eingehalten (Umgebung leiser als Team- und Kristallfarbe)?
+- [ ] Auf Handy-Grösse in Bewegung lesbar?
+- [ ] Keine Schrift, Logos, Symbole mit Bedeutung?
+- [ ] Kein Glühen, Neon, Verlauf?

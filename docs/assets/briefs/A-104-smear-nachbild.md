@@ -1,6 +1,6 @@
 # A-104: Smear und Nachbild (Haken-Streifen, Kehre-Bogen)
 
-- **Status:** Brief fertig – Start erst nach Bestätigung der Teamfarben (GDD F8, STYLE.md-Vorschlag „Smear“)
+- **Status:** bereit für asset-designer (2026-12-17). Stil, Farben und Thema: `docs/design/STYLE.md` (entschieden).
 - **Verwendet in:** T-117 (Haken-Nachbild), T-120 (Kehre-Bogen); eingebaut in T-123. Ersetzt den Teil „Hakenstoss“
   aus A-001.
 - **Stil-Rahmen:** `docs/design/STYLE.md` und GDD „Movement-Animation & VFX“, Stilregeln (Smear-Takt)
@@ -29,6 +29,11 @@
 ## Unser Name
 „Nachbild“ und „Kehre-Bogen“; Assetnamen `DashSmear`, `TurnArc`.
 
+## Farben und Thema (entschieden 2026-12-17)
+- Teamfarben wie A-101, Effekt-Palette „Smear“ in STYLE.md gilt. Tusche-Strich `#1E1F24` ausdrücklich verlangt.
+
+**Prompt-Ergänzung** (direkt nach dem Stil-Prompt aus STYLE.md, hat Vorrang, siehe STYLE.md S8): `flat 2D effect sprite sheet, straight front view, transparent background instead of grey, no ink outline unless this brief asks for one, no three-quarter view`.
+
 ## Technische Vorgaben
 - `DashSmear`: 2 Bilder als 2 × 1 nebeneinander in 1024 × 512 px (Bild 512 × 512), Bewegungsrichtung im Bild nach
   **rechts** (Start links). Weiss + Grau auf transparent (wird eingefärbt), Tusche-Strich als **separate** Datei
@@ -40,3 +45,11 @@
   Bogen ca. 6 Studs Durchmesser.
 - Ablage: `assets/pending/A-104/` mit Notiz und Vorschau in Blau und Orange vor hellem und dunklem Hintergrund.
 - Kein Upload zu Roblox (macht ein Mensch nach ip-checker-Prüfung und Freigabe).
+
+## Prüfliste (aus `docs/design/STYLE.md`)
+- [ ] Silhouette als schwarze Fläche eindeutig?
+- [ ] Nur zwei Tonstufen pro Farbe, harte Kante?
+- [ ] Farb-Hierarchie eingehalten (Umgebung leiser als Team- und Kristallfarbe)?
+- [ ] Auf Handy-Grösse in Bewegung lesbar?
+- [ ] Keine Schrift, Logos, Symbole mit Bedeutung?
+- [ ] Kein Glühen, Neon, Verlauf?

@@ -1,7 +1,6 @@
 # A-011: Himmel und Licht der Arena „Kreuzwind“
 
-- **Status:** Brief fertig (Funktion und Technik). **Konzeptstart wartet auf Stil-Entscheidung** (GDD M4 Thema,
-  M5 Palette, `docs/design/STYLE.md`). Ein Umsetzungs-Task (Lighting-Werte als Daten) wird erst danach geschnitten.
+- **Status:** bereit für asset-designer (2026-12-17). Stil, Farben und Thema: `docs/design/STYLE.md` (entschieden).
 - **Verwendet in:** späterer Task „Licht und Himmel“ (noch nicht geschnitten)
 
 ## Spielfunktion
@@ -25,10 +24,27 @@ Im Spiel ohne eigenen Namen. Assetnamen: `Sky_Crosswind`, Licht-Werte als Datens
 
 ## Stil-Rahmen
 Siehe `docs/design/STYLE.md`: stilisiert, Cel-Shading-artig, wenige grosse Farbflächen. Gemalt bzw. generiert im
-eigenen Stil, **keine Fotos**, keine fremden Himmel-Texturen. Tageszeit und Stimmung: **offen (GDD M4)**.
+eigenen Stil, **keine Fotos**, keine fremden Himmel-Texturen. Tageszeit und Stimmung: entschieden (GDD M4, siehe unten).
+
+## Farben und Thema (entschieden 2026-12-17)
+- **Thema „Windmühlen-Archipel“, sonniger Mittag** (GDD M4). Sonne steil von schräg oben, quer zur Angriffsachse.
+- Himmel oben `#7EC8F2`, Horizont `#D8EEF8`, Sonnenlicht `#FFF6E0`, Wolken `#FFFFFF` / `#C9CED6`.
+- Flächig gemalt in wenigen Stufen, kein Verlauf mit vielen Tönen, kein Bloom. Hintergrund aufgehellt und blau
+  gestaffelt, damit Spieler davor dunkel stehen.
+- Für die Himmelskrone gilt dieser Brief nicht, dafür fehlt noch ein eigener Brief.
+
+**Prompt-Ergänzung** (direkt nach dem Stil-Prompt aus STYLE.md, hat Vorrang, siehe STYLE.md S8): `painted skybox panel, no objects in focus, no ink outline, no grey background, no three-quarter view`.
 
 ## Technische Vorgaben
 - Skybox: 6 Seiten je 1024 × 1024, nahtlos an den Kanten.
 - Dazu ein Vorschlag als Text (keine Studio-Änderung): Sonnenrichtung, Umgebungslicht, Nebelfarbe und
   Nebeldistanz (Nebel nicht näher als 600 Studs, damit die Leuchtfeuer sichtbar bleiben), Farbkorrektur.
 - Keine Schrift, keine Symbole, keine realen Orte oder Gebäude.
+
+## Prüfliste (aus `docs/design/STYLE.md`)
+- [ ] Silhouette als schwarze Fläche eindeutig?
+- [ ] Nur zwei Tonstufen pro Farbe, harte Kante?
+- [ ] Farb-Hierarchie eingehalten (Umgebung leiser als Team- und Kristallfarbe)?
+- [ ] Auf Handy-Grösse in Bewegung lesbar?
+- [ ] Keine Schrift, Logos, Symbole mit Bedeutung?
+- [ ] Kein Glühen, Neon, Verlauf?

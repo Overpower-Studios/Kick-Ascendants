@@ -1,7 +1,6 @@
 # A-007: Pfeiler und Windtor (Hindernisse)
 
-- **Status:** Brief fertig (Funktion und Technik). **Konzeptstart wartet auf Stil-Entscheidung** (GDD M4 Thema,
-  M5 Palette, `docs/design/STYLE.md`).
+- **Status:** bereit für asset-designer (2026-12-17). Stil, Farben und Thema: `docs/design/STYLE.md` (entschieden).
 - **Verwendet in:** T-040 (Pfeiler), T-043 (Windtor)
 
 ## Spielfunktion
@@ -17,16 +16,22 @@ Umweg durchs Tor nimmt, wird belohnt. Es dient ausserdem als Orientierungspunkt 
   hindurchfliegen kann. Die Silhouette bleibt rund bzw. ohne vorstehende Teile (keine Äste, keine Haken).
 - Höhenlesbarkeit: Wiederkehrende waagrechte Markierungen (Ringe, Bänder, Absätze) etwa alle 20 Studs, damit man im
   Flug abschätzen kann, wie hoch man ist.
-- Windtor: Die **Öffnung** muss aus 150 Studs eindeutig als „hier durch“ lesbar sein (heller Innenrand oder leichtes
-  Leuchten innen). Neutral, keine Teamfarbe.
+- Windtor: Die **Öffnung** muss aus 150 Studs eindeutig als „hier durch“ lesbar sein (heller Innenrand, kein
+  Leuchten). Neutral, keine Teamfarbe.
 - Beide entsättigt gegenüber Spielern, Kristallen und Horten.
 
 ## Name
 Im Spiel: **Pfeiler**, **Windtor**. Assetnamen: `Pillar_Segment`, `Pillar_Foot`, `Pillar_Cap`, `WindGate`.
 
 ## Stil-Rahmen
-Siehe `docs/design/STYLE.md`. Thema und Formsprache: **offen (GDD M4)**. Eigener Entwurf, passend zum Insel-Baukasten
+Siehe `docs/design/STYLE.md`. Thema und Formsprache: entschieden (GDD M4, siehe unten). Eigener Entwurf, passend zum Insel-Baukasten
 (A-006).
+
+## Farben und Thema (entschieden 2026-12-17)
+- **Thema „Windmühlen-Archipel“** (GDD M4). Pfeiler aus Fels `#8C8579` / `#6B655C` mit Bändern aus Holz `#C9A27A` /
+  `#946F4D` als Höhenmarken. Windtor als Ring aus Holz mit Segeltuch `#F4EFE3` / `#CFC6B4`.
+- **Statt „Leuchten innen“:** heller Innenrand aus Segeltuch gegen den dunkleren Holzrahmen. Kein Neon, kein Glühen.
+- Neutral, keine Teamfarbe, keine Kontur.
 
 ## Technische Vorgaben
 - **Pfeiler modular**, damit verschiedene Höhen (110–190 Studs) aus denselben Teilen entstehen:
@@ -41,3 +46,11 @@ Siehe `docs/design/STYLE.md`. Thema und Formsprache: **offen (GDD M4)**. Eigener
   4 Studs, Tiefe in Flugrichtung ≤ 6 Studs. ≤ 3'000 Tris. Pivot in der Ringmitte, Durchflugachse = lokale X-Achse.
   Kollision nur am Ring, die Öffnung bleibt frei.
 - Texturen 512 × 512 (max. 1024). Keine Schrift, keine Symbole mit Bedeutung.
+
+## Prüfliste (aus `docs/design/STYLE.md`)
+- [ ] Silhouette als schwarze Fläche eindeutig?
+- [ ] Nur zwei Tonstufen pro Farbe, harte Kante?
+- [ ] Farb-Hierarchie eingehalten (Umgebung leiser als Team- und Kristallfarbe)?
+- [ ] Auf Handy-Grösse in Bewegung lesbar?
+- [ ] Keine Schrift, Logos, Symbole mit Bedeutung?
+- [ ] Kein Glühen, Neon, Verlauf?
