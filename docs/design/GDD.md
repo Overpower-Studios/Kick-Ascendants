@@ -250,10 +250,12 @@ Konkrete Abzüge pro Modus legt das jeweilige Modus-Feature fest. Modi setzen ih
 - Controller: rechter Stick dreht die Kamera.
 - Touch: Ziehen auf der rechten Bildschirmhälfte (ausserhalb von Buttons) dreht die Kamera.
 - Neigung begrenzt (kein Überschlag).
-- Beim Schub: FOV 70 → 80 + Geschwindigkeitslinien (Platzhalter-Effekt, finales Asset per Brief A-001), T-013.
+- Beim Schub: FOV 70 → 80 + Geschwindigkeitslinien als Platzhalter (T-013). Die finalen Effekte: siehe
+  „Movement-Animation & VFX“ (T-117, T-118; Briefs A-101–A-105 ersetzen A-001).
 - Bewegungseffekte sind auch für andere Spieler sichtbar (T-013): Der Client meldet seinen Effekt-Zustand über das
   Remote `MovementFxState`, der Server setzt daraus Attribute am Character, die alle Clients lesen. Rein kosmetisch,
-  der Server leitet daraus nichts ab (kein Schaden, keine Prüfung).
+  der Server leitet daraus nichts ab (kein Schaden, keine Prüfung). Dieser Kanal ist auch der einzige Weg für
+  Animation & VFX (T-108 erweitert ihn um Zustände und Manöver; kein zweites Remote).
 - Zielerfassung/Lock-on-Kamera gehört zum Kampf-Feature und ist hier **nicht** enthalten (Entscheidung U1/U2 unter
   „UI & Menüs“).
 
@@ -460,6 +462,285 @@ Charakterwerte für Tempo werden später als Multiplikatoren auf `FlightConfig` 
 ### Wächter
 Starke neutrale NPCs im Feld, die man als Team besiegen kann; Belohnung TBD.
 Im Kristall-Modus vorerst **nicht** vorgesehen (siehe Offene Entscheidung K-10).
+
+## Movement-Animation & VFX
+**Status: Plan (2026-12-15), freigegeben von Patrick am 2026-12-17; am 2026-12-17 an den gemergten Code angepasst**
+(siehe „Zusammenspiel mit vorhandenem Code“). Baut auf den Bewegungszuständen und Manövern aus „Flug“ auf (Bodengang,
+Flug, Segelabstieg mit Sturzflug/Anbremsen; Schub, Haken, Vollbremsung, Kehre, Abheben, Ausklinken, Landung,
+Ausgleiten). Tasks T-107–T-123, Asset-Briefs A-101–A-105. Alle Zahlen sind **Tuning-Startwerte des Planners** und
+leben in `src/shared/Data/AnimationConfig.luau`, `VfxConfig.luau` und `Poses.luau`; Kanal-Werte in
+`FlightConfig.Effects.Net`.
+
+### Ziele
+1. **Lesbarkeit zuerst:** Jeder Spieler sieht auf einen Blick, in welchem Zustand und Manöver ein anderer Spieler ist
+   (schwebt, stürzt, schiebt an, weicht aus, bremst) – auch auf 50+ Studs und bei 8 Spielern gleichzeitig.
+2. **Eigener, kräftiger Look:** Bewegung wirkt wie ein gezeichneter 2D-Actionfilm auf einer 3D-Bühne: harte
+   Posen, getaktete Bewegung, flächige zweitönige Effekte.
+3. **Ohne Upload lauffähig:** Alles läuft zuerst mit Code und Roblox-Bordmitteln. Finale Texturen kommen später über
+   Asset-Briefs und einen Upload durch einen Menschen und ersetzen nur Platzhalter, ohne Logik-Änderung.
+4. **Gameplay bleibt unberührt:** Animation und Effekte verändern nie Physik, Tempo, Trefferzonen oder Eingabe-Timing.
+
+### Stilregeln (in eigenen Worten)
+**Posen**
+- **Getaktet statt flüssig:** Gelenk-Posen werden nur `AnimationConfig.PoseRate` mal pro Sekunde (Start 12) neu
+  gesetzt und dazwischen eingefroren. Das ergibt den abgehackten Zeichentrick-Rhythmus. **Position, Drehung des
+  Körpers (Physik) und Kamera bleiben flüssig**, nur die Gliedmassen-Posen und die Effekte springen im Takt.
+- **Pose zu Pose:** Wechsel sind harte Schnitte. Höchstens eine Zwischenpose (`InbetweenCount`), und nur bei grossen
+  Wechseln (Gelenk-Unterschied > `BigChangeAngle`).
+- **Übertreibung:** Klare Silhouetten, starke Neigungen, gestreckte Linien. Gliedmassen dürfen sich für einen Takt
+  sichtbar „dehnen“ (Versatz im Gelenk, `SmearStretch`) – das ist der **Smear-Takt**.
+- **Smear-Takt:** Bei sehr schnellen Manövern (Schub-Start, Haken, Kehre) ein einzelner Takt mit gedehnter,
+  verwischter Pose plus 2D-Streifen-Effekt, danach sofort die Zielpose.
+- **Impact-Takt:** Bei harten Ereignissen (harte Landung, später Kick-Treffer) wird die Pose `ImpactHoldTicks`
+  Takte lang gehalten, dazu ein Bild-Akzent (siehe VFX). Die Bewegung selbst friert **nicht** ein.
+- **Keine Ausholbewegung, die verzögert:** Manöver wirken sofort (Impuls). Visuelle Vorbereitung gibt es nur, wo
+  die Physik ohnehin Zeit hat (z. B. Abheb-Sprung). Sonst beginnt das Manöver direkt mit dem Smear-Takt.
+
+**Effekte (Basis-Look, gilt für Stösse, Rauch, Staub, Smears)**
+- **Flächig statt Partikelnebel:** Effekte sind gezeichnete Formen, kein realistischer Rauch, kein Glühen, kein Bloom.
+- **Zweitönig mit harter Kante:** Eine helle Hauptfläche und eine etwas dunklere Schattenfläche, scharf getrennt
+  (Cel-Shading). Neutral: Weiss + helles Kühlgrau. Antrieb: heller Kern + Teamfarbe.
+- **Unruhige, handgezeichnete Ränder:** gezackt, unregelmässig, leicht asymmetrisch.
+- **Zerfall in Fetzen:** Wolken und Stösse teilen sich nach aussen in mehrere einzelne Fetzen, die kleiner werden
+  und im Takt verschwinden (Sprung von sichtbar zu weg oder in 2 Stufen, kein weiches Ausblenden).
+- **Antrieb:** stossweise, explosive Ausstösse aus den Füssen (Schub, Steigen, Abheben). Zum Stabilisieren beim
+  Schweben kleine, kurze Stösse abwechselnd aus Händen und Füssen, wie Lagedüsen.
+- **Tempo:** Speedlines (Bildschirm, nur eigener Spieler) und Tempo-Streifen (Welt, für alle) ab Überschuss-Tempo
+  und beim Schub.
+- **Akzente:** Halftone-Punkte und Tusche-Striche nur als sparsame Akzente in finalen Texturen (Impact, Smear),
+  nicht flächig.
+- **Platzhalter ohne Upload** setzen denselben Look mit Bordmitteln um: `BillboardGui` mit runden/gedrehten
+  `Frame`s in zwei Volltönen (helle Fläche vorne, Grau-Fläche leicht versetzt dahinter) als Wolken und Fetzen;
+  flache Parts (SmoothPlastic, kein Neon) bzw. `Beam` ohne Textur als Stossflammen und Streifen; `ScreenGui`-Frames
+  als Speedlines und Bild-Akzente. Alle Platzhalter wachsen, zerfallen und verschwinden **im Pose-Takt**.
+
+### Posen und Effekte pro Zustand
+Abkürzungen: T = Takt (1/`PoseRate` s, bei 12 → 0,083 s). „Alle“ = auch für andere Spieler sichtbar.
+
+| Zustand / Unterzustand | Posen (Kurzbeschreibung) | Effekte | Task |
+|---|---|---|---|
+| **Bodengang – Stehen** | Standpose, 2 Posen im Wechsel alle `IdleSwapTime` (leichtes Federn) | – | T-109 |
+| **Bodengang – Laufen** | 4 Posen pro Doppelschritt (Kontakt links, Durchgang, Kontakt rechts, Durchgang), Fortschritt nach gelaufener Strecke (`StrideLength`); bei 16 Studs/s 8 Wechsel/s | – | T-109 |
+| **Bodengang – Sprung** | Steigen (Beine angezogen) → Scheitel → Fallen (Arme hoch) | – | T-109 |
+| **Bodengang – Ausgleiten/Rutschen** (waagrecht > `SlideSpeedFactor` × Lauftempo) | Rutsch-Pose: Körper zurückgelehnt, ein Bein vorn, Arme zum Ausbalancieren | Staubspur am Boden (Fetzen alle 2 T) | T-112, T-119 |
+| **Flug – Schweben** | aufrecht, Beine leicht angewinkelt, Hände seitlich; 2 Posen im Wechsel alle `HoverSwapTime` | kleine Lagedüsen-Stösse abwechselnd linke Hand / rechter Fuss / rechte Hand / linker Fuss alle `HoverPulseInterval` | T-110, T-116 |
+| **Flug – Gleitflug** | Vorneigung in 3 Stufen nach Tempo (`LeanSteps`), Seitenneigung in Kurven (`MaxBankAngle`), Rückwärtsflug = Rücklage | Fussstösse in Flugrichtung nach hinten, `CruisePulseInterval` | T-110, T-116 |
+| **Flug – Steigen / Sinken** | Steigen: gestreckt, Beine nach unten; Sinken: Beine angezogen, Arme hoch | Steigen: Fussstösse nach unten `ClimbPulseInterval` | T-110, T-116 |
+| **Flug – Ausgleiten** (keine Eingabe, Tempo > 0) | Gleitflug-Pose, Neigung stuft sich mit dem Tempo zurück bis Schweben | keine Antriebsstösse (Antrieb „aus“) | T-110 |
+| **Flug – Schwung** (Überschuss ≥ `MomentumPoseExcess`) | gestreckte Pfeil-Pose waagrecht in Flugrichtung, ein Arm vorn | Tempo-Streifen (alle), Speedlines (eigener Bildschirm) | T-111, T-117, T-118 |
+| **Segelabstieg – Segeln** | Arme weit ausgebreitet, Körper leicht vorgeneigt, 2 Posen Wiegen; A/D: Seitenneigung | – (Antrieb aus) | T-111 |
+| **Segelabstieg – Sturzflug** | Kopf voran entlang der Sturzbahn, Arme angelegt, Beine gestreckt | Tempo-Streifen ab Überschuss, Speedlines (eigener) | T-111, T-117, T-118 |
+| **Segelabstieg – Anbremsen** | aufgerichtet, Arme und Beine gespreizt | – | T-111 |
+
+### Posen und Effekte pro Manöver und Übergang
+| Manöver / Übergang | Ablauf in Takten | Effekte | Task |
+|---|---|---|---|
+| **Abheben** (Doppeltipp) | 1 T Hocke (fällt in den Abheb-Sprung, keine Verzögerung) → Stoss-Pose (Beine gestreckt nach unten) bis Sprung-Ende → Schweben | grosser Antriebsstoss nach unten aus beiden Füssen; am Boden Staubring | T-110, T-116, T-119 |
+| **Einklappen** (Flug → Segelabstieg) | 2 T Übergangspose (Arme öffnen) → Segeln | – | T-111 |
+| **Flug → Bodengang** (knapp über Boden) | Fallen-Pose bis Landung | – | T-110 |
+| **Auffangen** | 1 T „Fang“-Pose (Arme ruckartig aus) → Segeln | kleine Wolke an den Händen | T-111 |
+| **Ausklinken** | 1 T Smear nach oben → Flug-Pose passend zum Tempo | Antriebsstoss nach unten aus beiden Füssen | T-111, T-116 |
+| **Landung weich** (Aufprall < `HardLandSpeed`) | 2 T Stauch-Pose → Stehen/Laufen/Rutschen | Staub klein/mittel nach Aufprall-Tempo | T-109, T-112, T-119 |
+| **Landung hart** (Aufprall ≥ `HardLandSpeed`, z. B. aus Sturzflug) | Impact-Takt: tiefe Lande-Pose `ImpactHoldTicks` T gehalten → Rutschen | grosser Staubring + Impact-Burst (alle), Bild-Akzent (nur eigener) | T-112, T-119, T-121 |
+| **Schub** | 1 T Smear in Schubrichtung → Stoss-Pose (Körper gestreckt, Beine zurück) für die Schubdauer → Gleitflug | Stoss-Kette aus den Füssen: 3 Pulse (`BoostPulseTimes`), erster am grössten; Tempo-Streifen; Speedlines (eigener); FOV (T-013) | T-113, T-117, T-118 |
+| **Schub am Boden / im Segelabstieg** | wie oben, aber Körper bleibt aufrechter (Boden: Sprint-Lehne) | Stoss-Kette waagrecht; am Boden zusätzlich Staub | T-113, T-117, T-119 |
+| **Haken** | 1 T Smear in Haken-Richtung (Gliedmassen gedehnt) → 2 T Abfang-Pose → zurück | Nachbild-Streifen entlang des Wegs (2 T), kurzer Gegenstoss aus Hand/Fuss der Gegenseite | T-113, T-117 |
+| **Vollbremsung** | Brems-Pose: aufgerichtet, Beine und Hände nach vorn, solange gebremst wird → Stillstand: 1 T Halt | Gegenstösse nach vorn aus Händen und Füssen, Wolken nach vorn | T-114, T-120 |
+| **Kehre** | 2 T Dreh-Smear (Körper verwunden) → Pose der neuen Richtung | halbkreisförmiger Bogen-Streifen (2 T) | T-114, T-120 |
+
+**Übergangsregel:** Ein neues Manöver oder ein Zustandswechsel unterbricht jede laufende Pose sofort (harter Schnitt).
+Ein laufender Smear- oder Impact-Takt wird nur von einem neuen Smear/Impact unterbrochen. Effekte laufen nach einem
+Abbruch zu Ende, starten aber keine neuen Pulse.
+
+### Technik
+- **Prozedurale Posen:** Der Standard-`Animate`-Skript des Charakters wird abgeschaltet. Posen sind Daten
+  (`Poses.luau`: Gelenkname → Drehung in Grad, optional Versatz in Studs) und werden über `Motor6D.Transform`
+  gesetzt (jeden Frame die gehaltenen Werte schreiben, neu berechnen nur im Takt). Rumpf-Neigung über das
+  Wurzelgelenk – rein optisch, ändert die Physik nicht. Kein Animation-Asset, kein Upload.
+- **Rig:** R15 (mehr Gelenke für klare Posen, siehe AV-1). Pose-Tabellen müssen mit unterschiedlichen Avatar-
+  Proportionen funktionieren (nur Drehungen + kleine relative Versätze).
+- **Takt-Uhr:** eine gemeinsame Uhr (`src/client/Animation/PoseClock.luau`) für Posen und Effekte, damit alles im
+  selben Rhythmus springt.
+- **Ordner (Vorschlag, Patrick-Bereich):** `src/client/Animation/` (Posen), `src/client/Vfx/` (Effekte). Der
+  Signal-Kanal liegt in bereits eigenen Ordnern: `src/client/Movement/MovementSignals.luau`,
+  `src/server/Movement/MovementFxService.luau` (aus T-013, erweitert in T-108). `CLAUDE.md` wird dafür **nicht**
+  geändert – bitte in die Ownership-Tabelle übernehmen (AV-8).
+
+### Replikation (wie andere Spieler die Animation sehen)
+**Problem:** `Motor6D.Transform`, Gelenk-Änderungen und Attribute, die ein Client setzt, werden **nicht** zu anderen
+Spielern repliziert. Auch das lokale Attribut `MovementState` sieht nur der eigene Client. Repliziert wird nur die
+Physik des eigenen Charakters (Position, Drehung, Geschwindigkeit), weil der Spieler Network Owner ist.
+
+**Geprüfte Wege**
+| Weg | Vorteil | Nachteil |
+|---|---|---|
+| A: Client setzt Attribut | einfach | wird nicht repliziert – scheidet aus |
+| B: Meldung über Remote → Server-Attribut | eindeutig, auch Manöver; seit T-013 vorhanden (`MovementFxState` → Fx-Attribute) | jede Pose-Änderung über das Netz wäre zu viel: Verzögerung 2 × Ping, mehr Last |
+| C: Jeder Client leitet alles aus der Physik ab | kein Netzverkehr, keine zusätzliche Verzögerung | Zustand und Manöver nicht sicher erkennbar (Segeln vs. langsames Sinken, Schub vs. Sturz-Tempo, Haken vs. Treffer) |
+
+**Entscheidung (mit der Plan-Freigabe, Patrick 2026-12-17): Hybrid aus B und C.**
+1. **Fortlaufende Werte aus der Physik (C):** Jeder Client berechnet für jeden Charakter selbst Tempo, Waagrecht-/
+   Vertikaltempo, Kurvenrate und Bodenkontakt (kurzer Raycast im Takt) aus der replizierten Bewegung. Daraus
+   kommen Neigung, Lauf-Zyklus, Tempo-Stufen und Effekt-Stärke. Kostet kein Netz und ist so aktuell wie die Bewegung.
+2. **Zustand und Manöver als Signale (B) – über den vorhandenen Kanal aus T-013:** Der eigene Client meldet nur
+   **Wechsel** über das bestehende Remote `MovementFxState` (Zustandswechsel inkl. Unterzustand Sturzflug/Anbremsen,
+   Schub an/aus, Haken mit Richtung, Bremse an/aus, Kehre, Abheben, Einklappen, Ausklinken, Auffangen, Landung mit
+   Aufprall-Tempo). Das sind wenige pro Sekunde. `MovementFxService` prüft (Art aus Liste, Werte endlich und
+   begrenzt, Charakter lebt, Token-Bucket `FlightConfig.Effects.Net`) und setzt **alles als Attribut am Charakter**:
+   - **Zustände und Schalter** als Wert (`FxState`, `FxBoosting`, `FxBraking`), damit auch später beitretende oder
+     neu gestreamte Spieler den richtigen Stand sehen;
+   - **Ereignisse** als Server-Zeitstempel (`FxDashAt` + `FxDashDir`, `FxLandAt` + `FxLandSpeed`, `FxTakeoffAt` …);
+     Clients reagieren auf die Änderung.
+   Es gibt **kein** zweites Remote und keine Weiterleitung Server → Client per Remote (früherer Plan `MovementSignal`
+   / `MovementSignalRelay` verworfen am 2026-12-17, um nicht zwei Wege für dasselbe zu haben).
+3. **Eigener Spieler wartet nie:** Der eigene Client spielt alles sofort aus seinen lokalen Daten (`MovementState`,
+   Manöver-Module); das Signal ist nur für die anderen.
+4. **Sicherheit:** Die Signale sind reine Optik. Der Server nutzt sie **nicht** für Schaden, Prüfung oder Punkte
+   (T-012 bleibt zustandsunabhängig). Das Rate-Limit verhindert, dass ein manipulierter Client andere mit
+   Effekten überflutet.
+
+Warum nicht nur C: Ein Haken und ein Schub sehen in der Physik ähnlich aus (beides plötzliches Tempo), und Segeln
+ist von langsamem Sinken im Flug nicht zu unterscheiden. Warum nicht nur B: Neigung und Lauf-Zyklus würden mit
+Netzverzögerung und hohem Verkehr laufen, obwohl die Physik sie ohnehin liefert.
+
+### Zusammenspiel mit vorhandenem Code (Stand 2026-12-17)
+**T-013 (gemerged) bleibt die Grundlage.** FOV beim Schub und der Kanal bleiben; nur die Platzhalter-Optik wird ersetzt.
+| Datei / Teil aus T-013 | Task | Was passiert |
+|---|---|---|
+| Remote `MovementFxState` (`src/shared/Remotes.luau`) | T-108 | erweitert (mehr Arten, optionale Nutzdaten) |
+| `src/server/Movement/MovementFxService.luau` | T-108 | erweitert (Arten, Attribute, Teleport, Tod) |
+| `src/client/Movement/FlightEffects.luau` – Kanal-Teil (`Observe`, `IsActive`, Melden, Attribute lesen) | T-108 | zieht um nach `src/client/Movement/MovementSignals.luau` (neu) und wird erweitert |
+| `src/client/Movement/FlightEffects.luau` – Platzhalter `FlightBoostFx`/`FlightDashFx` | T-117 | ersetzt durch `src/client/Vfx/Effects/BoostDash.luau`, Datei gelöscht |
+| `FlightConfig.Effects.Assets/Boost/Dash/MaxVisibleDashSeconds` | T-117 | entfernt (neue Werte in `VfxConfig`) |
+| `FlightConfig.Effects.Net`, Attribute `FxBoosting`/`FxDashAt` | T-108 | bleiben, erweitert |
+| FOV (`FlightCamera.luau`, `CameraConfig`) | – | bleibt unverändert; Bildschirm-Speedlines (T-118) kommen dazu |
+
+**Server-Teleport und Korrektur (T-012, PR #65 offen).** `ServerTeleport` setzt den Zustand auf `Ground` und das Tempo
+auf 0. Das ist **keine Landung**: kein `Land`-Ereignis, keine Lande-/Impact-Pose, kein Staub, kein Abheb-Stoss. Der
+Server setzt dazu `FxTeleportAt`; der eigene Client erkennt es an `MovementCorrection`. Alle Posen werden hart
+zurückgesetzt (`PosePlayer.Reset()`), alle Effekte des Charakters sofort geleert – insbesondere entstehen keine
+Streifen/Trails quer über die Karte. Fremde Clients leiten Tempo aus `AssemblyLinearVelocity` ab, nicht aus der
+Positions-Differenz.
+
+**Tempo-Multiplikator (T-014, PR #66 offen; Quelle u. a. T-020, PR #67 offen).** Regel für die Optik:
+- Schwellen, die „schnell für diesen Spieler“ bedeuten, werden mit dem Multiplikator skaliert: Tempo-Stufen der
+  Flug-Neigung, Schwung-Pose (`MomentumPoseExcess`), Rutschen (`SlideSpeedFactor × Walk.Speed`), Tempo-Streifen
+  (`StreakMinSpeed`), Speedlines (`SpeedlineMinSpeed` und Intensität), Grösse der Fussstösse. Der Überschuss
+  (`excessSpeed`) ist immer relativ zum skalierten Grundtempo.
+- Absolut bleiben Aufprall-Schwellen (`HardLandSpeed`, `DustTiers`), Stillstand (`Brake.StopSpeed`) und alles, was nicht
+  vom Tempo abhängt (Takt, Effekt-Grössen von Schub/Haken/Kehre).
+- Es gibt **keinen** eigenen „verlangsamt“-Effekt; das Tragen zeigt Fabians Trage-Anzeige (T-029).
+- Fremde Clients lesen den Multiplikator aus dem Player-Attribut `FlightSpeedMultiplier` (vom Server gesetzt).
+
+**Touch, Controller, Querformat (T-008–T-010, gemerged).** Bildschirm-Effekte (Speedlines, Impact-Bildakzent) liegen
+unter Touch-Steuerung und HUD (`VfxConfig.ScreenDisplayOrder` 1) und fangen keine Eingabe ab. Touch-Geräte werden mit
+derselben Erkennung wie die Touch-Steuerung erkannt (Qualitätsstufe `Low`, AV-5). Manöver per Controller und
+Touch-Button erzeugen dieselben Signale wie die Tastatur.
+
+**Arena-Grenzen (T-011, gemerged).** Der Rückdruck in der Randzone ändert nur die Physik; Posen leiten sich daraus ab
+und dürfen dabei nicht flackern (T-110).
+
+### Performance- und Lesbarkeitsregeln
+- **Budget (Config):** höchstens `VfxConfig.Budget[Stufe].MaxActiveElements` sichtbare Effekt-Elemente pro Client
+  und `MaxPerCharacter` pro Charakter. Über dem Budget werden neue, unwichtige Effekte (Lagedüsen, Staub) weggelassen,
+  wichtige (Haken, Schub, Impact) verdrängen die ältesten.
+- **Qualitätsstufen** Hoch / Mittel / Niedrig, automatisch aus der Roblox-Grafikqualität; Touch-Geräte starten auf
+  „Niedrig“ (AV-5). Alle Effekt-Instanzen kommen aus einem Pool (kein `Instance.new` pro Puls).
+- **Distanz-LOD:** Posen anderer Spieler voll im Takt bis `FullRateDistance`, halber Takt bis `HalfRateDistance`,
+  darüber nur Grundpose pro Zustand. Effekte anderer nur bis `EffectsMaxDistance`, ab `ReducedDistance` mit weniger Fetzen.
+  Spieler ausserhalb des Kamerabilds: keine neuen Effekte, Pose nur bei Zustandswechsel.
+- **Lesbarkeit im Kampf:**
+  - Effekte dürfen Gegner nicht verdecken: maximale Grösse `MaxEffectSize` Studs, keine Effekte zwischen Kamera und
+    eigenem Charakter (eigene Antriebsstösse zeigen nach hinten/unten und sind halbtransparent, wenn die Kamera
+    näher als `OwnEffectFadeDistance` ist).
+  - Speedlines lassen eine freie Mittelzone (`InnerClearRadius`), in der später Fadenkreuz und Lock-on liegen.
+  - Bild-Akzente (Impact) höchstens alle `ImpactMinInterval` s, kein vollflächiger Weissblitz als Standard (AV-4).
+  - Antrieb und Smears tragen die **Teamfarbe**, Rauch/Staub sind neutral, Impact ist schwarz/weiss. Freund/Feind
+    soll am Effekt erkennbar sein, aber nicht nur an der Farbe: Teams unterscheiden sich zusätzlich über Helligkeit.
+    Die Effekte arbeiten nur mit „Team-Hauptton / Team-Hell / Team-Dunkel“ aus dem Team des Spielers; welches Team
+    welche Farbe hat, legt der Code **nicht** fest (offen, siehe F8/M5).
+  - Bildschirm-Effekte liegen unter Touch-Steuerung und HUD und fangen keine Eingabe ab (siehe „Zusammenspiel mit
+    vorhandenem Code“).
+- **Prüfwerte (T-122):** 8 Spieler mit allen Effekten: Skriptzeit von Animation + VFX zusammen ≤ `PerfBudgetMs`
+  (Start 1,5 ms pro Frame auf dem Studio-Client), Mobile-Emulator ohne Einbruch unter 30 FPS durch Effekte.
+
+### Startwerte (alle Tuning, Planner)
+`src/shared/Data/AnimationConfig.luau`
+| Wert | Start | Bemerkung |
+|---|---|---|
+| `PoseRate` | 12 Posen/s | Kern des Choppy-Looks; 8–24 testen |
+| `InbetweenCount` / `BigChangeAngle` | 0 / 60° | Zwischenpose nur bei grossem Wechsel (dann 1) |
+| `SmearHoldTicks` / `SmearStretch` | 1 T / 0,6 Studs Versatz in Bewegungsrichtung | |
+| `ImpactHoldTicks` | 2 T | |
+| `IdleSwapTime` / `HoverSwapTime` | 0,5 s / 0,4 s | |
+| `StrideLength` | 8 Studs pro Lauf-Zyklus (bei 16 Studs/s = 2 Zyklen/s) | |
+| `LeanSteps` | 0° / 35° / 70° bei < 20 / < 45 / ≥ 45 Studs/s (× Tempo-Multiplikator) | Vorneigung im Flug |
+| `MaxBankAngle` | 35° | Seitenneigung in Kurven |
+| `MomentumPoseExcess` | 10 Studs/s Überschuss (× Tempo-Multiplikator) | ab hier Pfeil-Pose |
+| `SlideSpeedFactor` | 1,5 × `Walk.Speed` (= 24 Studs/s; mit skaliertem `Walk.Speed`) | ab hier Rutsch-Pose |
+| `HardLandSpeed` | 70 Studs/s Aufprall-Tempo (absolut) | normaler Sprung (≈ 53) bleibt weich, Sturzflug (100) ist hart |
+| `FullRateDistance` / `HalfRateDistance` | 120 / 250 Studs | Pose-LOD |
+| `FlightConfig.Effects.Net.BucketSize` / `RefillPerSecond` | 12 / 10 pro Spieler (bisher 6 / 4 aus T-013) | Server-Rate-Limit des Kanals (T-108) |
+| `FlightConfig.Attributes.FxState` | `"FxState"` | Server-Attribut am Charakter (ersetzt das geplante `AnimState`) |
+
+`src/shared/Data/VfxConfig.luau`
+| Wert | Start | Bemerkung |
+|---|---|---|
+| `Budget.High/Medium/Low.MaxActiveElements` | 160 / 100 / 50 | sichtbare Elemente pro Client |
+| `Budget.High/Medium/Low.MaxPerCharacter` | 24 / 16 / 8 | |
+| `EffectsMaxDistance` / `ReducedDistance` | 300 / 150 Studs | |
+| `HoverPulseInterval` / `CruisePulseInterval` / `ClimbPulseInterval` | 0,4 / 0,3 / 0,2 s | Antriebsstösse |
+| `BoostPulseTimes` / `BoostPulseSizes` | 0 / 0,2 / 0,4 s; 3,0 / 2,0 / 2,0 Studs Länge | Stoss-Kette beim Schub |
+| `PuffLifeTicks` / `PuffFragments` / `PuffGrowPerTick` | 4 T / 3–5 / × 1,3 | Comic-Wolke |
+| `NeutralLight` / `NeutralShadow` | siehe STYLE.md | |
+| `DustTiers` | ≥ 20 / ≥ 50 / ≥ 70 Studs/s Aufprall → klein / mittel / gross | |
+| `SpeedlineCount` (Hoch/Niedrig) | 18 / 10 | |
+| `SpeedlineMinSpeed` | `Move.BaseSpeed` + 10 = 70 Studs/s (× Tempo-Multiplikator), oder Schub, oder Sturzflug | |
+| `InnerClearRadius` | 45 % der halben Bildschirmdiagonale | freie Mittelzone |
+| `StreakMinSpeed` | 70 Studs/s (× Tempo-Multiplikator) oder Schub | Tempo-Streifen (Welt) |
+| `ScreenDisplayOrder` | 1 | Bildschirm-Effekte unter Touch-Steuerung (2) und HUD (3–6) |
+| `AfterimageTicks` | 2 T | Haken-Nachbild |
+| `ImpactMinInterval` / `ImpactScreenHoldTicks` | 0,6 s / 2 T | |
+| `MaxEffectSize` | 10 Studs | |
+| `OwnEffectFadeDistance` | 8 Studs (Kamera → Effekt) | |
+| `PerfBudgetMs` | 1,5 ms pro Frame | Abnahme T-122 |
+
+### Offene Entscheidungen Animation & VFX
+Plan freigegeben (Patrick, 2026-12-17): Die Tasks T-107 bis T-123 setzen jeweils den **Vorschlag** um; alle Werte sind
+Daten und lassen sich ohne Logik-Änderung umstellen. Endgültig entschieden ist damit keiner der Punkte; sie bleiben
+offen, bis Patrick (bei AV-3/AV-9 zusammen mit Fabian) sie abhakt. AV-1 und AV-8 brauchen zusätzlich eine Handlung
+eines Menschen (Studio-Einstellung bzw. `CLAUDE.md`).
+- [ ] **AV-1 Rig-Typ.** *Vorschlag:* R15 erzwingen (Spieleinstellung, macht ein Mensch in Studio). R15 hat Ellbogen und
+      Knie, damit sehen Posen wie „Bein vorn, Arm gestreckt“ viel klarer aus. Alternative R6: blockiger, nur 6 Teile,
+      Posen wirken steifer, aber billiger. Beispiel: Die Pfeil-Pose im Sturzflug mit angelegten Unterarmen geht nur mit R15.
+- [ ] **AV-2 Avatar-Aussehen.** Sollen Spieler ihre eigenen Roblox-Avatare behalten oder alle einheitliche
+      Platzhalter-Körper bekommen, bis eigene Charaktere kommen? *Vorschlag:* eigene Avatare behalten, aber
+      Proportionen-Skalierung auf Standard. Beispiel: Ein sehr dünner Avatar verdeckt die Antriebsstösse weniger als ein
+      breiter – mit Standardgrösse sehen alle Effekte gleich aus.
+- [ ] **AV-3 Feste oder relative Teamfarben.** *Vorschlag:* fest (jedes Team hat immer seine eigene Farbe), so wie
+      Horte und Minimap. **Welches Team Blau und welches Orange bekommt, ist noch offen:** Der STYLE.md-Vorschlag sagt
+      Team A Blau / Team B Orange, M5 sagt Team A Orange / Team B Blau (siehe F8). Alternative: relativ (das eigene Team
+      sieht sich immer in derselben „eigenen“ Farbe, Gegner immer in der anderen) – leichter zu lesen, aber Horte
+      hätten dann für die zwei Teams verschiedene Farben. Beispiel: Bei „fest“ haben deine Stösse immer die Farbe
+      deines Teams, egal von wo du schaust; bei „relativ“ sind deine Stösse für dich immer in der „eigenen“ Farbe,
+      für den Gegner aber in seiner „Gegner“-Farbe. Die VFX-Tasks arbeiten nur mit „Team-Hauptton“ und legen keine
+      Zuordnung fest.
+- [ ] **AV-4 Bildschirm-Blitz beim Impact.** *Vorschlag:* Standard „sanft“ (kurzes Abdunkeln + Strich-Akzent, kein
+      Weissblitz), plus Schalter „Blitze aus“ (die Einstellungs-UI wäre ein Task bei Fabian). Beispiel: Wer fünfmal
+      schnell hintereinander hart landet, sieht wegen `ImpactMinInterval` höchstens alle 0,6 s einen Akzent.
+- [ ] **AV-5 Qualität auf Mobile.** *Vorschlag:* Touch-Geräte starten auf „Niedrig“ (halbe Effekte, 10 Speedlines).
+      Beispiel: Auf einem Handy siehst du beim Schub 1 statt 3 Pulse an weiter entfernten Gegnern.
+- [ ] **AV-6 Pose-Takt für andere Spieler.** *Vorschlag:* gleicher Takt (12/s) für alle, alle springen gleichzeitig.
+      Alternative: pro Charakter leicht versetzt, wirkt lebendiger, aber unruhiger. Beispiel: Vier schwebende
+      Gegner wippen entweder alle exakt gleichzeitig oder versetzt.
+- [ ] **AV-7 Laufen getaktet?** *Vorschlag:* ja, auch der Lauf-Zyklus springt im Takt. Alternative: Bodengang flüssig,
+      nur Flug getaktet. Beispiel: Beim Laufen mit 16 Studs/s wechseln die Beine 8-mal pro Sekunde die Pose statt gleitend.
+- [ ] **AV-8 Ownership neuer Ordner.** `src/client/Animation/` und `src/client/Vfx/` als Patrick-Bereich in `CLAUDE.md`
+      eintragen (macht ein Mensch). Der Signal-Kanal liegt in den bestehenden Patrick-Ordnern `src/client/Movement/`
+      und `src/server/Movement/` (der früher geplante `MovementSignalRelay` entfällt).
+- [ ] **AV-9 Teamfarbe im Code.** Fabians `MatchService` setzt `Team.TeamColor` als BrickColor (gerundet). *Vorschlag:*
+      Effekte lesen bis zur Bestätigung der Palette `Player.Team.TeamColor.Color`; danach eine gemeinsame Farbtabelle
+      in `src/shared/Data/` (Abstimmung mit Fabian, da seine Testarena heute Rot/Blau nutzt).
 
 ## Kristall-Modus
 Arbeitsname des Modus: **Kristallhatz**. Eigene Begriffe:
@@ -994,6 +1275,7 @@ Spieler mit dem letzten Treffer (Recherche). Danach `HudConfig.Scoreboard.ShowCo
       und Touch von Anfang an (Tasks T-008, T-009, T-010). Bitte bestätigen.
 - [x] Matchmaking: eigener Lobby-Place oder alles in einem Place für den Prototyp? **Entschieden (Fabian, 2026-12-15):**
       eigener Lobby-Place, siehe „UI & Menüs (entschieden, 2026-12-15)“.
+- [ ] Animation & VFX: AV-1 bis AV-9, siehe [Offene Entscheidungen Animation & VFX](#offene-entscheidungen-animation--vfx).
 
 ### Flug (neu, 2026-12-14)
 - [x] **F1 – Immer fliegen oder auch Boden?** **Entschieden (Patrick, 2026-12-14):** Laufen am Boden +
@@ -1023,7 +1305,10 @@ Spieler mit dem letzten Treffer (Recherche). Danach `HudConfig.Scoreboard.ShowCo
 - [ ] **F8 – Teamfarben und Palette** in `docs/design/STYLE.md` sind noch leer; die Asset-Briefs A-001/A-002
       brauchen sie, bevor der asset-designer startet. Ebenso Hort-Asset (A-004) und Minimap des
       Kristall-Modus. **Stand 2026-12-16:** Auch die Karten-Briefs A-006 bis A-011 warten darauf. Vorschlag
-      siehe M5.
+      siehe M5. **Achtung Widerspruch (2026-12-17):** Der Effekt-Plan (`STYLE.md`, „Vorschlag Teamfarben und
+      Effekt-Palette“, 2026-12-15) schlägt Team A **Blau** / Team B **Orange** vor, M5 umgekehrt Team A Orange /
+      Team B Blau. Beide Vorschläge sind sich einig über Blau gegen Orange; Patrick und Fabian legen nur die
+      Zuordnung fest und tragen sie in `STYLE.md` ein.
 
 ### Arena (neu, 2026-12-16)
 Die Tasks T-040 bis T-045 setzen jeweils den **Vorschlag** um. Alle Werte sind Daten in
@@ -1055,7 +1340,9 @@ Die Tasks T-040 bis T-045 setzen jeweils den **Vorschlag** um. Alle Werte sind D
       (gut unterscheidbar, auch bei Rot-Grün-Schwäche). Kristalle neutral in Magenta/Pink mit hellem Leuchten
       (darf keiner Teamfarbe ähneln, A-003). Umgebung entsättigt (Stein, Holz, helle Stoffe), gesättigte Farben
       nur für Teams, Kristalle und Horte. Bitte in `STYLE.md` eintragen. Danach ersetzt `Teams.luau` die
-      Platzhalter Rot/Blau (Teamnamen ebenfalls offen).
+      Platzhalter Rot/Blau (Teamnamen ebenfalls offen). **Widerspruch (2026-12-17):** Der STYLE.md-Vorschlag
+      „Vorschlag Teamfarben und Effekt-Palette“ (2026-12-15) ordnet umgekehrt zu: Team A Blau, Team B Orange (siehe F8).
+      Patrick und Fabian entscheiden die Zuordnung; die VFX-Tasks (T-115 ff.) sind davon unabhängig.
 - [ ] **M6 – Modulare Teile für spätere Modi.** *Vorschlag:* Die Karte besteht aus modus-neutralen Bausteinen
       (Insel, Pfeiler, Windtor, Leuchtfeuer, Mittelstück). Die Modus-Objekte (Spawn, Hort, Fundorte) bilden eine
       eigene Datenschicht. Für weitere Modi bauen wir jetzt **nichts** vor. *Alternative:* sofort ein
