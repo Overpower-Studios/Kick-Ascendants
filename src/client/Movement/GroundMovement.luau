@@ -346,7 +346,7 @@ function GroundMovement.Exit()
 	end
 	local currentHumanoid = humanoid
 	if currentHumanoid then
-		currentHumanoid.WalkSpeed = FlightConfig.Walk.Speed
+		currentHumanoid.WalkSpeed = SpeedScale.WalkSpeed()
 	end
 end
 

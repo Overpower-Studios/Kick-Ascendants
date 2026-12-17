@@ -1,6 +1,6 @@
 # T-014: Tempo-Modifikator (Server setzt, Client wendet an)
 
-- **Status:** in-arbeit
+- **Status:** review
 - **Owner:** Patrick
 - **Branch:** feature/T-014-tempo-modifikator
 - **Abhängig von:** T-012 (bringt T-102–T-106 mit)
@@ -82,7 +82,7 @@ Branch `feature/T-014-tempo-modifikator`, abgelegt von `feature/T-012-server-pla
 - `src/client/Movement/BrakeAndTurn.luau`: Bremsrate = skaliertes Grundtempo / `TimeToStop` (gleiche Bremszeit).
 - `src/client/Movement/GroundMovement.luau`: Lauftempo über `SpeedScale.WalkSpeed()`; die nie genutzte `SetSpeedMultiplier`-Schnittstelle aus T-105 ist entfernt (kein Aufrufer im Repo).
 - `src/client/Movement/FlightDebugOverlay.luau`: Zeile „Tempo-Faktor“, Label etwas höher.
-- `src/server/Movement/FlightValidator.luau`: Maximaltempo = `max(AbsoluteMaxSpeed x Multiplikator, Boden) x SpeedToleranceFactor`; Boden = unskalierte Segel-Sinkrate bzw. Sprung-Abfluggeschwindigkeit. Zusatztoleranz (`excessLimit`) und Schonfrist-Vergleich rechnen mit dem Wert pro Prüfung. Beim Senken gilt `SpeedModifier.TransitionTime` lang noch der alte Multiplikator (erneutes Senken startet die Frist neu), Erhöhung sofort.
+- `src/server/Movement/FlightValidator.luau`: Maximaltempo = `max(AbsoluteMaxSpeed x Multiplikator, Boden) x SpeedToleranceFactor`; Boden = unskalierte Segel-Sinkrate (Sprung-Boden in Runde 2 entfernt). Zusatztoleranz (`excessLimit`) und Schonfrist-Vergleich rechnen mit dem Wert pro Prüfung. Beim Senken gilt `SpeedModifier.TransitionTime` lang noch der alte Multiplikator (erneutes Senken startet die Frist neu), Erhöhung sofort.
 - `src/shared/Data/FlightConfig.luau` (**shared, im PR erwähnen**): neu `SpeedModifier.ClampDecay` (300 Studs/s²) und `SpeedModifier.TransitionTime` (1,5 s) samt Assert (Klemmen-Abbau bleibt unter dem Sprung-Zähler-Prüfwert, `TransitionTime` > Abbauzeit der Klemme + 2 x `CheckInterval`).
 - `src/server/init.server.luau`: eine Zeile `SpeedModifiers.start()`.
 
@@ -134,7 +134,7 @@ Vorbereitung: Rojo verbunden, Play (Studio), Debug-Overlay an (Zeile „Tempo-Fa
 ## Notizen für Planner
 - **Kriterium 10 angepasst:** Mit 0,5 und 150 Studs/s ist „Korrektur nach <= 1 s“ rechnerisch nicht zu halten (Budget-Modell, 3 Verstöße in Folge nach der 4. Probe: ca. 1,5 s). Auf „<= 2 s“ gesetzt; Schwelle ist Tuning (`ReplicationSlack`).
 - **`TransitionTime` statt `CheckInterval x 2`:** Siehe Entscheidungen; 1,5 s in `FlightConfig.SpeedModifier`.
-- **Validator-Boden:** Maximaltempo mindestens unskalierte Segel-Sinkrate bzw. Sprung-Abfluggeschwindigkeit (`sqrt(2 x Gravity x Walk.JumpHeight)` = 53), weil diese beim Modifikator gleich bleiben (bei 0,3 läge sonst die Sprung-Spitze über der Grenze). Über die Task-Vorgabe (nur Sinkrate) hinaus; kleine Ergänzung.
+- **Validator-Boden:** nur unskalierte Segel-Sinkrate (Sprung-Boden in Runde 2 entfernt, siehe Review W1).
 - **Shared-Änderung (im PR-Text erwähnen):** `src/shared/Data/FlightConfig.luau` (`SpeedModifier.ClampDecay`, `TransitionTime`, Assert). Außerdem eine Zeile in `src/server/init.server.luau` (`SpeedModifiers.start()`).
 - **Dokumentation T-105:** Dort steht noch `GroundMovement.SetSpeedMultiplier` als Schnittstelle für T-014; sie ist entfernt, der Bodengang liest `SpeedScale`. Nur Doku, kein Code betroffen.
 - **Debug-Tasten (`FlightDebugTools`)** setzen weiter absolute Test-Tempi (z. B. Schwung-Impuls 85/100): bei Multiplikator < 1 greift sofort die skalierte Klemme. Nicht skaliert, nur zum Testen gedacht.
@@ -188,3 +188,14 @@ Weitere Prüfpunkte (Auftrag):
 - K5 Doku T-105 (`docs/tasks/T-105-bodengang-schwung.md:77, 131`) nennt noch `SetSpeedMultiplier`. Bereits in den Planner-Notizen vermerkt; beim nächsten Planner-Durchgang nachziehen.
 
 Für die nächste Runde reichen W1 und W2 (K1 empfohlen, weil T-020 genau diesen Pfad nutzen wird). Danach Playtest nach der Prüfanleitung; ohne ihn bleiben die Kriterien 1, 2, 4, 9 und 12 offen.
+
+## Umsetzung Runde 2 (2026-12-17)
+Behoben nach Review Runde 1 (nur statisch geprüft, `rojo build` fehlerfrei, kein Studio-MCP, kein Playtest):
+- **W1:** `FlightValidator.maxPlausibleSpeedFor` nutzt als Boden nur noch `Descent.SinkSpeed` (unskaliert); Sprung-Boden entfernt. Rechnung bei 0,3: Grenze 150 x 0,3 x 1,25 = 56,25 Studs/s, Zusatztoleranz 56,25 x 0,4 + 10 = 32,5. Ehrlicher Sprung (Abflug 53,15 Studs/s, g = 196,2): Strecke im ersten 0,25-s-Probenintervall = 53,15 x 0,25 - 0,5 x 196,2 x 0,25² = 7,2 Studs (mittleres Tempo ca. 29), plus Laufen 4,8 x 0,25 = 1,2: rund 8,4 Studs, Budget 56,25 x 0,25 = 14,1. Kein Überschuss, keine Korrektur. Fall: Segelsinkrate 12 und Fall-Zuschlag nur auf die Abwärtskomponente bleiben unverändert.
+- **W2:** Pfad in der Nutzungsdoku (`SpeedModifiers.luau`) auf `ServerScriptService.Server.Movement.SpeedModifiers`; in Task/Prüfanleitung war er bereits korrekt (geprüft, kein weiterer falscher Pfad im Repo).
+- **K1:** `SpeedModifiers`: `removing`-Menge; `SetModifier` ignoriert Spieler im Abgang (`PlayerRemoving` setzt die Markierung vor dem Aufräumen), zusätzlich leert `task.defer` nach dem Abgang `sources` und `removing`. Kein Leak mehr, auch wenn ein späterer Handler noch `SetModifier` ruft.
+- **K2:** `Humanoid.WalkSpeed` in `GroundMovement` (Exit) und `MovementState.applyStartState` über `SpeedScale.WalkSpeed()`.
+- **K3:** Beide Abweichungen bestätigt (Orchestrator, 2026-12-17): Kriterium 10 "<= 2 s" statt "<= 1 s" und `SpeedModifier.TransitionTime` 1,5 s statt `CheckInterval x 2`.
+- **K4:** `FlightDebugTools` misst mit skalierten Zielwerten (`SpeedScale.WalkSpeed()`, `SpeedScale.BaseSpeed()`, Segel-Horizontaltempo x `SpeedScale.Get()`).
+- **K5:** `docs/tasks/T-105-bodengang-schwung.md` (Zeilen 77, 131): `SetSpeedMultiplier` als überholt gekennzeichnet.
+Geänderte Dateien: `src/server/Movement/FlightValidator.luau`, `src/server/Movement/SpeedModifiers.luau`, `src/client/Movement/GroundMovement.luau`, `src/client/Movement/MovementState.luau`, `src/client/Movement/FlightDebugTools.luau`, `docs/tasks/T-105-bodengang-schwung.md`, diese Task-Datei. Playtest-Kriterien weiterhin offen (Prüfanleitung).

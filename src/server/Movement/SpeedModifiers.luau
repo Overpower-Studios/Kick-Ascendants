@@ -2,7 +2,7 @@
 -- Tempo-Modifikator, Server-Seite (T-014): Spielmodi senken das Bewegungstempo eines Spielers serverseitig (z. B. Kristall-Tragen).
 --
 -- NUTZUNG (fuer Modi, z. B. Kristall-Modus T-020):
---   local SpeedModifiers = require(ServerScriptService.Movement.SpeedModifiers)
+--   local SpeedModifiers = require(ServerScriptService.Server.Movement.SpeedModifiers)
 --   SpeedModifiers.SetModifier(player, "CrystalCarry", CrystalMode.getSpeedMultiplier(carried)) -- bei jeder Aenderung
 --   SpeedModifiers.ClearModifier(player, "CrystalCarry")                                         -- Quelle entfernen
 -- Regeln:
@@ -24,6 +24,7 @@ local FlightConfig = require(ReplicatedStorage.Shared.Data.FlightConfig)
 local SpeedModifiers = {}
 
 local sources: { [Player]: { [string]: number } } = {}
+local removing: { [Player]: boolean } = {} -- Spieler im Abgang: SetModifier wird ignoriert (kein Leak)
 local started = false
 
 -- Produkt aller Quellen, geklemmt auf [MinMultiplier, 1].
@@ -44,7 +45,7 @@ end
 
 -- Setzt (oder ersetzt) die Quelle `sourceId` des Spielers. Gibt false bei ungueltigen Werten zurueck.
 function SpeedModifiers.SetModifier(player: Player, sourceId: string, multiplier: number): boolean
-	if player.Parent ~= Players then
+	if player.Parent ~= Players or removing[player] then
 		return false
 	end
 	if type(sourceId) ~= "string" or sourceId == "" then
@@ -87,7 +88,14 @@ function SpeedModifiers.start()
 	end
 	started = true
 	Players.PlayerRemoving:Connect(function(player: Player)
+		removing[player] = true
 		sources[player] = nil
+		-- Spaeter laufende PlayerRemoving-Handler anderer Module koennen SetModifier nicht mehr wirksam aufrufen (removing);
+		-- nach dem Abgang zusaetzlich leeren und die Markierung loesen.
+		task.defer(function()
+			sources[player] = nil
+			removing[player] = nil
+		end)
 	end)
 end
 

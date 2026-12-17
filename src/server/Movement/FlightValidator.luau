@@ -187,10 +187,10 @@ local function limitMultiplierFor(player: Player, state: PlayerState, now: numbe
 end
 
 -- Hoechste plausible Geschwindigkeit (Studs/s) bei Multiplikator `multiplier`: AbsoluteMaxSpeed x Multiplikator x Toleranz, mindestens
--- aber der UNSKALIERTE Boden aus Segel-Sinkrate und Sprung-Abfluggeschwindigkeit (beide bleiben beim Modifikator gleich).
+-- aber die UNSKALIERTE Segel-Sinkrate (bleibt beim Modifikator gleich). Kein Sprung-Boden: Das Budget misst die Strecke pro Probe,
+-- Sprung-Spitzen zaehlen nicht (bei 0,3: Grenze 56 Studs/s, mittleres Sprungtempo im ersten Intervall ca. 29).
 local function maxPlausibleSpeedFor(multiplier: number): number
-	local jumpSpeed = math.sqrt(2 * Workspace.Gravity * FlightConfig.Walk.JumpHeight)
-	local floorSpeed = math.max(FlightConfig.Descent.SinkSpeed, jumpSpeed)
+	local floorSpeed = FlightConfig.Descent.SinkSpeed
 	return math.max(FlightConfig.Momentum.AbsoluteMaxSpeed * multiplier, floorSpeed) * validation.SpeedToleranceFactor
 end
 
