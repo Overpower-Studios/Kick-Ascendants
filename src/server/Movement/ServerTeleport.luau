@@ -11,7 +11,10 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local FlightConfig = require(ReplicatedStorage.Shared.Data.FlightConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
+
+local COORDINATE_LIMIT = FlightConfig.Validation.CoordinateLimit
 
 export type Reason = "Teleport" | "Correction"
 
@@ -29,7 +32,12 @@ function ServerTeleport.teleport(player: Player, cframe: CFrame, reason: Reason?
 		return false
 	end
 	local position = cframe.Position
-	if position ~= position or math.abs(position.X) > 1e6 or math.abs(position.Y) > 1e6 or math.abs(position.Z) > 1e6 then
+	if
+		position ~= position
+		or math.abs(position.X) > COORDINATE_LIMIT
+		or math.abs(position.Y) > COORDINATE_LIMIT
+		or math.abs(position.Z) > COORDINATE_LIMIT
+	then
 		return false
 	end
 	local kind: Reason = reason or "Teleport"

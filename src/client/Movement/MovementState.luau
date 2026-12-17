@@ -47,6 +47,7 @@ local player = Players.LocalPlayer
 
 local state: State = FlightConfig.States.StartState
 local changedCallbacks: { ChangedCallback } = {}
+local correctionCallbacks: { () -> () } = {} -- Server-Korrektur/Versetzung (T-012): Schub/Haken verwerfen ihre laufenden Zustaende
 local stateProviders: { [string]: FlightController.TargetProvider } = {}
 local currentHumanoid: Humanoid? = nil
 local currentRoot: BasePart? = nil
@@ -342,6 +343,10 @@ local function onCorrection(cframe: CFrame, reason: string)
 		return
 	end
 	hop = nil
+	-- Laufender Schub/Haken (Merker, Auslauf, carry) endet mit der Korrektur, sonst wirkt ein Override danach weiter (Review K6).
+	for _, callback in table.clone(correctionCallbacks) do
+		task.spawn(callback)
+	end
 	if reason == "Teleport" then
 		FlightInput.SuppressAscendUntilRelease()
 		if not FlightController.SetActive(false, "Ground", nil, Vector3.zero) then
@@ -395,6 +400,18 @@ function MovementState.OnChanged(callback: ChangedCallback): () -> ()
 end
 
 -- Registriert den Ziel-Provider eines Zustands (siehe Kopfkommentar). Ersetzt einen vorhandenen Provider desselben Zustands.
+-- Rueckruf bei jeder Server-Korrektur/-Versetzung (MovementCorrection), vor dem Setzen der Position. Gibt eine Funktion zurueck,
+-- die den Rueckruf entfernt.
+function MovementState.OnCorrection(callback: () -> ()): () -> ()
+	table.insert(correctionCallbacks, callback)
+	return function()
+		local index = table.find(correctionCallbacks, callback)
+		if index then
+			table.remove(correctionCallbacks, index)
+		end
+	end
+end
+
 function MovementState.RegisterStateProvider(forState: State, provider: FlightController.TargetProvider)
 	stateProviders[forState] = provider
 end
