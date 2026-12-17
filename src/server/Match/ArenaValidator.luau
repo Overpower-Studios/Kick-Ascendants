@@ -10,7 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ArenaConfig = require(Shared.Data.ArenaConfig)
 local ArenaLayout = require(Shared.Data.Arenas.ArenaLayout)
-local RingGeometry = require(script.Parent.RingGeometry)
+local RingGeometry = require(Shared.Arena.RingGeometry)
 
 local CENTER_PIECE_TOLERANCE = 0.01 -- Studs; Mittelstück muss so genau auf der Mittelebene stehen
 local SYMMETRY_TOLERANCE = 0.001 -- Studs; Bounds-Symmetrie

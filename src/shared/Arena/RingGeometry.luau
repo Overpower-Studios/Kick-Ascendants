@@ -1,6 +1,6 @@
 --!strict
--- Berechnet die Quader-Segmente eines Windtors (T-043). Gemeinsam genutzt von ArenaBuilder (Bauen)
--- und ArenaValidator (Layout-Prüfung), damit beide dieselbe Geometrie sehen.
+-- Berechnet die Quader-Segmente eines Windtors (T-043). Gemeinsam genutzt von ArenaBuilder (Bauen),
+-- ArenaValidator (Layout-Prüfung) und Minimap (T-049), damit alle dieselbe Geometrie sehen.
 
 local ArenaLayout = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Data.Arenas.ArenaLayout)
 
@@ -165,6 +165,7 @@ export type Arc = {
 	YMax: number,
 	CutStart: boolean,
 	CutEnd: boolean,
+	IsWindowPiece: boolean, -- Stück unter/über einem Fenster
 }
 
 type Blocked = { From: number, To: number, Window: ArenaLayout.RingWindow? }
@@ -202,24 +203,72 @@ function RingGeometry.planRingArcs(ring: ArenaLayout.RingWall, plane: "X" | "Z",
 	for _, block in blocked do
 		assert(block.From >= cursor - tolerance, "Arena: Durchgänge in Ring " .. ring.Name .. " überlappen")
 		if block.From > cursor + tolerance then
-			table.insert(arcs, { From = cursor, To = block.From, YMin = bottomY, YMax = topY, CutStart = cursorIsCut, CutEnd = true })
+			table.insert(arcs, { From = cursor, To = block.From, YMin = bottomY, YMax = topY, CutStart = cursorIsCut, CutEnd = true, IsWindowPiece = false })
 		end
 		local window = block.Window
 		if window then
 			if window.YMin > bottomY then
-				table.insert(arcs, { From = block.From, To = block.To, YMin = bottomY, YMax = window.YMin, CutStart = false, CutEnd = false })
+				table.insert(arcs, { From = block.From, To = block.To, YMin = bottomY, YMax = window.YMin, CutStart = false, CutEnd = false, IsWindowPiece = true })
 			end
 			if window.YMax < topY then
-				table.insert(arcs, { From = block.From, To = block.To, YMin = window.YMax, YMax = topY, CutStart = false, CutEnd = false })
+				table.insert(arcs, { From = block.From, To = block.To, YMin = window.YMax, YMax = topY, CutStart = false, CutEnd = false, IsWindowPiece = true })
 			end
 		end
 		cursor = block.To
 		cursorIsCut = true
 	end
 	if high > cursor + tolerance then
-		table.insert(arcs, { From = cursor, To = high, YMin = bottomY, YMax = topY, CutStart = cursorIsCut, CutEnd = false })
+		table.insert(arcs, { From = cursor, To = high, YMin = bottomY, YMax = topY, CutStart = cursorIsCut, CutEnd = false, IsWindowPiece = false })
 	end
 	return arcs
+end
+
+export type WallPiece = {
+	Segment: Segment,
+	IsWindowPiece: boolean,
+	Stack: number, -- Anzahl Wandteile über demselben Winkelbereich (Fenster: Stück unten und oben = 2), sonst 1
+}
+
+-- Alle Wandteile eines Rings der Hälfte A (dieselben Segmente wie im ArenaBuilder).
+function RingGeometry.ringWallPieces(
+	ring: ArenaLayout.RingWall,
+	plane: "X" | "Z",
+	center: Vector3,
+	bottomY: number,
+	topY: number,
+	maxLength: number,
+	maxAngle: number
+): { WallPiece }
+	local pieces: { WallPiece } = {}
+	local arcs = RingGeometry.planRingArcs(ring, plane, bottomY, topY)
+	local stacks: { [string]: number } = {}
+	for _, arc in arcs do
+		local key = arc.From .. ":" .. arc.To
+		stacks[key] = (stacks[key] or 0) + 1
+	end
+	for _, arc in arcs do
+		local segments = RingGeometry.arcSegments({
+			Center = center,
+			Radius = ring.Radius,
+			Thickness = ring.Thickness,
+			AngleFrom = arc.From,
+			AngleTo = arc.To,
+			YMin = arc.YMin,
+			YMax = arc.YMax,
+			MaxLength = maxLength,
+			MaxAngle = maxAngle,
+			CutStart = arc.CutStart,
+			CutEnd = arc.CutEnd,
+		})
+		for _, segment in segments do
+			table.insert(pieces, {
+				Segment = segment,
+				IsWindowPiece = arc.IsWindowPiece,
+				Stack = stacks[arc.From .. ":" .. arc.To],
+			})
+		end
+	end
+	return pieces
 end
 
 -- Höhenstücke eines Riegels: Gesamthöhe minus die Durchlässe (Openings), von unten nach oben.

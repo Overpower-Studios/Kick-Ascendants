@@ -13,7 +13,10 @@ local Teams = game:GetService("Teams")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrystalData = require(Shared.Data.CrystalMode)
 local ActiveArena = require(Shared.Data.Arenas.Active)
+local ArenaLayout = require(Shared.Data.Arenas.ArenaLayout)
+local ArenaConfig = require(Shared.Data.ArenaConfig)
 local HudConfig = require(Shared.Data.HudConfig)
+local RingGeometry = require(Shared.Arena.RingGeometry)
 
 local TAG_CRYSTAL = "Crystal"
 local TAG_VAULT = "Vault"
@@ -64,8 +67,9 @@ local EMPTY_VAULT_TEXT_TRANSPARENCY = 0.35
 
 local Config = HudConfig.Minimap
 local SHAPES_NAME = "ArenaShapes"
-local SHAPE_ZINDEX = 1
-local SHAPES_CONTAINER_ZINDEX = 0 -- Container liegt unter allen Markern und dem Divider
+local MARKER_MIN_ZINDEX = 2 -- Marker und Divider liegen darueber (auch bei ZIndexBehavior.Global)
+local SHAPE_ZINDEX = 1 -- wie das Kartenpanel (Map, ZIndex 1): als Nachfahre ueber dem Hintergrund, unter den Markern
+local SHAPES_CONTAINER_ZINDEX = 1
 
 local Minimap = {}
 
@@ -75,6 +79,7 @@ type Shape = {
 	center: Vector3,
 	sizeX: number,
 	sizeZ: number,
+	rotation: number, -- Grad, im Uhrzeigersinn auf dem Bildschirm (Hälfte-A-Orientierung; Team-Drehung ändert sie nicht)
 }
 
 type Pool = {
@@ -140,11 +145,10 @@ local function finish(pool: Pool)
 	pool.used = 0
 end
 
--- Welt (X/Z) -> Position im Kartenrahmen (0..1). Oben = -Z, rechts = +X; bei `flipped` um 180 Grad gedreht.
--- `size` (px): geklemmte Marker bleiben vollstaendig innerhalb der Karte.
-local function toScale(position: Vector3, size: number): UDim2
-	local marginU = size / 2 / mapWidth
-	local marginV = size / 2 / mapHeight
+-- `sizeX`/`sizeY` (px, Rückfall `sizeX`): geklemmte Teile bleiben vollstaendig innerhalb der Karte, je Achse getrennt.
+local function toScale(position: Vector3, sizeX: number, sizeY: number?): UDim2
+	local marginU = sizeX / 2 / mapWidth
+	local marginV = (sizeY or sizeX) / 2 / mapHeight
 	local u = math.clamp((position.X - minX) / (maxX - minX), marginU, 1 - marginU)
 	local v = math.clamp((position.Z - minZ) / (maxZ - minZ), marginV, 1 - marginV)
 	if flipped then
@@ -162,6 +166,7 @@ local function makeFrame(kind: string, color: Color3, round: boolean): Frame
 	frame.BackgroundColor3 = color
 	frame.BorderSizePixel = 0
 	frame.Visible = false
+	frame.ZIndex = MARKER_MIN_ZINDEX
 	if round then
 		local corner = Instance.new("UICorner")
 		corner.CornerRadius = UDim.new(0.5, 0)
@@ -393,8 +398,118 @@ local function addShape(
 		corner.Parent = frame
 	end
 	frame.Parent = container
-	table.insert(shapes, { frame = frame, center = center, sizeX = sizeX, sizeZ = sizeZ })
+	table.insert(shapes, { frame = frame, center = center, sizeX = sizeX, sizeZ = sizeZ, rotation = 0 })
 	return frame
+end
+
+-- Mauerteil (Ringmauer, T-049): gedrehtes Rechteck. `sizeX` liegt entlang der lokalen X-Achse des Teils
+-- (`rotation`: Winkel dieser Achse in Grad auf dem Bildschirm), `sizeZ` quer dazu. Farbe/Transparenz aus der Config,
+-- nicht nach Hoehe abgestuft.
+local function addWall(
+	container: Frame,
+	name: string,
+	center: Vector3,
+	sizeX: number,
+	sizeZ: number,
+	rotation: number,
+	transparency: number
+)
+	local frame = Instance.new("Frame")
+	frame.Name = name
+	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+	frame.BackgroundColor3 = Config.WallColor
+	frame.BackgroundTransparency = transparency
+	frame.BorderSizePixel = 0
+	frame.ZIndex = SHAPE_ZINDEX
+	frame.Parent = container
+	table.insert(shapes, { frame = frame, center = center, sizeX = sizeX, sizeZ = sizeZ, rotation = rotation })
+end
+
+-- Teile, die auf derselben Stelle uebereinander liegen (Fenster: Stueck unten und oben), addieren ihre Deckkraft.
+-- Je Teil so viel Transparenz, dass der Stapel insgesamt `target` ergibt.
+local function stackedTransparency(target: number, stack: number): number
+	return target ^ (1 / math.max(stack, 1))
+end
+
+-- Mauerteil der Hälfte A (`mirrored` = false) oder dessen Spiegelbild (Hälfte B).
+local function addWallSegment(
+	container: Frame,
+	name: string,
+	segment: RingGeometry.Segment,
+	mirrored: boolean,
+	transparency: number
+)
+	local right = segment.CFrame.RightVector
+	local position = segment.CFrame.Position
+	if mirrored then
+		position = mirrorPosition(position)
+		right = mirrorPosition(right)
+	end
+	local rotation = math.deg(math.atan2(right.Z, right.X))
+	addWall(container, name, position, segment.Size.X, segment.Size.Z, rotation, transparency)
+end
+
+local function addRingWalls(container: Frame)
+	local floor = ActiveArena.Floor
+	local clearance = ActiveArena.CeilingClearance
+	if not floor or not clearance then
+		return
+	end
+	local bottomY = floor.TopY
+	local topY = ArenaConfig.MaxHeight + clearance
+	local maxLength = ActiveArena.SegmentMaxLength or ArenaLayout.DefaultSegmentMaxLength
+	local maxAngle = ActiveArena.SegmentMaxAngle or ArenaLayout.DefaultSegmentMaxAngle
+
+	for _, ring in ActiveArena.RingWalls or {} do
+		for _, piece in
+			RingGeometry.ringWallPieces(
+				ring,
+				ActiveArena.MirrorPlane,
+				ArenaConfig.Center,
+				bottomY,
+				topY,
+				maxLength,
+				maxAngle
+			)
+		do
+			local transparency = if piece.IsWindowPiece
+				then stackedTransparency(Config.WindowTransparency, piece.Stack)
+				else Config.WallTransparency
+			local name = if piece.IsWindowPiece then "WallWindow" else "Wall"
+			addWallSegment(container, name, piece.Segment, false, transparency)
+			addWallSegment(container, name, piece.Segment, true, transparency)
+		end
+	end
+
+	local function addSpoke(spoke: ArenaLayout.Spoke, onPlane: boolean)
+		local pieces = RingGeometry.spokeHeightPieces(spoke, bottomY, topY)
+		local hasOpening = spoke.Openings ~= nil and #spoke.Openings > 0
+		local transparency = if hasOpening
+			then stackedTransparency(Config.OpeningTransparency, #pieces)
+			else Config.WallTransparency
+		local name = if hasOpening then "SpokeGate" else "Spoke"
+		for _, piece in pieces do
+			local box = RingGeometry.spokeBox(
+				ArenaConfig.Center,
+				spoke.Angle,
+				spoke.RadiusFrom - RingGeometry.SpokeRingOverlap,
+				spoke.RadiusTo + RingGeometry.SpokeRingOverlap,
+				spoke.Thickness,
+				piece.YMin,
+				piece.YMax
+			)
+			addWallSegment(container, name, box, false, transparency)
+			if not onPlane then
+				addWallSegment(container, name, box, true, transparency)
+			end
+		end
+	end
+	for _, spoke in ActiveArena.Spokes or {} do
+		addSpoke(spoke, false)
+	end
+	for _, spoke in ActiveArena.CenterSpokes or {} do
+		addSpoke(spoke, true)
+	end
 end
 
 -- Groesse und Lage aller Umrisse (px). Aufruf bei Groessenaenderung und wenn `flipped` wechselt.
@@ -405,7 +520,11 @@ local function placeShapes()
 		local w = math.max(Config.MinShapePx, math.round(shape.sizeX / spanX * mapWidth))
 		local h = math.max(Config.MinShapePx, math.round(shape.sizeZ / spanZ * mapHeight))
 		shape.frame.Size = UDim2.fromOffset(w, h)
-		shape.frame.Position = toScale(shape.center, math.max(w, h))
+		shape.frame.Rotation = shape.rotation
+		-- achsenparallele Huelle des gedrehten Rechtecks klemmen
+		local r = math.rad(shape.rotation)
+		local cosR, sinR = math.abs(math.cos(r)), math.abs(math.sin(r))
+		shape.frame.Position = toScale(shape.center, w * cosR + h * sinR, w * sinR + h * cosR)
 	end
 	shapesFlipped = flipped
 end
@@ -418,8 +537,10 @@ local function buildShapes(container: Frame)
 		{ transform = mirrorPosition, team = ActiveArena.Teams.B },
 	}
 
-	local function addPillar(name: string, pillar: any, position: Vector3)
-		local platform = pillar.TopPlatformSize :: Vector3?
+	addRingWalls(container)
+
+	local function addPillar(name: string, pillar: ArenaLayout.Pillar, position: Vector3)
+		local platform = pillar.TopPlatformSize
 		local topY = pillar.Position.Y + pillar.Height
 		if platform and pillar.TopPlatformShape == "Cylinder" then
 			-- ein Kreis in Plattformgroesse (Achsturm)
@@ -568,6 +689,7 @@ local function buildGui()
 	divider.BackgroundColor3 = DIVIDER_COLOR
 	divider.BackgroundTransparency = 0.5
 	divider.BorderSizePixel = 0
+	divider.ZIndex = MARKER_MIN_ZINDEX
 	divider.Parent = frame
 
 	if Config.ShowArenaShapes then
