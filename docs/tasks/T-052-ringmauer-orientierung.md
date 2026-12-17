@@ -232,3 +232,62 @@ Keine Remotes oder Connections, `--!strict`, Werte in `Data/`, kein zusätzliche
 - Auf einem echten Handy durch alle drei Gänge fliegen: Streifenzahl im Flug erkennbar?
 - Zwei Spieler, je Team einer: stimmen die Farben aus beiden Sichten?
 - Stört das Leuchten der breiteren Streifen beim Kämpfen oder Sammeln?
+
+## Review Runde 2 (2026-12-17)
+Urteil: FREIGEGEBEN, mit Handtest auf einem echten Handy vor dem Merge
+
+Der Muss-Mangel ist behoben (2 / 7). Das Kriterium „Sichtbarkeit“ bleibt oben bewusst offen, bis der Handtest gemacht ist.
+
+### Aussengang nachgestellt
+Kamera Y 112 auf der Gangmitte (Radius 312), FOV 70, Blick waagrecht den Gang entlang zum Heimtor. Hälfte A hat x negativ, Hälfte B
+gespiegelt x positiv. Entfernung waagrecht zum nächsten / fernsten Streifen der nahen Torkante.
+
+- **Standort 1:** (∓282,8; 112; 131,9), Blick auf (∓311,2; 112; 21,8), 89 / 107 Studs
+- **Standort 2:** (∓293,2; 112; 106,7), Blick auf (∓311,2; 112; 21,8), 65 / 82 Studs
+
+| Anzeige | Grösse der Aufnahme | Standort 1 | Standort 2 |
+|---|---|---|---|
+| 1080p | 1920 x 1080 | A und B: 3 Streifen getrennt | nicht aufgenommen |
+| iPhone 16, Voreinstellung | 611 x 281 | A und B: auf einen Blick nicht lesbar, Lücken nur 1 bis 3 Pixel | B: 3 Streifen lesbar |
+| iPhone 16, Auflösung auf 2556 x 1179 gestellt | 1833 x 845 (gerendert 2437 x 1177) | A und B: 3 Streifen getrennt | A: klar lesbar |
+
+### Woher der Widerspruch kommt
+- **Aufnahmegrösse (Hauptgrund):** Die Voreinstellung zeichnet nur 733 x 391 Pixel und die Aufnahme verkleinert auf 611 x 281. Ein
+  iPhone 16 hat 2556 x 1179. Bei dieser Auflösung sind die Streifen getrennt.
+- **Andere Entfernungsangabe:** Die „rund 125 Studs“ aus Runde 1 waren schräg nach oben gemessen. Waagrecht sind es etwa 107. Das ist
+  praktisch derselbe Ort wie P5/P6 („90 Studs“, gemessen zum nächsten Streifen). Auch die 87 Studs aus Runde 1 galten der Torkante.
+- **Zu günstiges Urteil in Runde 1:** Auf der kleinen Aufnahme waren die drei Streifen erst in der Vergrösserung zu trennen. „Lesbar“
+  war dafür zu viel gesagt. Der Implementer hat das richtig gemeldet.
+- P6 ist auf 1080p nicht schlechter als P5: Auch in Hälfte B sind drei Streifen getrennt, der Kontrast zur hellen Wand ist nur geringer.
+
+### Entscheid zum Kriterium Sichtbarkeit
+- **1080p:** erfüllt.
+- **Handy:** In voller Auflösung technisch lesbar. Aber die drei Streifen sind an Standort 1 auf dem echten Display zusammen nur rund
+  1,5 mm breit (gerechnet), und Handys rendern oft mit weniger Pixeln. Ob man das im Flug erkennt, zeigt nur ein echtes Gerät.
+  Darum nicht abgehakt.
+- Kein weiterer Umbau in diesem Task: Breitere Streifen oder mehr Abstand helfen beim flachen Blick kaum noch und rücken weitere
+  Streifen aus der Sicht durch die Fensterflucht.
+- **Falls der Handtest scheitert:**
+  - In diesem Task möglich: zusätzliche Streifen auf der Stirnfläche der Toröffnung, aus denselben Teilen (kleine Erweiterung von
+    `ArenaMarkers`). In der Rechnung aus Runde 1 sank der unlesbare Anteil im Aussengang damit von 21 % auf 12 % (bei 2 / 5). Ganz
+    verschwindet er nicht.
+  - Erst mit A-013: ein Zeichen, das aus dem flachen Blick klar lesbar ist, etwa eine vorstehende Torlaibung.
+
+### Gegengeprüft mit 2 / 7
+- 18/18 Tore mit richtiger Anzahl und Farbe, Mitteltore weiss. 217 Teile, Eigenschaften wie gefordert.
+- 0 Überschneidungen, 0 schwebende Streifen. Validator ohne Meldung, Console nur mit den bekannten Meldungen.
+- Task-Datei und `Ringwall.luau` stimmen überein (2 / 7 / 0,5, Ringtöne 65/105/150/200).
+
+### Mängel
+**Muss:** keine.
+
+**Kann (nur Text in dieser Datei):**
+- „Ergebnis pro Kriterium“, Kernfeuer, und „Notizen für Planner“: Dort steht noch, aus der Hortkammer gebe es am Boden keine Sichtlinie.
+  Das ist überholt.
+- „Notizen für Planner“: Die Zeile zu T-023 (PlayerRemoving) gehört nicht in diesen Task.
+
+### Handtest vor dem Merge
+- **Echtes Handy, Querformat (entscheidet das offene Kriterium):** vom Spawn-Balkon aus in den Aussengang fliegen, beide Richtungen, und
+  zum Heimtor zurückschauen. Sind ab etwa 100 Studs drei Streifen zu erkennen, oder wirken sie wie einer? Dasselbe in Hälfte B.
+- Zwei Spieler, je Team einer: stimmen die Farben aus beiden Sichten?
+- Stört das Leuchten der breiteren Streifen beim Kämpfen oder Sammeln?
