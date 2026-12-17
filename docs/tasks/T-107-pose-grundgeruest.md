@@ -239,3 +239,71 @@ mit zwei Zeilen angebunden wird, ist eine sinnvolle Abweichung).
 
 **Für die Freigabe zusätzlich nötig:** ein Playtest durch einen Menschen nach der (korrigierten) Prüfanleitung; ohne
 ihn ist kein Kriterium belegt.
+
+### Review Runde 2 (2026-12-17)
+Urteil: **ÄNDERUNGEN NÖTIG** (Code ok; zwei Dokumentations-Mängel zur Physik-Entscheidung, Playtest weiterhin offen)
+
+Geprüft: `git diff e455d18..HEAD` (Runde-2-Änderungen) und `git diff origin/plan/animation-vfx...HEAD` (9 Dateien) auf
+neue Fehler. **Nur statisch** (kein Studio-MCP); `rojo build` fehlerfrei, kein Analyzer. Kein Remote, kein Servercode,
+keine deprecated APIs (`task.spawn`), keine Original-Namen. Scope unverändert ok.
+
+#### Runde-1-Mängel
+- **W1 behoben:** Kriterium und Schritt 6 stimmen mit den Daten (TestA 90° mit, TestB 50° ohne Zwischentakt), Umweg gestrichen.
+- **W2 behoben:** `_write` liest `joint.Transform` vor dem Schreiben gegen `_lastWritten`; Overlay zeigt „Fremde
+  Transform-Änderungen/s“. Logik korrekt (erster Frame ohne `last` zählt nicht, `Reset()` hält `_lastWritten` aktuell).
+- **W3 per Fallback gelöst, Code korrekt, Begründung teilweise falsch** (siehe W5/W6).
+  Anwendung der Limits geprüft: `clampRotation` begrenzt den **Gesamtwinkel** (Axis-Angle), nicht pro Achse – für die
+  physikalische Auslenkung von Torso/Kopf ist das die richtige Grösse (Neigung + Seitenneigung addieren sich vektoriell).
+  Begrenzt wird in `compose()` **nach** dem Aufmultiplizieren der Ebenen, also gilt das Limit für Pose × Ebenen.
+  One-Shot (über `compose`), `Reset()` (über `compose`) und Startwert sind erfasst; der Zwischentakt interpoliert
+  zwischen zwei bereits begrenzten Werten und bleibt damit innerhalb des Limits (Kugel um Identität mit Radius < 90° ist
+  konvex). Position (`pos`) wird nicht begrenzt (siehe K6). TestB (Waist 30°) bleibt unter 35°, löst also keine Warnung aus.
+- **W4 behoben:** `hardCut = true` für jeden Takt mit One-Shot inkl. End-Takt; `_oneShotEnded` entfernt. Rückkehr ist harter Schnitt.
+- **K1 behoben** (Timeouts, `InbetweenFactor` in `AnimationConfig`). **K2 behoben** (Getter-Übergabe, kein require-Kreis).
+  **K3 behoben** (Reset-Verhalten im Task verbindlich). **K5** weiterhin offen (macht ein Mensch / PR-Text).
+- **K4 behoben, Snapshot korrekt:** Generalisierte Iteration hält die Tabelle vom Schleifenbeginn fest; `refreshSnapshots()`
+  ersetzt nur die Variable. Abmelden im Rückruf → `active = false`, noch nicht iterierte Einträge werden übersprungen;
+  Anmelden im Rückruf → neuer Eintrag erst ab dem nächsten Takt (Frame-Hörer schon im selben Frame, weil `frameSnapshot`
+  nach der Takt-Schleife gelesen wird – unkritisch, schreibt die Startpose). Wiederanmelden derselben Funktion erzeugt
+  einen neuen Eintrag. `release()` beim letzten Abmelden trennt die Verbindung mitten im `step` – harmlos.
+  Reset-Testhilfe (Priorität `Default` 0) läuft vor dem PosePlayer-Takt (100): `Reset()` und Neutral im selben Takt, korrekt.
+
+#### Akzeptanzkriterien
+Alle **nicht prüfbar** (kein Playtest). Code-Pfade für jedes Kriterium plausibel (siehe Runde 1 und oben).
+Hinweis für den Playtest zu „Fremde Transform-Änderungen/s = 0“: Falls der Wert ≈ Framerate ist, obwohl die Gliedmassen
+sichtbar ruhig stehen, setzt vermutlich der Animator `Transform` jeden Frame zurück (vor PreSimulation, ohne sichtbare
+Folge); dann ist das Kriterium visuell erfüllt und der Zähler nur bedingt aussagekräftig – im Task notieren.
+
+#### Mängel
+**wichtig**
+- W5 Task-Datei „Runde 2 / W3“ + „Notizen für Planner“ – **Folge-Konflikt nicht klar festgehalten.** Die Limits
+  (`Root` 15°) machen geplante, bereits freigegebene Kriterien unerfüllbar: T-110 verlangt Wurzel-Vorneigung 35°/70° und
+  Seitenneigung bis 35° (`docs/tasks/T-110-posen-flug.md:44-49,62-63`), T-111 `Dive` 40 ±5° zur Waagrechten. Die
+  gewünschte flache Superhelden-Flughaltung (~80–90° am Wurzelgelenk) geht mit dem Fallback gar nicht. Der Task sagt
+  nur „eigener Task … **oder** die Limits bewusst anheben“ und steht im Umsetzungsteil, nicht als Planner-Notiz; T-110/
+  T-111 haben keine Abhängigkeit darauf, und GDD „Technik“ (`docs/design/GDD.md:558-559`, „Wurzelgelenk – rein optisch,
+  ändert die Physik nicht“) ist weiterhin falsch. Folge ohne Korrektur: T-110 wird umgesetzt und begrenzt still auf 15°
+  (nur eine einmalige Warnung). Vorschlag: In „Notizen für Planner“ verbindlich eintragen: „Vor T-110/T-111 ist ein
+  eigener Task ‚Physik-Körper unabhängig von Posen‘ nötig (Patrick will flache Flughaltung; Limit-Anheben ist dafür
+  keine Option). T-110/T-111 bekommen ihn als Abhängigkeit; GDD-Technik-Satz korrigieren.“ Das Anpassen von T-110/T-111
+  und GDD macht der Planner.
+- W6 Task-Datei „Runde 2 / W3“, Punkt (1) – **Begründung sachlich falsch:** `GroundMovement` setzt
+  `MaxForce = AssemblyMass × Walk.MaxForce` (`src/client/Movement/GroundMovement.luau:117,224,329`), also Kraft **pro Masse**
+  – die Beschleunigung bleibt bei kleinerer `AssemblyMass` gleich. `ApplyImpulse` (`FlightController.luau:830`,
+  `GroundMovement.luau:378`) setzt Geschwindigkeiten direkt, nicht massenabhängig; Knockback gibt es im Code noch nicht.
+  `Massless` würde die T-002/T-104-Werte also voraussichtlich **nicht** verändern. Die tragfähigen Gründe sind (2)
+  Kollisionsgruppe muss serverseitig registriert und für Accessories gesetzt werden und (3) nur die HRP-Kapsel trägt dann
+  Boden/Wand/Gegner-Kollision – plus „ohne Studio nicht verifizierbar“. Vorschlag: Punkt (1) korrigieren, damit der
+  Folge-Task nicht von einer unnötigen Neu-Messung ausgeht (Stichprobe W 60 ±2 reicht dort). Der Fallback selbst ist für
+  T-107 in Ordnung, da keine Testpose die Limits erreicht.
+
+**klein**
+- K6 `src/client/Animation/PosePlayer.luau:86-94` – `clampRotation` begrenzt nur die Drehung; ein `pos`-Versatz an
+  `Root`/`Waist`/`Neck` (z. B. Smear oder Ebene) verschiebt Torso/Kopf ungebremst. Vorschlag: Kommentar „Versatz an
+  Rumpf-Gelenken nicht erlaubt bzw. nicht begrenzt“ in `Poses.luau`/`AnimationConfig` oder Assert in `Poses.luau` (kein
+  `pos` an Rumpf-Gelenken).
+- K7 `src/client/Animation/PoseClock.luau:15` – `listener: any` umgeht `--!strict`; ok für zwei Signaturen, aber
+  Union `((number) -> ())` reicht für beide (Takt-Zähler bzw. dt sind beide `number`). Optional.
+
+**Für die Freigabe nötig:** W5 und W6 (nur Task-Text, kein Code), danach Playtest durch einen Menschen nach der
+Prüfanleitung (inkl. Stichprobe Flug mit TestB: W 60 ±2, kein Wackeln).
