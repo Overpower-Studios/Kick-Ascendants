@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 require(ReplicatedStorage.Shared.Remotes)
 require(script.Movement.MovementFxService).start()
 require(script.Movement.SpeedModifiers).start()
+require(script.Movement.CrystalCarrySpeed).start()
 
 local ArenaBuilder = require(script.Match.ArenaBuilder)
 local MatchService = require(script.Match.MatchService)

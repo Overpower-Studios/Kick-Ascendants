@@ -1,6 +1,6 @@
 # T-020: Trage-Slowdown (langsamer mit Kristallen)
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Patrick
 - **Branch:** feature/T-020-trage-slowdown
 - **Abhängig von:** T-014 (Tempo-Modifikator, `SpeedModifiers`), T-015, T-019
@@ -41,7 +41,7 @@ Messung mit dem Debug-Overlay (Tempo, Multiplikator) bzw. per 100-Studs-Strecke;
 - [ ] Mit 5 Kristallen: Multiplikator 0,85 innerhalb von 0,2 s; Grundtempo im Flug 51 ±1, Laufen 13,6 ±0,5 Studs/s.
 - [ ] Mit 10 Kristallen: Multiplikator 0,7; Grundtempo im Flug 42 ±1 Studs/s.
 - [ ] Mit 17 und mit 30 Kristallen: jeweils Multiplikator 0,5 (Untergrenze); Flug 30 ±2 Studs/s, der Spieler bleibt nie stehen.
-- [ ] Echt: In der Testarena eine Reihe aus 6 Kristallen durchfliegen → Multiplikator 0,82 (= 1 − 6 × 0,03).
+- [ ] Echt: In der aktiven Arena (Crosswind) eine Reihe aus 6 Kristallen (Hochbahn oder Tiefbahn) durchfliegen → Multiplikator 0,82 (= 1 − 6 × 0,03).
 - [ ] Nach Einlagern (Hort, Taste halten) oder Tod (`Health = 0`) ist `CarriedCrystals` = 0 und der Multiplikator
       innerhalb von 0,2 s wieder 1; nach dem Respawn und Abheben fliegt man mit 60 ±2.
 - [ ] Mehrfaches Ändern von `CarriedCrystals` wirkt nicht kumulativ: 0 → 10 → 0 → 10 ergibt beide Male 0,7.
@@ -64,7 +64,30 @@ In `src/shared/Data/CrystalMode.luau` (aus T-015, unverändert):
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+Geänderte Dateien:
+- `src/server/Movement/CrystalCarrySpeed.luau` (neu): beobachtet `CarriedCrystals` pro Spieler, ruft
+  `SpeedModifiers.SetModifier(player, "CrystalCarry", CrystalMode.getSpeedMultiplier(n))` (nicht-Zahl → 0);
+  Verbindungen werden bei `PlayerRemoving` getrennt.
+- `src/server/init.server.luau` (gemeinsam): eine Zeile `require(script.Movement.CrystalCarrySpeed).start()`.
+- Task: Kriterium „Testarena“ → aktive Arena (Crosswind; Reihen mit 6 Kristallen: Hochbahn, Tiefbahn).
+
+Werte-Check (statisch gegen `CrystalMode.luau`): `SlowdownPerCrystal` 0,03, `MinSpeedMultiplier` 0,5 – unverändert,
+Kriterien stimmen: 5 → 0,85; 10 → 0,7; 17 → 0,49 → 0,5; 30 → 0,5; 6 → 0,82; 5 + 0,8 → 0,68; Flug 60 × m = 51 / 42 / 30,
+Laufen 16 × 0,85 = 13,6. Untergrenze CrystalMode 0,5 liegt über der Klemme `SpeedModifier.MinMultiplier` 0,3 (FlightConfig):
+allein greift die Klemme nie, nur bei Kombination mit weiteren Quellen. Fabians Code setzt `CarriedCrystals` in
+`src/server/Modes/CrystalMode/` (CrystalField, CrystalDrops, DepositService, CrystalOutcome); dort keine Änderung.
+
+Getestet: **nur statisch** (kein Studio-MCP, kein Playtest). `rojo build` läuft fehlerfrei. Kein Akzeptanzkriterium
+im Playtest geprüft – alle Kriterien offen.
+
+Prüfanleitung für Reviewer/Playtest (Rojo verbunden, Debug-Overlay an):
+1. Server-Command-Bar: `game.Players:GetPlayers()[1]:SetAttribute("CarriedCrystals", 5)` → `FlightSpeedMultiplier` 0,85 binnen 0,2 s;
+   10 → 0,7; 17 und 30 → 0,5; 0 → 1. Reihenfolge 0 → 10 → 0 → 10 prüft Nicht-Kumulation.
+2. Zweite Quelle: `require(game.ServerScriptService.Movement.SpeedModifiers).SetModifier(player, "test", 0.8)` plus 5 Kristalle → 0,68.
+3. Echt: Hochbahn (6 Kristalle) durchfliegen → 0,82; Einlagern oder `Health = 0` → wieder 1.
+4. `MinSpeedMultiplier` lokal auf 0.6 → bei 30 Kristallen 0,6.
+5. Zweiter Studio-Client beitreten, Attribut 5 → 0,85. Client setzt `CarriedCrystals` lokal → Server-Multiplikator unverändert.
+6. Mit 20 Kristallen 1 Minute fliegen: keine `FlightValidator`-Warnung. Console ohne Errors/Warnings.
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->
