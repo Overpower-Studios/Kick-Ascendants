@@ -1,6 +1,6 @@
 # T-052: Orientierung im Labyrinth (Torzeichen, Ringtöne, Kernfeuer)
 
-- **Status:** review
+- **Status:** freigegeben
 - **Owner:** Fabian
 - **Branch:** feature/T-052-ringmauer-orientierung
 - **Abhängig von:** T-046
