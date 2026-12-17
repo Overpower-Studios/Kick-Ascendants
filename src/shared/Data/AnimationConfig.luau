@@ -20,6 +20,12 @@ export type AnimationConfig = {
 	SmearStretch: number,
 	ImpactHoldTicks: number,
 	NeutralPose: string,
+	InbetweenFactor: number,
+	RigWaitTimeout: number,
+	AnimateWaitTimeout: number,
+	AnimatorWaitTimeout: number,
+	TorsoJointMaxAngle: { [string]: number },
+	TickPriority: { Default: number, PosePlayer: number },
 	Debug: DebugConfig,
 }
 
@@ -31,6 +37,14 @@ local config: AnimationConfig = {
 	SmearStretch = 0.6, -- Studs; Versatz im Gelenk fuer den gedehnten Smear-Takt -- Tuning (P)
 	ImpactHoldTicks = 2, -- Takte; Haltedauer der Impact-Pose (genutzt ab T-112) -- Tuning (P)
 	NeutralPose = "Neutral", -- Name der Grundpose (Ziel von Reset())
+	InbetweenFactor = 0.5, -- Anteil der Strecke im Zwischentakt (0.5 = halbe Strecke) -- Tuning (P)
+	RigWaitTimeout = 10, -- s; Warten auf Humanoid/Fuesse beim Spawn
+	AnimateWaitTimeout = 3, -- s; Warten auf das Animate-Skript
+	AnimatorWaitTimeout = 3, -- s; Warten auf den Animator
+	-- Grad; maximale Drehung der Rumpf-Gelenke (Physik-Entscheidung T-107: Rumpf/Kopf haben Masse und Kollision, Posen duerfen
+	-- den Physik-Koerper nicht merklich veraendern). Groessere Winkel erst nach Massless/Kollisionsgruppe-Umbau (T-110/T-111).
+	TorsoJointMaxAngle = table.freeze({ Root = 15, Waist = 35, Neck = 45 }),
+	TickPriority = table.freeze({ Default = 0, PosePlayer = 100 }), -- Takt-Reihenfolge: niedrig zuerst; Zustandslogik vor PosePlayer
 	Debug = table.freeze({
 		Enabled = RunService:IsStudio(), -- bool; Debug-Tasten und Overlay-Zeilen, nur Studio
 		AutoCycleTestPoses = table.freeze({ "TestA", "TestB" }), -- Auto-Wechsel: pro Takt die naechste Pose (misst Pose-Updates/s)

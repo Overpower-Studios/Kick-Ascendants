@@ -54,9 +54,9 @@ noch als Daten hinzufügen.
 - [ ] Nach dem Spawn läuft keine Roblox-Standardanimation (W gedrückt: Beine bewegen sich nicht im Standard-Laufzyklus; `Animator:GetPlayingAnimationTracks()` ist leer).
 - [ ] Debug-Taste schaltet Neutral → TestA → TestB → TestSmear → Neutral; jede Pose ist sichtbar unterschiedlich und wechselt innerhalb von 1 Takt (≤ 0,09 s) vollständig.
 - [ ] Overlay „Pose-Updates/s“ zeigt bei `PoseRate = 12` einen Wert 12 ±1; mit `PoseRate = 6` (lokal, nicht committen) 6 ±1.
-- [ ] Zwischen zwei Takten ändert sich `Motor6D.Transform` der Gelenke nicht (Testhilfe: Debug-Ausgabe zählt Frames mit geändertem Transform pro Sekunde = Pose-Updates/s ±1).
+- [ ] Zwischen zwei Takten ändert sich `Motor6D.Transform` der Gelenke nicht (Testhilfe: Overlay zeigt „Frames mit neuem Transform/s“ = Pose-Updates/s ±1 und „Fremde Transform-Änderungen/s“ = 0; letzteres liest `Transform` vor dem Schreiben und vergleicht mit dem zuletzt geschriebenen Wert).
 - [ ] Die Position des Charakters bewegt sich beim Fliegen weiter flüssig (HumanoidRootPart-CFrame ändert sich in jedem Frame); nur die Gliedmassen springen.
-- [ ] Mit `InbetweenCount = 1`: Wechsel Neutral → TestB zeigt genau einen Zwischentakt; Wechsel Neutral → TestA (Unterschied < `BigChangeAngle`) keinen.
+- [ ] Mit `InbetweenCount = 1`: Wechsel Neutral → TestA (90° > `BigChangeAngle` 60) zeigt genau einen Zwischentakt; Wechsel Neutral → TestB (max. 50° < `BigChangeAngle`) keinen.
 - [ ] Flugsteuerung und Messwerte aus T-002/T-104 unverändert (Stichprobe: W 60 ±2 Studs/s); Posen ändern weder Tempo noch Kollision.
 - [ ] Debug-Testhilfe ruft während `TestSmear` (als One-Shot) `Reset()` auf: spätestens im nächsten Takt (≤ 0,09 s) `Neutral`, kein Zwischentakt, der One-Shot setzt danach nicht wieder ein.
 - [ ] 10× Respawn: genau ein aktives PosePlayer-Objekt, Pose-Updates/s weiter 12 ±1, keine wachsende Anzahl Verbindungen (Debug-Zähler).
@@ -78,6 +78,8 @@ In `src/shared/Data/AnimationConfig.luau`:
 **Stand:** statisch umgesetzt, NICHT im Playtest geprüft (kein Studio-MCP; `rojo build` läuft fehlerfrei, kein Luau-Analyzer
 verfügbar). Alle Akzeptanzkriterien sind **ungeprüft** und müssen von einem Menschen/Reviewer nach der Anleitung unten
 geprüft werden.
+
+**Runde 2 (Review-Mängel W1-W4, K1-K4):** statisch behoben, weiterhin NICHT im Playtest geprüft (kein Studio-MCP, `rojo build` fehlerfrei). Siehe Abschnitt „Runde 2“ unten.
 
 **Geänderte Dateien**
 - neu `src/client/Animation/init.luau` (Rig vorbereiten, ein PosePlayer pro Charakter, `Start()`, `GetLocalPlayer()`)
@@ -116,7 +118,7 @@ geprüft werden.
 3. Numpad `.` mehrfach: Neutral → TestA (Arme waagrecht) → TestB (Rumpf vorgeneigt, Bein vorn) → TestSmear (rechter Arm waagrecht und länger) → Neutral. Jede Pose wechselt hart innerhalb eines Takts (≤ 0,09 s). **Vorzeichen der Achsen sind nur berechnet, nicht gesehen:** falls ein Arm/Bein in die falsche Richtung geht, in `Poses.luau` das Vorzeichen umdrehen und notieren.
 4. Numpad `+` (Auto-Wechsel an): Overlay „Pose-Updates/s“ = 12 ±1 und „Frames mit neuem Transform/s“ = 12 ±1. Dann `AnimationConfig.PoseRate = 6` lokal (nicht committen): 6 ±1 beide Werte. Wieder auf 12 zurück, Numpad `+` aus.
 5. Flug (Doppeltipp Leertaste, W): Charakter-Position gleitet flüssig, nur Gliedmassen springen (bei Auto-Wechsel sichtbar). Boost/Messwerte (Numpad 4, W): 60 ±2 Studs/s wie in T-002/T-104.
-6. Zwischentakt: `InbetweenCount = 1` lokal setzen, Numpad `.` bis TestB (Neutral → TestB: genau ein Zwischenbild mit halber Neigung, ~83 ms), TestB → TestSmear/Neutral prüfen; Neutral → TestA (Unterschied 90° > 60° → hat Zwischentakt! Zum Test ohne Zwischentakt `BigChangeAngle = 100` lokal setzen, dann Neutral → TestA ohne Zwischentakt). Wieder zurücksetzen, nicht committen.
+6. Zwischentakt: `InbetweenCount = 1` lokal setzen (nicht committen). Numpad `.` bis TestA: Neutral → TestA (90° > 60°) zeigt genau ein Zwischenbild (Arme halb, ~83 ms); Neutral → TestB (max. 50° < 60°) kein Zwischenbild; TestSmear → Neutral und One-Shot-Rückkehr (Schritt 7) immer hart. Danach wieder auf 0.
 7. Reset-Test: Numpad `-`: TestSmear erscheint und ist nach ≤ 2 Takten (ResetTestDelayTicks 1 + ≤ 1 Takt) hart Neutral, kein Zwischenbild, TestSmear kommt nicht wieder (6 Takte würden sonst sichtbar sein).
 8. Respawn: 10× zurücksetzen (Charakter `Humanoid.Health = 0` oder Reset-Button). Overlay: „PosePlayer aktiv: 1“, „Takt-Rückrufe“ und „Rig-Verbindungen“ bleiben konstant (kein Wachstum), Pose-Updates/s weiter 12 ±1 (Auto-Wechsel an).
 9. Console am Ende auf Errors/Warnings prüfen.
@@ -132,6 +134,16 @@ geprüft werden.
 - Reset im One-Shot: ungeprüft (Schritt 7)
 - 10× Respawn: ungeprüft (Schritt 8)
 - Console: ungeprüft; `rojo build` fehlerfrei
+
+### Runde 2 (Antwort auf Review Runde 1)
+- **W1:** Kriterium und Prüfanleitung Schritt 6 an die Daten angepasst (Neutral → TestA mit Zwischentakt, Neutral → TestB ohne); der `BigChangeAngle = 100`-Umweg ist gestrichen.
+- **W2:** `PosePlayer._write` liest vor dem Schreiben `joint.Transform` und vergleicht mit dem zuletzt geschriebenen Wert; Zähler `foreignFrames` (Overlay „Fremde Transform-Änderungen/s“, soll 0 sein) neben „Frames mit neuem Transform/s“.
+- **W3 – Physik-Entscheidung:** Der Orchestrator wollte den Weg „Rumpf-/Kopf-/Gliedmassen-Teile `Massless` + eigene Kollisionsgruppe, nur der HumanoidRootPart kollidiert“ geprüft haben. Ergebnis: **in T-107 nicht umgesetzt**, weil ohne Studio nicht verifizierbar und riskant: (1) `Massless` ändert `AssemblyMass` und damit alle massenabhängigen Werte (`GroundMovement`: `MaxForce = AssemblyMass x Walk.MaxForce`, Humanoid-Bodenhalt, später Knockback-Impulse); die in T-002/T-104 gemessenen und abgestimmten Flug-/Laufwerte müssten neu gemessen werden. (2) Bei R15 steuert der Humanoid `CanCollide` von Torso/Head selbst, also nur über eine Kollisionsgruppe lösbar; diese müsste der Server registrieren (`PhysicsService:RegisterCollisionGroup`) und beim `CharacterAdded` (und für Accessories/Tools per `DescendantAdded`) setzen, sonst weicht Server- und Client-Physik ab. (3) Der HRP (2×2×1) allein trägt Bodenkontakt, Wände und Gegner-Kollision; Kopf/Arme verlieren Kollision (Kick-Treffer per Overlap/Raycast bleiben möglich, `Touched` zwischen nicht kollidierenden Gruppen feuert aber nicht). Geprüft ohne Befund: `Descent`/`FlightCamera` filtern per `Exclude` auf den Charakter, Kristall-Pickup ist serverseitig distanzbasiert auf der HRP-Position (kein `Touched`), Arena-Kollision wirkt über den HRP. **Umgesetzt stattdessen (Fallback):** `AnimationConfig.TorsoJointMaxAngle` (`Root` 15°, `Waist` 35°, `Neck` 45°); `compose()` begrenzt die Drehung dieser Gelenke, einmalige Warnung beim Begrenzen. TestB (Waist 30°) bleibt unberührt. **Vorgabe für T-110/T-111:** Posen mit grösseren Rumpf-Winkeln (Sturzflug, Wurzelgelenk 90°) erst nach einem eigenen Task „Physik-Körper unabhängig von Posen“ (Massless + Kollisionsgruppe, Flugwerte neu messen, Server-Registrierung unter `src/server/Movement/`), oder die Limits bewusst anheben und im Playtest „Flug mit Pose, W 60 ±2, kein Wackeln“ prüfen. Kommentar in `PosePlayer.luau` korrigiert.
+- **W4:** Rückkehr aus One-Shot ist jetzt ein harter Schnitt im selben Takt (`_oneShotEnded` entfernt).
+- **K1:** Timeouts in `AnimationConfig` (`RigWaitTimeout`, `AnimateWaitTimeout`, `AnimatorWaitTimeout`), Zwischentakt-Anteil `InbetweenFactor` (0.5).
+- **K2:** require-Kreis aufgelöst: `Animation.Start()` übergibt `GetLocalPlayer`/`GetRigConnectionCount` als Funktionen an `AnimationDebug.Start(...)`.
+- **K3:** `Reset()`-Verhalten (verbindlich für T-108 ff.): setzt Grundpose auf `Neutral`, bricht One-Shot und Zwischentakt ab, **leert alle Ebenen**, schreibt sofort. Zustands-/Neigungslogik muss danach Pose und Ebenen neu setzen (z. B. im nächsten Takt).
+- **K4:** Feste Takt-Reihenfolge: `PoseClock.OnTick(listener, priority?)`, aufsteigend nach `AnimationConfig.TickPriority` (`Default` 0, `PosePlayer` 100), bei gleicher Priorität Anmelde-Reihenfolge. Zustandslogik, die im Takt eine Pose setzt, läuft so vor dem PosePlayer-Takt desselben Takts.
 
 ## Notizen für Planner
 - **Ownership:** `src/client/Animation/` (und später `src/client/Vfx/`) fehlt noch in der Ownership-Liste in CLAUDE.md (macht ein Mensch).

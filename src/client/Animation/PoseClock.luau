@@ -2,6 +2,8 @@
 -- Takt-Uhr der Posen (T-107). Eine einzige PreSimulation-Verbindung (laeuft nur, solange jemand zuhoert).
 -- Pro Frame: erst Takt-Rueckrufe (hoechstens einer pro Frame), dann Frame-Rueckrufe. So steht fest, dass die Posen
 -- im Frame eines Takts neu berechnet UND im selben Frame geschrieben werden. PreSimulation laeuft nach dem Animator-Schritt.
+-- Reihenfolge der Takt-Hoerer ist fest: aufsteigend nach Prioritaet (AnimationConfig.TickPriority), bei gleicher Prioritaet
+-- nach Anmelde-Reihenfolge. Zustandslogik (setzt im Takt eine Pose) laeuft damit vor dem PosePlayer-Takt desselben Takts.
 -- Wird spaeter auch von src/client/Vfx/ benutzt (OnTick).
 
 local RunService = game:GetService("RunService")
@@ -10,8 +12,13 @@ local AnimationConfig = require(game:GetService("ReplicatedStorage").Shared.Data
 
 local PoseClock = {}
 
-local tickListeners: { [number]: (tickCount: number) -> () } = {}
-local frameListeners: { [number]: (dt: number) -> () } = {}
+type Entry = { id: number, priority: number, listener: any, active: boolean }
+
+local tickEntries: { Entry } = {}
+local frameEntries: { Entry } = {}
+-- Schnappschuss zum Iterieren: Abmelden waehrend eines Rueckrufs veraendert die laufende Schleife nicht.
+local tickSnapshot: { Entry } = {}
+local frameSnapshot: { Entry } = {}
 local listenerCount = 0
 local nextId = 0
 local accumulator = 0
@@ -27,12 +34,16 @@ local function step(dt: number)
 			accumulator = 0 -- Rueckstand verwerfen (Hitch), nie mehrere Takte nachholen
 		end
 		tickCount += 1
-		for _, listener in tickListeners do
-			listener(tickCount)
+		for _, entry in tickSnapshot do
+			if entry.active then
+				entry.listener(tickCount)
+			end
 		end
 	end
-	for _, listener in frameListeners do
-		listener(dt)
+	for _, entry in frameSnapshot do
+		if entry.active then
+			entry.listener(dt)
+		end
 	end
 end
 
@@ -56,29 +67,45 @@ local function acquire()
 	end
 end
 
-local function add(registry: { [number]: any }, listener: any): () -> ()
+local function refreshSnapshots()
+	tickSnapshot = table.clone(tickEntries)
+	frameSnapshot = table.clone(frameEntries)
+end
+
+local function add(registry: { Entry }, listener: any, priority: number): () -> ()
 	nextId += 1
-	local id = nextId
-	registry[id] = listener
+	local entry: Entry = { id = nextId, priority = priority, listener = listener, active = true }
+	table.insert(registry, entry)
+	table.sort(registry, function(a, b)
+		if a.priority ~= b.priority then
+			return a.priority < b.priority
+		end
+		return a.id < b.id
+	end)
+	refreshSnapshots()
 	acquire()
-	local active = true
 	return function()
-		if active then
-			active = false
-			registry[id] = nil
+		if entry.active then
+			entry.active = false
+			local index = table.find(registry, entry)
+			if index then
+				table.remove(registry, index)
+			end
+			refreshSnapshots()
 			release()
 		end
 	end
 end
 
--- Meldet sich fuer jeden Takt an. Rueckgabe: Funktion zum Abmelden.
-function PoseClock.OnTick(listener: (tickCount: number) -> ()): () -> ()
-	return add(tickListeners, listener)
+-- Meldet sich fuer jeden Takt an. priority (Standard AnimationConfig.TickPriority.Default): niedrigere Werte laufen im
+-- selben Takt zuerst; gleiche Prioritaet = Anmelde-Reihenfolge. Rueckgabe: Funktion zum Abmelden.
+function PoseClock.OnTick(listener: (tickCount: number) -> (), priority: number?): () -> ()
+	return add(tickEntries, listener, priority or AnimationConfig.TickPriority.Default)
 end
 
--- Meldet sich fuer jeden Frame an (nach den Takt-Rueckrufen desselben Frames). Rueckgabe: Funktion zum Abmelden.
+-- Meldet sich fuer jeden Frame an (nach den Takt-Rueckrufen desselben Frames, Reihenfolge = Anmeldung). Rueckgabe: Funktion zum Abmelden.
 function PoseClock.OnFrame(listener: (dt: number) -> ()): () -> ()
-	return add(frameListeners, listener)
+	return add(frameEntries, listener, AnimationConfig.TickPriority.Default)
 end
 
 function PoseClock.GetTickCount(): number

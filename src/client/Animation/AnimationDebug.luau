@@ -29,10 +29,18 @@ local lastRecomputes = 0
 local lastChanged = 0
 local tickRate = 0
 local changedRate = 0
+local foreignRate = 0
+local lastForeign = 0
+
+local getLocalPlayer: () -> PosePlayer.PosePlayer? = function()
+	return nil
+end
+local getRigConnectionCount: () -> number = function()
+	return 0
+end
 
 local function localPlayer(): PosePlayer.PosePlayer?
-	-- Erst hier (nicht oben), weil Animation/init.luau dieses Modul in Start() laedt.
-	return require(script.Parent).GetLocalPlayer()
+	return getLocalPlayer()
 end
 
 local function stopAuto()
@@ -106,23 +114,29 @@ local function overlayText(): string
 		tickRate = (stats.recomputes - lastRecomputes) / elapsed
 		changedRate = (stats.changedFrames - lastChanged) / elapsed
 		lastRecomputes = stats.recomputes
+		foreignRate = (stats.foreignFrames - lastForeign) / elapsed
+		lastForeign = stats.foreignFrames
 		lastChanged = stats.changedFrames
 		rateWindowStart = now
 	end
 	local posePlayer = localPlayer()
 	local shown = if posePlayer then posePlayer:GetShownPose() else "-"
 	return string.format(
-		"Pose: %s | Pose-Updates/s: %.1f | Frames mit neuem Transform/s: %.1f\nPosePlayer aktiv: %d | Takt-Rueckrufe: %d | Rig-Verbindungen: %d",
+		"Pose: %s | Pose-Updates/s: %.1f | Frames mit neuem Transform/s: %.1f | Fremde Transform-Aenderungen/s (soll 0): %.1f\nPosePlayer aktiv: %d | Takt-Rueckrufe: %d | Rig-Verbindungen: %d",
 		shown,
 		tickRate,
 		changedRate,
+		foreignRate,
 		stats.active,
 		PoseClock.GetListenerCount(),
-		require(script.Parent).GetRigConnectionCount()
+		getRigConnectionCount()
 	)
 end
 
-function AnimationDebug.Start()
+-- Die Zugriffe kommen als Funktionen von Animation/init.luau (kein require-Kreis init <-> AnimationDebug).
+function AnimationDebug.Start(localPlayerGetter: () -> PosePlayer.PosePlayer?, rigConnectionCounter: () -> number)
+	getLocalPlayer = localPlayerGetter
+	getRigConnectionCount = rigConnectionCounter
 	if started or not AnimationConfig.Debug.Enabled or not FlightConfig.Debug.ShowOverlay then
 		return
 	end

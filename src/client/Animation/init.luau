@@ -5,6 +5,7 @@
 
 local Players = game:GetService("Players")
 
+local AnimationConfig = require(game:GetService("ReplicatedStorage").Shared.Data.AnimationConfig)
 local PosePlayer = require(script.PosePlayer)
 
 local player = Players.LocalPlayer
@@ -38,7 +39,7 @@ local function setupCharacter(character: Model)
 	currentCharacter = character
 
 	task.spawn(function()
-		local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
+		local humanoid = character:WaitForChild("Humanoid", AnimationConfig.RigWaitTimeout) :: Humanoid?
 		if humanoid == nil or generation ~= myGeneration then
 			return
 		end
@@ -50,13 +51,13 @@ local function setupCharacter(character: Model)
 			return
 		end
 		-- R15 ist vollstaendig geladen, sobald die Fuesse da sind.
-		character:WaitForChild("RightFoot", 10)
-		character:WaitForChild("LeftFoot", 10)
+		character:WaitForChild("RightFoot", AnimationConfig.RigWaitTimeout)
+		character:WaitForChild("LeftFoot", AnimationConfig.RigWaitTimeout)
 		if generation ~= myGeneration then
 			return
 		end
 
-		local animate = character:FindFirstChild("Animate") or character:WaitForChild("Animate", 3)
+		local animate = character:FindFirstChild("Animate") or character:WaitForChild("Animate", AnimationConfig.AnimateWaitTimeout)
 		if animate and animate:IsA("LuaSourceContainer") then
 			if animate:IsA("LocalScript") then
 				animate.Disabled = true
@@ -67,7 +68,7 @@ local function setupCharacter(character: Model)
 			return
 		end
 
-		local animator = humanoid:FindFirstChildOfClass("Animator") or humanoid:WaitForChild("Animator", 3)
+		local animator = humanoid:FindFirstChildOfClass("Animator") or humanoid:WaitForChild("Animator", AnimationConfig.AnimatorWaitTimeout)
 		if animator and animator:IsA("Animator") then
 			for _, track in animator:GetPlayingAnimationTracks() do
 				track:Stop(0)
@@ -102,7 +103,7 @@ function Animation.Start()
 	if player.Character then
 		setupCharacter(player.Character)
 	end
-	require(script.AnimationDebug).Start()
+	require(script.AnimationDebug).Start(Animation.GetLocalPlayer, Animation.GetRigConnectionCount)
 end
 
 -- Der PosePlayer des eigenen Charakters (nil, solange er nicht bereit ist). Folge-Tasks rufen SetPose/PlayOneShot/Reset darauf.
