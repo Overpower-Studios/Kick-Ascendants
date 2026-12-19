@@ -12,6 +12,11 @@ export type DebugConfig = {
 	RateWindowSeconds: number,
 	SignalBurstCount: number,
 	SignalBurstSeconds: number,
+	SignalBurstKind: string,
+	LateObserverSeconds: number,
+	PresenceBillboardInterval: number,
+	PresenceBillboardBackgroundTransparency: number,
+	PresenceBillboardBackgroundColor: Color3,
 	PresenceBillboardSize: UDim2,
 	PresenceBillboardOffset: Vector3,
 	PresenceBillboardMaxDistance: number,
@@ -67,6 +72,11 @@ local config: AnimationConfig = {
 		RateWindowSeconds = 1, -- s; Messfenster fuer die Raten im Overlay
 		SignalBurstCount = 100, -- Meldungen; Debug-Taste Rate-Limit-Test (T-108)
 		SignalBurstSeconds = 1, -- s; Dauer des Rate-Limit-Tests (T-108)
+		SignalBurstKind = "Takeoff", -- Art der Test-Meldungen im Burst (muss in FlightConfig.Effects.Net.EventKinds stehen)
+		LateObserverSeconds = 1, -- s; Spaet-Beobachter meldet sich nach dieser Zeit ab (T-108)
+		PresenceBillboardInterval = 0.1, -- s; Aktualisierungstakt des Debug-Billboards
+		PresenceBillboardBackgroundTransparency = 0.5, -- 0..1
+		PresenceBillboardBackgroundColor = Color3.new(0, 0, 0),
 		PresenceBillboardSize = UDim2.fromOffset(260, 90), -- Pixel; Debug-Billboard ueber fremden Charakteren (T-108)
 		PresenceBillboardOffset = Vector3.new(0, 4, 0), -- Studs ueber dem HumanoidRootPart
 		PresenceBillboardMaxDistance = 400, -- Studs; darueber ausgeblendet

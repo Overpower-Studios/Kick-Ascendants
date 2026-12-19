@@ -50,6 +50,7 @@ local lastDashAt = -math.huge -- os.clock() des letzten Haken-Starts (Abklingzei
 local dashing = false
 local dashEndsAt = 0
 local dashState = "" -- Zustand, in dem der Haken gestartet wurde
+local lastDirection = Vector3.zero -- gewaehlte Haken-Richtung (Welt, Einheitslaenge), vor setDashing(true) gesetzt (T-108)
 
 local function horizontalUnit(vector: Vector3): Vector3
 	local flat = Vector3.new(vector.X, 0, vector.Z)
@@ -171,6 +172,7 @@ local function triggerFlight(): boolean
 		{ direction = heldDirection, keepRate = true, heldSpeed = heldSpeed }
 	)
 	if ok then
+		lastDirection = direction.Unit
 		Boost.NoteDashAir(stored, config.Duration + config.Speed / rate)
 	end
 	return ok
@@ -192,6 +194,7 @@ local function triggerGround(): boolean
 	local speed = math.max(config.GroundSpeed, before)
 	local ok = GroundMovement.SetImpulse(speed, direction, config.Duration, config.EndDecel)
 	if ok then
+		lastDirection = direction.Unit
 		Boost.NoteDashGround(before, config.Duration)
 	end
 	return ok
@@ -229,6 +232,7 @@ local function triggerDescent(): boolean
 		{ direction = heldDirection, keepRate = true, heldSpeed = heldSpeed }
 	)
 	if ok then
+		lastDirection = dashVelocity.Unit
 		Boost.NoteDashAir(stored, config.Duration + dashVelocity.Magnitude / rate)
 	end
 	return ok
@@ -264,6 +268,11 @@ function Dash.Trigger(): boolean
 	setDashing(true)
 	player:SetAttribute(FlightConfig.Attributes.LastDashTime, workspace:GetServerTimeNow())
 	return true
+end
+
+-- Richtung des zuletzt gestarteten Hakens (Weltvektor, Einheitslaenge, auch am Boden); gueltig, sobald IsDashing true wird (T-108).
+function Dash.GetLastDirection(): Vector3
+	return lastDirection
 end
 
 function Dash.IsDashing(): boolean

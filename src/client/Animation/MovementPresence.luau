@@ -118,15 +118,7 @@ local function sample(record: Record, now: number)
 	record.lastYaw = yaw
 	record.lastTime = now
 
-	-- Bodenkontakt: kurzer Strahl unter den Fuessen, alle Spielercharaktere ausgenommen
-	table.clear(filterList)
-	for _, other in Players:GetPlayers() do
-		local otherCharacter = other.Character
-		if otherCharacter then
-			table.insert(filterList, otherCharacter)
-		end
-	end
-	rayParams.FilterDescendantsInstances = filterList
+	-- Bodenkontakt: kurzer Strahl unter den Fuessen; Filterliste (alle Spielercharaktere) baut tick() einmal pro Takt
 	local footOffset = humanoid.HipHeight + root.Size.Y / 2
 	local result = workspace:Raycast(root.Position, Vector3.new(0, -(footOffset + AnimationConfig.GroundProbeLength), 0), rayParams)
 	if result then
@@ -140,6 +132,14 @@ local function sample(record: Record, now: number)
 end
 
 local function tick()
+	table.clear(filterList)
+	for _, other in Players:GetPlayers() do
+		local otherCharacter = other.Character
+		if otherCharacter then
+			table.insert(filterList, otherCharacter)
+		end
+	end
+	rayParams.FilterDescendantsInstances = filterList
 	local now = os.clock()
 	for _, record in records do
 		sample(record, now)
@@ -300,6 +300,8 @@ function MovementPresence.Start()
 	end
 	started = true
 	MovementSignals.OnAttach(onAttach)
+	-- Bewusst immer angemeldet (auch bei PosesEnabled = false): die abgetasteten Presence-Daten (Tempo, grounded, ...) brauchen
+	-- das Debug-Billboard und die Folge-Tasks (T-109ff.) unabhaengig vom Hauptschalter; Kosten: ein Strahl pro Charakter und Takt.
 	PoseClock.OnTick(tick)
 	require(script.Parent.PresenceDebug).Start(MovementPresence)
 end

@@ -16,6 +16,8 @@
 --     Ereignisse kommen als (kind, true, payload). Ein neuer Beobachter bekommt den aktuellen Stand aller aktiven
 --     Zustaende/Schalter sofort nachgespielt (keine alten Ereignisse). Ein Fehler in einem Beobachter bricht weder das
 --     Melden noch andere Beobachter ab (jeder laeuft in eigenem task.spawn).
+--     Beobachter duerfen NICHT yielden: nach dem ersten Yield ist die Reihenfolge der Meldungen nicht mehr garantiert
+--     (laengere Arbeit in einen eigenen task.spawn auslagern).
 --   IsActive(character, kind): Zustand oder Schalter aktiv?
 --   GetLast(character, kind) -> { time, payload }?: letztes Ereignis (time = Serverzeit)
 --   Emit(kind, payload?): eigener Charakter, Zustand oder Ereignis: wirkt sofort lokal und meldet an den Server.
@@ -30,7 +32,7 @@ local Shared = ReplicatedStorage.Shared
 local FlightConfig = require(Shared.Data.FlightConfig)
 local Remotes = require(Shared.Remotes)
 
-local FlightController = require(script.Parent.FlightController)
+local Dash = require(script.Parent.Dash)
 local MovementState = require(script.Parent.MovementState)
 
 local MovementSignals = {}
@@ -60,6 +62,7 @@ local playerConnections: { [Player]: { RBXScriptConnection } } = {}
 local observers: { Observer } = {}
 local attachCallbacks: { AttachCallback } = {}
 local started = false
+local lastReportedState: string? = nil -- zuletzt an den Server gemeldeter eigener Zustand (entdoppelt Respawn + OnChanged)
 
 local stateKinds: { [string]: boolean } = {}
 local switchKinds: { [string]: boolean } = {}
@@ -83,6 +86,15 @@ end
 
 local function report(kind: string, active: boolean, payload: Payload?)
 	Remotes.MovementFxState:FireServer(kind, active, payload)
+end
+
+-- Eigenen Zustand melden, aber nicht zweimal hintereinander denselben (neuer Character: attach setzt zurueck).
+local function reportState(kind: string)
+	if lastReportedState == kind then
+		return
+	end
+	lastReportedState = kind
+	report(kind, true, nil)
 end
 
 local function setState(entry: Entry, kind: string)
@@ -242,7 +254,7 @@ local function readLocal(entry: Entry)
 	local net = FlightConfig.Effects.Net
 	local attributes = FlightConfig.Attributes
 	local current = MovementState.Get()
-	report(current, true, nil)
+	reportState(current)
 	setState(entry, current)
 	local boosting = localPlayer:GetAttribute(attributes.IsBoosting) == true
 	if boosting then
@@ -272,6 +284,7 @@ local function attach(player: Player, character: Model)
 		runAttachCallback(entry, callback)
 	end
 	if entry.isLocal then
+		lastReportedState = nil -- neuer Character hat noch kein FxState
 		readLocal(entry)
 	else
 		readRemote(entry)
@@ -331,11 +344,11 @@ local function connectLocalSource()
 		local entry = entries[localPlayer]
 		local active = localPlayer:GetAttribute(attributes.IsDashing) == true
 		if active then
-			-- Haken-Richtung = Richtung des Soll-Tempos im Moment des Starts (Weltkoordinaten, Einheitsvektor)
-			local velocity = FlightController.GetVelocity()
+			-- Haken-Richtung: von Dash vor dem Start gemerkt (Weltkoordinaten, Einheitsvektor, auch am Boden)
+			local direction = Dash.GetLastDirection()
 			local payload: Payload? = nil
-			if velocity.Magnitude > 0.01 then
-				payload = { dir = velocity.Unit }
+			if direction.Magnitude > 0.01 then
+				payload = { dir = direction }
 			end
 			-- Nur der Start wird gemeldet; das Ende ergibt sich fuer andere aus Dash.Duration.
 			report(net.KindDash, true, payload)
@@ -350,7 +363,7 @@ local function connectLocalSource()
 	-- Jeder Wechsel des lokalen MovementState (nicht pro Frame)
 	MovementState.OnChanged(function(newState)
 		local entry = entries[localPlayer]
-		report(newState, true, nil)
+		reportState(newState)
 		if entry and entry.alive then
 			setState(entry, newState)
 		end
@@ -420,7 +433,7 @@ function MovementSignals.Emit(kind: string, payload: Payload?)
 	if kind == net.KindTeleport then
 		fireEvent(entry, kind, workspace:GetServerTimeNow(), nil) -- nur lokal
 	elseif stateKinds[kind] then
-		report(kind, true, nil)
+		reportState(kind)
 		setState(entry, kind)
 	elseif eventKinds[kind] then
 		report(kind, true, payload)

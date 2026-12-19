@@ -6,7 +6,7 @@
 --   SignalBurst        100 Test-Meldungen in 1 s (Rate-Limit-Test)
 --   SignalInvalid      ungueltige Meldungen (unbekannte Art, active = "x", payload = "x", dir Laenge 5, speed = NaN)
 --   SignalBadObserver  Beobachter, der bei jedem Aufruf einen Fehler wirft, an/aus
---   SignalLateObserver Beobachter jetzt anmelden: gibt den nachgespielten Stand aus (Ausgabe), meldet sich nach 1 s ab
+--   SignalLateObserver Beobachter jetzt anmelden: gibt den nachgespielten Stand aus (Ausgabe), meldet sich nach AnimationConfig.Debug.LateObserverSeconds ab
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -47,8 +47,8 @@ local function createBillboard(character: Model): { gui: BillboardGui, label: Te
 	gui.StudsOffset = config.PresenceBillboardOffset
 	gui.MaxDistance = config.PresenceBillboardMaxDistance
 	local label = Instance.new("TextLabel")
-	label.BackgroundTransparency = 0.5
-	label.BackgroundColor3 = Color3.new(0, 0, 0)
+	label.BackgroundTransparency = config.PresenceBillboardBackgroundTransparency
+	label.BackgroundColor3 = config.PresenceBillboardBackgroundColor
 	label.TextColor3 = Color3.new(1, 1, 1)
 	label.Font = Enum.Font.Code
 	label.TextSize = config.PresenceBillboardTextSize
@@ -72,7 +72,7 @@ local function startBurst()
 		local target = math.floor(fraction * config.SignalBurstCount + 0.5)
 		while sent < target do
 			sent += 1
-			Remotes.MovementFxState:FireServer(FlightConfig.Effects.Net.EventKinds[2], true) -- Takeoff
+			Remotes.MovementFxState:FireServer(config.SignalBurstKind, true)
 		end
 		if fraction >= 1 and burstConnection then
 			burstConnection:Disconnect()
@@ -112,7 +112,7 @@ local function lateObserver()
 	disconnect = MovementSignals.Observe(function(character, kind, active)
 		print(string.format("[T-108] Spaet-Beobachter: %s %s %s", character.Name, kind, tostring(active)))
 	end)
-	task.delay(1, function()
+	task.delay(AnimationConfig.Debug.LateObserverSeconds, function()
 		if disconnect then
 			disconnect()
 		end
@@ -181,7 +181,7 @@ function PresenceDebug.Start(presence: PresenceApi)
 	local accumulator = 0
 	RunService.Heartbeat:Connect(function(dt)
 		accumulator += dt
-		if accumulator < 0.1 then
+		if accumulator < AnimationConfig.Debug.PresenceBillboardInterval then
 			return
 		end
 		accumulator = 0

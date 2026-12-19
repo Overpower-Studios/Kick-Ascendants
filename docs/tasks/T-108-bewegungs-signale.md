@@ -1,6 +1,6 @@
 # T-108: Bewegungs-Signale für andere Spieler (Ausbau des Effekt-Kanals aus T-013)
 
-- **Status:** in-arbeit (Review Runde 1 am 2026-12-19: Änderungen nötig, siehe Review)
+- **Status:** review (Runde 2 nach Review-Runde 1 umgesetzt)
 - **Owner:** Patrick
 - **Branch:** feature/T-108-bewegungs-signale
 - **Abhängig von:** T-107 (PosePlayer); **T-012 (PR #65, offen)** – Pflicht für den Teleport-Teil
@@ -102,6 +102,7 @@ beitretende oder neu gestreamte Spieler lesen den aktuellen Stand.
 - `src/shared/Remotes.luau` (shared – nur Kopfkommentar/Signatur von `MovementFxState`, kein neuer Eintrag)
 - `src/server/Movement/MovementFxService.luau` (erweitert)
 - `src/client/Movement/MovementSignals.luau` (neu), `src/client/Movement/FlightEffects.luau` (Kanal-Teil entfernt)
+- `src/client/Movement/Dash.luau` (Runde 2: `Dash.GetLastDirection()`, merkt die gewählte Haken-Richtung; Patrick-Bereich)
 - `src/client/init.client.luau` (Start von `MovementSignals` vor `FlightEffects`; eine Zeile, Merge-Nähe zu Fabian beachten)
 - `src/client/Animation/MovementPresence.luau` (neu), `src/client/Animation/PosePlayer.luau` (nur Anlegen für fremde Charaktere, falls nötig)
 - `src/shared/Data/FlightConfig.luau` (`Effects.Net`, `Attributes`), `src/shared/Data/AnimationConfig.luau`, `src/shared/Data/InputConfig.luau` (shared)
@@ -178,6 +179,16 @@ Tasten auf A: `Numpad *` = 100 Meldungen in 1 s, `Numpad /` = ungültige Meldung
 ### Ergebnis pro Kriterium
 Alle 17 Kriterien: **nicht im Playtest geprüft** (kein Studio-MCP in dieser Sitzung). Statisch begründet: Kriterium 7 (kein Netz im eigenen Pfad), 16 (kein neues Remote), 9 (`Humanoid.Died`-Handler). Kriterium 14 zusätzlich wegen fehlendem T-014 nicht prüfbar. Kein Typ-Check (`luau-analyze` nicht installiert), nur `rojo build`.
 
+
+### Runde 2 (Nachbesserung nach Review Runde 1)
+Kein Studio-MCP: nur statisch geprüft, `rojo build` fehlerfrei. **Kein Kriterium im Playtest geprüft.**
+- Mangel 1: `Dash.luau` merkt die Richtung (`lastDirection`, Einheitsvektor, in `triggerFlight`/`triggerGround`/`triggerDescent` bei Erfolg, vor `setDashing(true)`), `Dash.GetLastDirection()`. `MovementSignals` liest sie statt `FlightController.GetVelocity()` (auch am Boden). Kein require-Kreis: Dash und seine Abhängigkeiten (Boost, BrakeAndTurn, FlightController, GroundMovement, MovementState, …) requiren weder MovementSignals noch FlightEffects.
+- Mangel 2/3: `AnimationConfig.Debug` um `SignalBurstKind` ("Takeoff"), `LateObserverSeconds`, `PresenceBillboardInterval`, `PresenceBillboardBackgroundTransparency`, `PresenceBillboardBackgroundColor` ergänzt; `PresenceDebug` nutzt sie.
+- Mangel 4: API-Doku in `MovementSignals`: Beobachter dürfen nicht yielden; `task.spawn` bleibt.
+- Mangel 5: Boden-Strahl-Filterliste wird einmal pro `tick()` gebaut.
+- Mangel 6: `PoseClock.OnTick` bleibt bewusst immer angemeldet (Presence-Daten für Billboard und Folge-Tasks unabhängig von `PosesEnabled`), im Kommentar begründet.
+- Mangel 7: `reportState` meldet den eigenen Zustand nicht doppelt (`lastReportedState`, bei neuem Character zurückgesetzt).
+- Mangel 8: bekannte Lücke bis T-117: Taucht der HumanoidRootPart (nicht-atomares Streaming) wieder auf, werden die Platzhalter-Effekte in `FlightEffects` nicht neu angelegt.
 
 ## Notizen für Planner
 - `Dash.luau` kennt die Haken-Richtung nicht öffentlich; `MovementSignals` nimmt `FlightController.GetVelocity().Unit` beim Start von `IsDashing`. Besser: Dash/T-113 liefert die Richtung per `MovementSignals.Emit("Dash", { dir = ... })` (dann den Attribut-Zweig in `connectLocalSource` entfernen).
