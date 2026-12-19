@@ -408,7 +408,7 @@ Quelle „R“ = markierter Vorschlag in `docs/research/flugsteuerung.md`, „P�
 |---|---|---|
 | Mittelpunkt | (0, 150, 0) | P |
 | Horizontaler Radius | 400 Studs | P |
-| Absturzgrenze (`MinHeight`) / Max-Höhe | −50 / 300 Studs | P (MinHeight ist seit dem Bodengang keine weiche Grenze mehr; −50, damit Laufen auf einer Baseplate bei Y ≈ 0 nicht zurücksetzt; Änderung in T-012) |
+| Absturzgrenze (`MinHeight`) / Max-Höhe | 0 / 300 Studs | P (entschieden M3, 2026-12-17; die Baseplate ist seitdem aus `default.project.json` entfernt, damit sie keinen Absturz abfängt) |
 | Breite der Randzone | 40 Studs | P |
 | Rückdruck-Beschleunigung (voll am Rand, linear ansteigend, nur seitlich und oben) | 360 Studs/s² (vorher 320; fängt √(360 · 40) = 120 Studs/s ab, also auch Schub auf Schwung bis 115) | P (T-011) |
 | Rückkehrtempo nach innen (`ReturnSpeed`) | 8 Studs/s (im Playtest gegen 15 vergleichen) | P (T-011, Orchestrator) |
