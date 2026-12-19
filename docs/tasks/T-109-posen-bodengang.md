@@ -1,6 +1,6 @@
 # T-109: Posen Bodengang (Stehen, Laufen, Sprung, weiche Landung)
 
-- **Status:** geplant (Plan freigegeben: Patrick, 2026-12-17)
+- **Status:** review (nicht im Studio getestet, siehe Umsetzung)
 - **Owner:** Patrick
 - **Branch:** feature/T-109-posen-bodengang
 - **Abhängig von:** T-108 (bringt T-107, T-012 und – für das Multiplikator-Kriterium – T-014 mit; T-101/T-105 gemerged)
@@ -62,6 +62,57 @@ In `src/shared/Data/AnimationConfig.luau` (`Ground`):
 ---
 ## Umsetzung
 <!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Stand:** gestapelt auf `feature/T-108-bewegungs-signale` (T-107/T-108 noch nicht in main). Kein Studio-MCP, kein `luau-analyze`:
+nur statisch geprüft, `rojo build default.project.json` läuft fehlerfrei. **Kein Akzeptanzkriterium ist im Playtest geprüft.**
+
+### Geänderte Dateien
+- `src/client/Animation/States/GroundPoses.luau` (neu): ein Datensatz pro Charakter (`MovementSignals.OnAttach`), Takt-Rückruf mit
+  Priorität `TickPriority.States` (nach der Presence-Abtastung, vor dem PosePlayer-Takt). Eigener und fremde Charaktere gleich
+  (PosePlayer: lokal über `Animation.GetLocalPlayer`, fremd über `MovementPresence.GetPosePlayer`). Stehen, Laufen (Strecke statt Zeit),
+  Sprung, `LandSoft`-One-Shot, Teleport (`Observe`, Art `Teleport`: `Reset()` + `GroundIdleA`, danach `TeleportQuietTicks` Takte
+  ohne Landungserkennung). Verlässt der Charakter `Ground`, wird einmal `Neutral` gesetzt, danach keine Vorgabe mehr.
+- `src/client/Animation/init.luau`: eine Zeile in `Start` (nur bei `PosesEnabled`), reicht `GetLocalPlayer` durch (kein require-Kreis).
+- `src/client/Animation/PresenceDebug.luau` (T-108-Debug, nur Studio): Billboard über Fremden zeigt zusätzlich Posen-Name,
+  Doppelschritte/s, LandSoft-Zähler. `src/client/Animation/PosePlayer.luau` blieb unverändert.
+- `src/shared/Data/AnimationConfig.luau` (shared): `Ground`-Block (alle Startwerte der Tabelle, dazu `MaxStepSeconds` 0.25 s als Hitch-Schutz,
+  `TeleportQuietTicks` 2, Pose-Namen), `TickPriority.States = 50`, Asserts, Billboard-Größe 300x120 (5. Zeile).
+  `PosesEnabled` bleibt **false** (siehe Offene Punkte).
+- `src/shared/Data/Poses.luau` (shared): `GroundIdleA/B`, `RunContactL`, `RunPassL`, `JumpRise/Apex/Fall`, `LandSoft` als eigene Daten;
+  `RunContactR`/`RunPassR` per neuer Hilfsfunktion `Poses.Mirror` (Left/Right tauschen, Drehung (x, -y, -z), Versatz-X negiert).
+  Alle Winkel liegen unter `TorsoJointMaxAngle` (Waist max 20 Grad). Assert, dass alle Bodengang-Posen existieren.
+
+### Rechenprobe (awk, 12 Takte/s, Zyklus = Tempo*dt/StrideLength, Deckel MaxCycleRate*StrideLength/4 = 20 Studs/s)
+| Tempo | Zyklus-Tempo | Doppelschritte/s | Posenwechsel/s |
+|---|---|---|---|
+| 16 | 16 | 2,00 | 8,0 |
+| 8 | 8 | 1,00 | 4,1 |
+| 24 | 20 (gedeckelt) | 2,50 | 10,0 |
+| 30 | 20 (gedeckelt) | 2,50 | 10,0 |
+
+### Prüfanleitung für Patricks Playtest (Studio, "Start Server", 2 Clients A und B)
+Vorher **lokal** `AnimationConfig.PosesEnabled = true` setzen (nicht committen; der Schalter ist im Commit `false`) und Rojo verbinden.
+Overlay (eigener Charakter): Zeile "Boden: Modus | Pose | Doppelschritte/s | LandSoft-Zähler". Auf B: Billboard über A zeigt Pose,
+Doppelschritte/s, LandSoft-Zähler.
+1. A steht: Pose wechselt alle 0,5 ±0,1 s (Overlay A, Billboard auf B).
+2. A läuft 16 Studs/s: Doppelschritte/s 2,0 ±0,2; Pose-Updates/s (Zeile aus T-107) 12 ±1.
+3. Halbes Tempo (a: Joystick halb, b: `SetModifier(A, "test", 0.5)`): Doppelschritte/s 1,0 ±0,2 auch auf B.
+4. Teleport (ins Leere laufen, unter `ArenaConfig.MinHeight`): A steht auf dem Spawn in `GroundIdleA`, LandSoft-Zähler unverändert (A und B).
+5. Sprung: JumpRise, JumpApex, JumpFall in dieser Reihenfolge, bei Landung 2 Takte `LandSoft` (A und B; Zähler +1).
+6. A bleibt stehen: B sieht ≤ 2 Takte später eine Standpose.
+7. Doppeltipp (Flug): Pose wird `Neutral`, GroundPoses gibt nichts mehr vor.
+8. Console ohne Errors/Warnings.
+
+### Ergebnis pro Kriterium
+Alle acht: **nicht im Playtest geprüft** (kein Studio). Logik 2 und 3 per awk nachgerechnet (siehe Tabelle), der Rest nur gelesen/statisch.
+
+### Offene Punkte
+- `PosesEnabled` bleibt `false`: Dieser Task nennt das dauerhafte Einschalten nicht; der Kommentar in `AnimationConfig` und T-107 sagen
+  "T-109 schaltet ihn dauerhaft ein". Ohne Playtest (und weil Flug/Segeln bis T-110/T-111 nur `Neutral` zeigen) habe ich es nicht getan.
+  Patrick entscheidet nach dem Playtest; Kommentar im Config entsprechend angepasst.
+- Posen-Winkel (Vorzeichen Knie/Ellbogen: Knie x negativ = gebeugt, Ellbogen x positiv = gebeugt) sind aus der Achsenkonvention in
+  `Poses.luau` abgeleitet, nicht am Rig gesehen. Falls Beine/Arme falsch herum biegen: nur Vorzeichen in `Poses.luau` ändern.
+- Auf unebenem Boden (Rampen, Kanten) kann `grounded` kurz kippen und dann `JumpFall` + `LandSoft` auslösen; der Task sieht dafür keine
+  Entprellung vor (ggf. Planner-Notiz).
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->

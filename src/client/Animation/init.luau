@@ -112,6 +112,7 @@ function Animation.Start()
 		setupCharacter(player.Character)
 	end
 	require(script.AnimationDebug).Start(Animation.GetLocalPlayer, Animation.GetRigConnectionCount)
+	require(script.States.GroundPoses).Start(Animation.GetLocalPlayer) -- T-109: Bodengang-Posen (eigener und fremde Charaktere)
 end
 
 -- Der PosePlayer des eigenen Charakters (nil, solange er nicht bereit ist). Folge-Tasks rufen SetPose/PlayOneShot/Reset darauf.

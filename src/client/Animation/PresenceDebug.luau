@@ -19,12 +19,15 @@ local InputConfig = require(Shared.Data.InputConfig)
 local Remotes = require(Shared.Remotes)
 
 local MovementSignals = require(script.Parent.Parent.Movement.MovementSignals)
+local PosePlayer = require(script.Parent.PosePlayer)
+local GroundPoses = require(script.Parent.States.GroundPoses)
 
 local PresenceDebug = {}
 
 type PresenceApi = {
 	Get: (character: Model) -> any?,
 	GetPosePlayerCount: (character: Model) -> number,
+	GetPosePlayer: (character: Model) -> PosePlayer.PosePlayer?,
 }
 
 local localPlayer = Players.LocalPlayer
@@ -133,8 +136,10 @@ local function updateBillboards(presence: PresenceApi)
 			local info = presence.Get(character)
 			if shown and info then
 				local accepted = character:GetAttribute(FlightConfig.Attributes.FxDebugAccepted)
+				local posePlayer = presence.GetPosePlayer(character)
+				local ground = GroundPoses.GetDebug(character)
 				shown.label.Text = string.format(
-					"%s%s | %s\nTempo %.0f (H %.0f V %+.0f) | grounded %s\nx%.2f | Ueberschuss %.0f | PosePlayer %d\nServer-Meldungen: %s",
+					"%s%s | %s\nTempo %.0f (H %.0f V %+.0f) | grounded %s\nx%.2f | Ueberschuss %.0f | PosePlayer %d\nPose %s | Doppelschritte/s %.2f | LandSoft %d\nServer-Meldungen: %s",
 					info.state,
 					if info.subState then "/" .. info.subState else "",
 					info.lastEvent or "-",
@@ -145,6 +150,9 @@ local function updateBillboards(presence: PresenceApi)
 					info.speedMultiplier,
 					info.excessSpeed,
 					presence.GetPosePlayerCount(character),
+					if posePlayer then posePlayer:GetShownPose() else "-",
+					if ground then ground.strideRate else 0,
+					if ground then ground.landSoftCount else 0,
 					tostring(accepted or 0)
 				)
 			end
