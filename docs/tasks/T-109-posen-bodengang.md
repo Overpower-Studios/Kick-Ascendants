@@ -1,6 +1,6 @@
 # T-109: Posen Bodengang (Stehen, Laufen, Sprung, weiche Landung)
 
-- **Status:** review (Runde 2)
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-109-posen-bodengang
 - **Abhängig von:** T-108 (bringt T-107, T-012 und – für das Multiplikator-Kriterium – T-014 mit; T-101/T-105 gemerged)
@@ -180,3 +180,67 @@ Geändert: `src/client/Animation/States/GroundPoses.luau`, `src/shared/Data/Anim
   mehr (also kein Neutral-Takt); der erste Ground-Takt setzt die Pose selbst.
 - **K4:** `Record.alive` entfernt.
 - Kriterien: weiterhin nicht im Playtest geprüft. Prüfanleitung (Runde 1) gilt unverändert; Punkt 5: Scheitel muss jetzt immer erscheinen.
+
+## Review Runde 2 (2026-12-19)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff origin/feature/T-108-bewegungs-signale...HEAD` und gezielt `3748c13..fcd56a3` (GroundPoses.luau, AnimationConfig.luau).
+Kein Studio-MCP, kein `luau-analyze`: statisch gelesen, `rojo build default.project.json` fehlerfrei. Keine Reste von
+`TeleportQuietTicks`/`quietTicks`/`Record.alive` (die `alive`-Treffer in MovementPresence sind ein eigenes Feld).
+Reihenfolge Teleport-Signal → `setState("Ground")` nachgelesen: `MovementState.onCorrection` startet die Rückrufe per
+`task.spawn` (läuft sofort) vor `ApplyCorrection`/`setState`. Die Annahme in `onSignal` stimmt also.
+
+### Akzeptanzkriterien
+Wie in Runde 1: Kein Kriterium ist im Playtest geprüft. Sie gelten erst nach dem Playtest durch einen Menschen nach der Prüfanleitung
+(lokal `PosesEnabled = true`) als erfüllt. Was sich gegenüber Runde 1 ändert:
+- [ ] Sprung Steigen → Scheitel → Fallen: **Logik jetzt erfüllt.** Ein Wechsel `JumpRise` → `JumpFall` im selben Takt wird zu
+  `JumpApex`. Danach ist `lastAirPose = JumpApex`, und der nächste Takt zeigt `JumpFall`. Der Scheitel steht damit genau 1 Takt,
+  unabhängig von Schwerkraft und Sprunghöhe. `LandSoft` bleibt bei 2 Takten.
+- [ ] Teleport ohne `LandSoft`: **Logik jetzt erfüllt, auch beim Rückfall-Spawn.** Die Ruhe hält bis zum ersten Takt mit `grounded`
+  (Fall aus 10–15 Studs ≈ 0,4 s < 1 s Obergrenze). Dieser Takt zählt nicht als Landung. Während des Falls auf den Spawn sind
+  Luft-Posen zu sehen (Start mit v ≈ 0 → `JumpApex`, dann `JumpFall`). Es gibt keinen falschen Zwangs-Scheitel, weil `lastAirPose`
+  im Signal auf nil gesetzt wird.
+- Übrige Kriterien: unverändert gegenüber Runde 1.
+
+### Prüfung der Punkte aus Runde 1
+- **W1 erledigt.** Grenzfälle:
+  - Abrutschen von einer Kante (Fallen ohne Steigen): `lastAirPose` ist nil oder `JumpApex`, also kein falscher Scheitel.
+  - Kurzer Hüpfer: Steigen → Fallen zeigt den Scheitel korrekt. Steigen → direkt grounded zeigt keinen Scheitel. Das ist bei
+    < 2 Takten Flugzeit vertretbar.
+  - Rampen-Flackern mit nur einem Luft-Takt: keine Änderung zu vorher.
+  - Respawn: Ein neuer Charakter bekommt einen neuen Datensatz mit `lastAirPose = nil`.
+- **K1 erledigt.**
+  - Ist der Charakter nach dem Teleport nicht im Zustand Ground (Art `Correction` im Flug/Segeln), bleibt `quiet` stehen, bis der
+    erste Ground-Takt kommt. Dort endet die Ruhe sofort, wenn `quietUntil` vorbei ist. Das ist harmlos, denn der Eintritt in Ground
+    meldet ohnehin keine Landung.
+  - Der Charakter wird nach dem Teleport nie grounded: Die Ruhe endet nach 1 s, danach zählt die nächste echte Landung normal.
+- **K2 erledigt.** `Reset()` und `GroundIdleA` laufen nur noch, wenn MovementPresence den Zustand Ground meldet.
+- **K3 erledigt.** Es gibt keinen Neutral-Takt mehr beim Absturz aus Descent.
+- **K4 erledigt.**
+- **Neue Fehler:** keine kritischen oder wichtigen. Zwei kleine Punkte stehen unten.
+- **CLAUDE.md, Sicherheit, Aufräumen, IP, Scope:** unverändert sauber. `TeleportQuietMaxSeconds` steht in `AnimationConfig.Ground`
+  (shared, im PR-Text erwähnen). Es gibt keine neuen Verbindungen, Remotes oder Magic Numbers.
+
+### Mängel (nach Schwere)
+**kritisch:** keine. **wichtig:** keine.
+
+**klein** (für die Freigabe nicht nötig, gern bei Gelegenheit)
+- N1 `src/client/Animation/States/GroundPoses.luau:97-102` (Eintritt in Ground):
+  - Problem: `lastAirPose` wird beim Eintritt und beim Verlassen von Ground nicht zurückgesetzt. Ablauf: Sprung (`JumpRise`) →
+    Doppeltipp in der Luft (Flight) → Doppeltipp knapp über dem Boden (`landOnGround`: Ground, aber noch nicht grounded, v < 0).
+    Der erste Ground-Takt zeigt dann einen falschen `JumpApex` statt `JumpFall`.
+  - Vorschlag: `record.lastAirPose = nil` in den Eintrittsblock schreiben (oder in den Block bei Z. 90–94).
+- N2 `GroundPoses.luau:214-219` (`onSignal`):
+  - Problem: Im Pfad des Kriteriums 4 (Absturz aus Descent) kommt das Signal vor dem Wechsel auf Ground. Dadurch läuft jetzt gar
+    kein `Reset()` mehr, obwohl der Umfang „`Reset()` und dann `GroundIdleA`“ verlangt. Heute ist das folgenlos, weil Descent nur
+    `Neutral` zeigt und keine Ebenen oder One-Shots setzt. Sobald T-110/T-111 Ebenen oder One-Shots setzen, könnten diese den
+    Teleport überdauern.
+  - Vorschlag: In `onSignal` ein Feld `pendingReset = true` setzen und es im ersten Ground-Takt einlösen: `Reset()` vor `SetPose`
+    im Eintrittsblock. Alternativ in T-110/T-111 festhalten, dass jeder Zustand seine Ebenen beim Verlassen selbst räumt.
+- N3 (Randfall, nur zur Kenntnis): Bei der Art `Correction` im Zustand Ground, wenn der Charakter grounded ist und das Ziel in der
+  Luft liegt, kann der erste Takt nach dem Signal noch das alte `grounded = true` lesen (FloorMaterial erst nach dem Physik-Schritt).
+  Dann endet die Ruhe zu früh und es folgt später eine `LandSoft`. Das ist kosmetisch und selten.
+
+### Weiter
+Den PR auf Basis `main` stellen, sobald T-108 gemergt ist, und shared-Änderungen im PR-Text nennen. Der Playtest nach der
+Prüfanleitung durch Patrick ist Voraussetzung dafür, die Kriterien abzuhaken.
