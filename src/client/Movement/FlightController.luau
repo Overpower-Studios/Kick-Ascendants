@@ -312,6 +312,10 @@ local function step(dt: number)
 		blend = nil
 	end
 
+	-- Ausgleiten ohne waagrechte Eingabe (T-125): der in diesem Frame angewandte waagrechte Tempoverlust (Rate * dt) wird von
+	-- ArenaBounds dem Rueckdruck gutgeschrieben. 0 bei Override, Provider, Auslauf, Schub-Eingabe und in Frames mit sofortiger
+	-- Aenderung (ApplyImpulse, Debug-Impuls/-Sprung, Kehre): diese werden wie in T-011 nur begrenzt.
+	local coastLoss = Vector3.zero
 	if override then
 		-- Override setzt das Tempo sofort; der Start ist ein Impuls, danach bleibt das Tempo konstant.
 		-- Ein wartender Blend startet erst nach dem Override (falls er bis dahin nicht verfallen ist).
@@ -399,6 +403,13 @@ local function step(dt: number)
 				current.currentVelocity = Momentum.ApplyHeightGain(current.currentVelocity, dt, actualDown)
 			end
 		end
+		if momentumMode and not planarInput and pending == nil then
+			-- Ausgleit-Verlust als Vektor (vorher minus nachher). Ohne jede Eingabe der ganze Verlust (oben wirkt der Rueckdruck
+			-- senkrecht); bei Leertaste/Strg allein nur der waagrechte (Y = 0), damit der Rueckdruck die Steig-Eingabe nicht bremst.
+			-- ArenaBounds projiziert ihn auf die Rueckdruckrichtung: reine Richtungsaenderungen geben keine Gutschrift (R3-K1/K2).
+			local loss = velocity - current.currentVelocity
+			coastLoss = if hasInput then Vector3.new(loss.X, 0, loss.Z) else loss
+		end
 	end
 
 	-- Arena-Rueckdruck (T-011): als letzter Schreibzugriff vor der Klemme, damit Rampe, Schwung-Modell, Auslauf, Provider und
@@ -406,7 +417,7 @@ local function step(dt: number)
 	-- auch in override.velocity eingetragen (sonst wirkte er nur einen Frame lang). Die Impuls-Frames (Override-Start,
 	-- ApplyImpulse) werden ebenfalls begrenzt, der Frame selbst bleibt als Impuls gekennzeichnet.
 	if PUSHBACK_LABELS[current.label] then
-		current.currentVelocity = ArenaBounds.Apply(current.root.Position, current.currentVelocity, previous, dt)
+		current.currentVelocity = ArenaBounds.Apply(current.root.Position, current.currentVelocity, previous, dt, coastLoss)
 		if override then
 			override.velocity = current.currentVelocity
 		end

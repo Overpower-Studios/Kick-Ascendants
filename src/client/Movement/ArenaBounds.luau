@@ -8,6 +8,10 @@
 --    currentVelocity. Das ist der stetige Anteil (kein Versatz des Ziels).
 --    Gekuerzt um die Einwaertsaenderung, die der Frame schon enthaelt (W1: Summe <= max(Quelle, A*dt)), und nur bis zur
 --    Rueckdrift-Geschwindigkeit ArenaConfig.ReturnSpeed (W2: Daempfung gegen Pendeln an der Grenze).
+--    Ausnahme (T-125): beim Ausgleiten (Loslassen im Schwung-Modus) uebergibt der Aufrufer den echten Ausgleit-Verlust dieses
+--    Frames als Vektor (coastLoss); sein Anteil entlang der Einwaertsrichtung ist die Gutschrift, der Rueckdruck wird um
+--    min(Auswaertsaenderung, Gutschrift) laenger. Sofortige Aenderungen (Impuls, Sprung, Kehre) und alle anderen Quellen
+--    bekommen keine Gutschrift (coastLoss = Nullvektor, Stand T-011).
 -- 2. Schwung-Deckel: Der Rueckdruck darf das Tempo nie ueber max(Tempo davor, Grundtempo) heben. So kann man sich nicht von
 --    der Grenze abstossen und Ueberschuss gewinnen; der Rueckdruck lenkt nur um bzw. bremst.
 -- 3. Ausflug-Deckel: Die Auswaertskomponente (radial bzw. nach oben) darf nicht ueber v_max(s) liegen, der Geschwindigkeit,
@@ -22,8 +26,8 @@ local ArenaConfig = require(Shared.Data.ArenaConfig)
 local FlightConfig = require(Shared.Data.FlightConfig)
 
 local DIRECTION_EPSILON = 1e-3
--- Untergrenze fuer ArenaConfig.ReturnSpeed (Studs/s): darunter bleibt man nach dem Loslassen in der Zone haengen (Ausgleiten CoastDecel
--- frisst die Rueckdrift, Kriterium 7); Review T-011 R2-K2.
+-- Untergrenze fuer ArenaConfig.ReturnSpeed (Studs/s): darunter bleibt man nach dem Loslassen in der Zone haengen; Review T-011 R2-K2.
+-- Seit T-125 (CoastDecel 120) schreibt Apply den Ausgleit-Verlust beim Loslassen (coastLoss) dem Rueckdruck gut.
 local MIN_RETURN_SPEED = 6
 
 assert(
@@ -73,16 +77,20 @@ local function depths(position: Vector3): (number, number, Vector3)
 	return side, top, radial
 end
 
--- Rueckdruck-Schritt (Studs/s) entlang der Gesamt-Rueckdruckrichtung (R2-K1: auch die Ecke Seite/oben bleibt <= max(Quelle, A*dt)). `step` = a * Anteil * dt; `sourceInward` = Einwaertsaenderung dieses Frames durch andere
--- Quellen (>= 0 zaehlt, Auslauf/Bremse); `inwardSpeed` = Einwaertskomponente der Geschwindigkeit (negativ = auswaerts).
-local function pushStep(step: number, sourceInward: number, inwardSpeed: number): number
-	local shortened = math.max(0, step - math.max(sourceInward, 0))
+-- Rueckdruck-Schritt (Studs/s) entlang der Gesamt-Rueckdruckrichtung (R2-K1: auch die Ecke Seite/oben bleibt ohne Gutschrift
+-- <= max(Quelle, A*dt)). `step` = a * Anteil * dt; `sourceInward` = Einwaertsaenderung dieses Frames durch andere Quellen
+-- (> 0 zaehlt, Auslauf/Bremse); `inwardSpeed` = Einwaertskomponente der Geschwindigkeit (negativ = auswaerts);
+-- `coastCredit` = Ausgleit-Verlust dieses Frames (Studs/s, >= 0): nur so viel der Auswaertsaenderung wird zusaetzlich gutgeschrieben,
+-- sonst frisst CoastDecel 120 die Rueckdrift. Alles darueber (Impuls, Eingabe) bleibt wie in T-011 unberuehrt.
+local function pushStep(step: number, sourceInward: number, inwardSpeed: number, coastCredit: number): number
+	local credit = math.min(math.max(-sourceInward, 0), coastCredit)
+	local shortened = math.max(0, step - math.max(sourceInward, 0) + credit)
 	return math.min(shortened, math.max(0, ArenaConfig.ReturnSpeed - inwardSpeed))
 end
 
 -- Wendet den Rueckdruck auf `velocity` an. `previous` ist die Geschwindigkeit des Vorframes (Untergrenze fuer den Abbau des
 -- Ausflug-Deckels). Gibt die neue Geschwindigkeit zurueck; ausserhalb der Randzone unveraendert.
-function ArenaBounds.Apply(position: Vector3, velocity: Vector3, previous: Vector3, dt: number): Vector3
+function ArenaBounds.Apply(position: Vector3, velocity: Vector3, previous: Vector3, dt: number, coastLoss: Vector3): Vector3
 	local sideDepth, topDepth, radial = depths(position)
 	local sideFraction = zoneFraction(sideDepth)
 	local topFraction = zoneFraction(topDepth)
@@ -96,13 +104,15 @@ function ArenaBounds.Apply(position: Vector3, velocity: Vector3, previous: Vecto
 
 	local accel = ArenaConfig.PushbackAcceleration
 	-- Gesamt-Rueckdruck (Seite + oben als ein Vektor): Schritt a * Anteil * dt, gekuerzt um die Einwaertsaenderung, die der Frame schon
-	-- hat (Auslauf, Bremse; W1: Summe <= max(Quelle, A * dt), unter dem Sprung-Zaehler-Pruefwert), und begrenzt auf die
+	-- hat (Auslauf, Bremse; W1: Summe <= max(Quelle, A * dt) ausser um die Ausgleit-Gutschrift, unter dem Sprung-Zaehler-Pruefwert), und begrenzt auf die
 	-- Rueckdrift-Geschwindigkeit ReturnSpeed (W2: gedaempft, kein Pendeln; Auswaerts-Tempo wird immer gebremst).
 	local desired = -radial * (accel * sideFraction * dt) - Vector3.yAxis * (accel * topFraction * dt)
 	local inward = Vector3.zero
 	if desired.Magnitude > 0 then
 		local direction = desired.Unit
-		inward = direction * pushStep(desired.Magnitude, (velocity - previous):Dot(direction), velocity:Dot(direction))
+		-- Nur der Anteil des Ausgleit-Verlusts entlang der Einwaertsrichtung zaehlt (nie > 0 fuer reine Richtungsaenderungen).
+		local credit = math.max(coastLoss:Dot(direction), 0)
+		inward = direction * pushStep(desired.Magnitude, (velocity - previous):Dot(direction), velocity:Dot(direction), credit)
 	end
 	stats.pushback = inward.Magnitude / dt
 
