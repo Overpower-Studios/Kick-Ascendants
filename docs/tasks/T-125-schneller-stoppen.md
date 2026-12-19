@@ -1,6 +1,6 @@
 # T-125: Schneller stoppen, weniger gleiten (Flug-Tuning)
 
-- **Status:** in-arbeit
+- **Status:** review
 - **Owner:** Patrick
 - **Branch:** feature/T-125-schneller-stoppen
 - **Abhängig von:** T-106 (Schwung-Modell), T-004 (Schub), T-007 (Haken)
@@ -22,7 +22,7 @@ Wunsch von Patrick (2026-12-19): Im Flug soll man beim Loslassen schnell stehen 
 ## Akzeptanzkriterien (im Playtest prüfbar)
 - [ ] Flug auf Grundtempo (60), alle Tasten loslassen: Stillstand/Schweben nach ca. 0,5 s (ca. 15 Studs Auslauf, vorher 3 s/90 Studs).
 - [ ] Mit Schwung 85 losgelassen: ca. 0,9 s / ca. 45 Studs bis Schweben (vorher ca. 5,5 s / 270 Studs).
-- [ ] Schwung mit gehaltener Eingabe (W) fällt von 85 auf 60 in ca. 1,7 s (vorher 5 s); von 100 auf 85 in ca. 0,3 s.
+- [ ] Schwung mit gehaltener Eingabe (W) fällt von 85 auf 60 in ca. 2,5 s (vorher 5 s; Runde 2: SlowExcessDecay 10); von 100 auf 85 in ca. 0,3 s.
 - [ ] Kein Ruckeln/Sprung-Zähler-Warnung (Debug-Overlay) beim Loslassen, beim Übergang Schwung → Grundtempo → Schweben.
 - [ ] Unverändert: Segelabstieg (Sinkrate 12, Tempo 20), Ausklinken Segeln → Flug mit Schwung (Tempo bleibt, 0,8 s Überblendung), Vollbremse (0,25 s), Haken-Auslauf, Schub-Rückkehr auf gemerkten Schwung, Bodengang.
 - [ ] Am Arenarand (Randzone) loslassen: man bleibt nicht nach aussen hängen, driftet langsam nach innen (siehe Notiz Rückdruck).
@@ -34,14 +34,14 @@ In `src/shared/Data/FlightConfig.luau`:
 |---|---|---|---|
 | `Move.CoastDecel` | 20 | 120 Studs/s² | Ausgleiten ohne Eingabe: 60 → 0 in 0,5 s |
 | `Momentum.IdleExcessDecay` | 10 | 60 Studs/s² | Schwung-Überschuss ohne Eingabe |
-| `Momentum.SlowExcessDecay` | 5 | 15 Studs/s² | Überschuss bis Deckel (85) mit Eingabe |
+| `Momentum.SlowExcessDecay` | 5 | 10 Studs/s² (Runde 2, W2; ursprünglich 15) | Überschuss bis Deckel (85) mit Eingabe |
 | `Momentum.FastExcessDecay` | 25 | 50 Studs/s² | Überschuss über Deckel (85) ohne Gefälle |
 
 Rechnung (Auslauf aus Tempo v0, Strecke = v²/2a bzw. Mittel):
 - Aus 60 ohne Eingabe: t = 60/120 = 0,5 s, s = 60²/(2·120) = 15 Studs (alt: 3 s, 90 Studs).
 - Aus 85 ohne Eingabe: Überschuss 25 / 60 = 0,42 s (≈ 30 Studs, Mittel 72,5), dann 0,5 s / 15 Studs = 0,92 s, ≈ 45 Studs (alt 5,5 s, 270 Studs).
 - Aus 100 ohne Eingabe: 15 / 50 = 0,3 s (≈ 27 Studs), dann 0,42 s + 0,5 s: gesamt ≈ 1,2 s, ≈ 73 Studs.
-- Mit W gehalten: 25 / 15 = 1,67 s (85 → 60); 15 / 50 = 0,3 s (100 → 85).
+- Mit W gehalten: 25 / 10 = 2,5 s (85 → 60; Runde 1 mit 15: 1,67 s); 15 / 50 = 0,3 s (100 → 85).
 
 ## Prüfung der Wirkorte (statisch, `rojo build` ohne Fehler)
 - **Asserts (Ende FlightConfig):** `CoastDecel > 0` bleibt wahr; keiner der Asserts verwendet Idle-/Slow-/FastExcessDecay. Kein Bruch.
@@ -64,9 +64,17 @@ Rechnung (Auslauf aus Tempo v0, Strecke = v²/2a bzw. Mittel):
 - Ergebnis pro Kriterium: **Playtest-Kriterien nicht geprüft** (kein Studio). Statisch: Asserts, Sprung-Zähler und Übergänge als unkritisch berechnet. Offene Playtest-Prüfung durch Patrick.
 - Prüfanleitung (Playtest): Flug starten, auf Grundtempo W halten, loslassen: Stopp nach ca. 0,5 s. Sturz/Schwung auf 85 aufbauen (Numpad 6 Debug-Impuls), loslassen und mit W halten, Zeit vergleichen (Schwung-Log Numpad 5, Mess-Aufzeichnung). Debug-Overlay: Sprung-Zähler bleibt 0. Segelabstieg einklappen/ausklinken, Schub und Haken nach dem Stoppen testen, am Arenarand loslassen.
 
+
+### Umsetzung Runde 2 (Behebung Review Runde 1)
+- Geänderte Dateien: `src/client/Movement/ArenaBounds.luau` (`Apply(..., coasting)`, `pushStep` mit Ausgleit-Gutschrift), `src/client/Movement/FlightController.luau` (setzt `coastingForArena = momentumMode and not hasInput`, einziger Aufrufer; Descent ruft `ArenaBounds` nicht direkt auf), `src/shared/Data/FlightConfig.luau` (SlowExcessDecay 10), `docs/design/GDD.md`, diese Task-Datei.
+- **K1:** Bei `coasting` gibt `pushStep` `step - sourceInward` zurück (Ausgleit-Verlust als Zusatzraum), weiter begrenzt durch `ReturnSpeed - inwardSpeed`. Ohne Flag unverändert. Simulation (awk `arena125b.awk`, Modus 1): aus Tiefe 35 ohne Eingabe Zone verlassen nach 4,4 s bei 30/60/144 FPS; aus Tiefe 3 nach 0,5 s; max. Frame-Änderung 240/315/315 Studs/s² (< 600 Sprung-Zähler). Nur Rechnung, kein Playtest.
+- **W2 (Orchestrator-Entscheidung):** `SlowExcessDecay` 10 statt 15: 85 → 60 in 2,5 s; Profi-Vorteil 85t − 5t² = 150 → 2,0 s gegen 2,5 s = 20 % (Zielband 15–30 %). GDD (Modell-Text, Rechnung Z. 108–113, Z. 99, Wertetabelle) angepasst. F27 vermerkt: „Schwung hält nach 80 Studs Sturz ca. 2,5 s“; **offene Bestätigung durch Patrick** (Abweichung von der F27-Entscheidung „ca. 5 s“).
+- **W3:** GDD Z. 99 (0,3 s), 108, 109 (≈ 1,9 s, ca. 25 %), 113, F27 nachgezogen.
+- **K4:** FastExcessDecay bleibt 50 (Begründung siehe Notiz). **K5:** In Task und GDD (Ausgleiten und Schweben) dokumentiert: Nur Leertaste/Strg gehalten verliert die waagrechte Fahrt jetzt in 0,5 s (aus 85 in ca. 0,7 s) statt 3–4 s; Playtest-Prüfung offen. **K6:** Arena-Notiz aktualisiert.
+- Getestet: statisch, `rojo build default.project.json` ohne Fehler; Playtest nicht durchgeführt (kein Studio-MCP). Akzeptanzkriterien Playtest weiter offen.
 ## Notizen für Planner
-- **FastExcessDecay (50) < IdleExcessDecay (60):** Ohne Eingabe über dem Deckel (85–100) verfällt der Überschuss langsamer (50) als darunter (60). Harmlos, aber unlogisch; bei Bedarf Idle über Deckel angleichen (Logikänderung in `Momentum.StepExcess`, nicht Teil dieses Tasks).
-- **Arena-Rückdruck (T-011):** `ArenaBounds` kommentiert, das Ausgleiten fresse die Rückdrift. Mit Coast 120 (2 Studs/s pro Frame bei 60 FPS) erreicht eine Ruhe-Drift nach innen `ReturnSpeed` (8) nur noch bei Randtiefe > 1/3 der Zone; weiter aussen ist die Drift klein (a·Anteil·dt, einige Studs/s) und etwas framerate-abhängig. Man bleibt nicht draussen hängen (Auswärts-Tempo wird immer gebremst), aber im Playtest prüfen; ggf. `ReturnSpeed` oder Rückdruck anpassen.
+- **FastExcessDecay (50) < IdleExcessDecay (60):** Ohne Eingabe über dem Deckel (85–100) verfällt der Überschuss langsamer (50) als darunter (60). Harmlos, aber unlogisch; bei Bedarf Idle über Deckel angleichen (Logikänderung in `Momentum.StepExcess`, nicht Teil dieses Tasks). **Runde 2 (K4):** bleibt 50. Review-Rechnung: Netto-Gewinn mit Eingabe im Gefälle über 85 erst ab 33,7° (50) statt 39,5° (70); höher würde den Sturz über 85 praktisch abschaffen, die Umkehrung kostet ohne Eingabe nur ca. 0,05 s.
+- **Arena-Rückdruck (T-011), aktualisiert Runde 2 (K1, K6):** Mit Coast 120 allein starb die Rückdrift in der Randzone (man verliess die Zone nie, Review K1). Behoben: `ArenaBounds.Apply` bekommt `coasting` (Schwung-Modus ohne Eingabe, vom FlightController gesetzt); dann zählt der Ausgleit-Verlust als Zusatzraum für den Rückdruck (weiter durch `ReturnSpeed` begrenzt). Ohne Flag unverändert.
 - Onboarding-Hinweis zur Vollbremse (F29) ist durch den schnellen Auslauf weniger dringlich.
 
 ## Review (2026-12-19, Runde 1)

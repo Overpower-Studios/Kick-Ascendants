@@ -63,7 +63,7 @@ macht schnell, Hochziehen kostet Tempo, Ketten halten das Tempo). Wir übernehme
   (energieartig: Δ(v²) = 2 · 40 · Höhenverlust). Aufwärts kostet Steigen zuerst Überschuss mit derselben Rate;
   ist der Überschuss aufgebraucht, steigt man normal mit Grundtempo weiter (Antrieb). So bleibt Steigen ohne
   Schwung frustfrei, und Schwung lässt sich in Höhe zurückwandeln.
-- **Überschuss hält lange:** Bis zum Schwung-Deckel (85) verfällt er langsam (15 Studs/s²: 85 → 60 in ca. 1,7 s).
+- **Überschuss hält lange:** Bis zum Schwung-Deckel (85) verfällt er langsam (10 Studs/s²: 85 → 60 in 2,5 s; geändert auf Wunsch Patrick, 2026-12-19, T-125, vorher 5).
   Darüber (bis 100, nur im Gefälle erreichbar) schnell (50 Studs/s²; geändert auf Wunsch Patrick, 2026-12-19, T-125). Kurven kosten Überschuss (`TurnExcessLossPerRad`),
   Vollbremsung baut ihn bis zum Stillstand ab, Steigen wandelt ihn in Höhe um. Ohne Eingabe gleitet man in der
   bisherigen Richtung weiter: Der Überschuss verfällt mit `Momentum.IdleExcessDecay` (60 Studs/s²), danach das
@@ -96,7 +96,7 @@ macht schnell, Hochziehen kostet Tempo, Ketten halten das Tempo). Wir übernehme
 |---|---|---|
 | Grundtempo | 60 Studs/s | Komfort, unverändert |
 | Schwung-Deckel (gehaltenes Tempo) | 85 Studs/s | Max. 29 % Zeitgewinn gegenüber Grundtempo (1 − 60/85), siehe Rechnung |
-| Sturz-Höchsttempo (nur im Gefälle) | 100 Studs/s | Spürbarer Rausch beim Sturz, fällt ohne Gefälle in ≈ 0,6 s auf 85 zurück |
+| Sturz-Höchsttempo (nur im Gefälle) | 100 Studs/s | Spürbarer Rausch beim Sturz, fällt ohne Gefälle in ≈ 0,3 s auf 85 zurück (T-125, vorher ≈ 0,6 s) |
 | Schub auf Schwung | Flug: max(110, gemerktes Schwung-Tempo + 15), höchstens 115; Boden 110; Segelabstieg waagrecht, gesamt höchstens 115 (T-004) | Schub bleibt nützlich, multipliziert aber keinen Vorteil |
 | Absolutes Höchsttempo (Client-Klemme für den Gesamtvektor, inkl. Haken + Sinken) | 150 Studs/s | Ein einziger Wert für Server-Prüfung (T-012) und Lock-on-Tracking |
 | Schubenergie | unverändert 100 / 25 pro Schub / 15 pro s | Begrenzt Schub-Uptime auf ≈ 36 % |
@@ -105,12 +105,12 @@ macht schnell, Hochziehen kostet Tempo, Ketten halten das Tempo). Wir übernehme
 
 **Rechnung Profi vs. Anfänger (Ziel: 15–30 % schneller, nicht 2×)** – Strecke 150 Studs zu einem Gegner:
 - Anfänger fliegt mit Grundtempo: 150 / 60 = **2,50 s**.
-- Profi mit gehaltenem Schwung (85, Verfall 5 Studs/s²): 85t − 2,5t² = 150 → **1,88 s** → **25 % schneller**.
-- Profi direkt aus vollem Sturz (100 → 85 in 0,6 s, danach langsam): ≈ **1,75 s** → **30 % schneller**. Kostet
+- Profi mit gehaltenem Schwung (85, Verfall 10 Studs/s²; T-125, vorher 5): 85t − 5t² = 150 → **2,00 s** → **20 % schneller**.
+- Profi direkt aus vollem Sturz (100 → 85 in 0,3 s, danach langsam; T-125): ≈ **1,9 s** → **ca. 25 % schneller**. Kostet
   vorher ≈ 80 Studs Höhe ((100² − 60²) / 80) und ist nur beim ersten Anflug verfügbar.
 - Beide nutzen einen Schub: Anfänger ≈ 1,87 s, Profi ≈ 1,6 s → **≈ 15 % schneller** (Schub gleicht an).
 - Mit voller Schub-Uptime, solange der Schwung hält: Anfänger ⌀ ≈ 79 Studs/s, Profi ⌀ ≈ 94 Studs/s → ≈ 16 %.
-  Ohne neue Höhe ist der Schwung nach ≈ 5 s verbraucht, dann sind beide gleich schnell.
+  Ohne neue Höhe ist der Schwung nach ≈ 2,5 s verbraucht (T-125, vorher ≈ 5 s), dann sind beide gleich schnell.
 - Von einem Stillstand aus hat der Profi **keinen** Vorteil: Schwung muss man sich erst durch Höhe erarbeiten.
 
 **Kampf-Leitplanken (Kampf kommt später, hier nur festgehalten)**
@@ -129,7 +129,7 @@ macht schnell, Hochziehen kostet Tempo, Ketten halten das Tempo). Wir übernehme
 - Steuerung **relativ zur Kamera**: „Vorwärts“ fliegt in Blickrichtung der Kamera, inklusive Neigung
   (nach oben schauen + vorwärts = steigen). Zusätzlich gibt es eigene Eingaben für reines Steigen/Sinken.
 - **Ausgleiten und Schweben:** Ohne Bewegungseingabe gleitet der Spieler im Flug mit Schwung weiter und bremst zügig
-  ab (60 → 0 in 0,5 s), bis er schwebt (F29; geändert auf Wunsch Patrick, 2026-12-19, T-125). Schnell anhalten: Vollbremsung oder Gegenrichtung.
+  ab (60 → 0 in 0,5 s), bis er schwebt (F29; geändert auf Wunsch Patrick, 2026-12-19, T-125). Schnell anhalten: Vollbremsung oder Gegenrichtung. Nur Leertaste/Strg gehalten (keine Bewegungseingabe): Die waagrechte Fahrt endet ebenfalls mit `CoastDecel` (60 → 0 in 0,5 s, aus 85 in ≈ 0,7 s; vorher 3–4 s), T-125.
 - Technik (laut `CLAUDE.md`): clientseitig, Network Ownership beim Spieler, `LinearVelocity` + `AlignOrientation`
   am HumanoidRootPart. Der Charakter dreht sich zur Flugrichtung bzw. (im Stand) zur Kamera-Horizontalen.
   Am Boden bleibt der Humanoid für Schwerkraft, Springen und Bodenkontakt zuständig, das **waagrechte** Tempo
@@ -373,7 +373,7 @@ Quelle „R“ = markierter Vorschlag in `docs/research/flugsteuerung.md`, „P�
 | Schwung (`Momentum`) | Höhe → Tempo (`HeightToSpeed`, wirkt wie Schwerkraft auf den Überschuss) | 40 Studs/s² (Roblox-Schwerkraft 196 wäre viel zu stark) | P |
 | Schwung (`Momentum`) | Schwung-Deckel für gehaltenes Tempo (`CruiseCap`) | 85 Studs/s | P (Balance: max. 29 % Zeitgewinn) |
 | Schwung (`Momentum`) | Sturz-Höchsttempo (`MaxDiveSpeed`, nur im Gefälle) | 100 Studs/s | P |
-| Schwung (`Momentum`) | Verfall zwischen Grundtempo und Deckel (`SlowExcessDecay`) | 15 Studs/s² (85 → 60 in ca. 1,7 s; geändert auf Wunsch Patrick, 2026-12-19, T-125, vorher 5) | P |
+| Schwung (`Momentum`) | Verfall zwischen Grundtempo und Deckel (`SlowExcessDecay`) | 10 Studs/s² (85 → 60 in 2,5 s; geändert 2026-12-19, T-125, vorher 5; Orchestrator-Entscheidung, Bestätigung durch Patrick offen) | P |
 | Schwung (`Momentum`) | Verfall über dem Deckel ohne Gefälle (`FastExcessDecay`) | 50 Studs/s² (100 → 85 in 0,3 s; geändert auf Wunsch Patrick, 2026-12-19, T-125, vorher 25) | P |
 | Schwung (`Momentum`) | Überschuss-Verlust pro Radiant Kurve (`TurnExcessLossPerRad`) | 0,3 (90°-Kurve: −38 %, 180°: −61 %) | P |
 | Schwung (`Momentum`) | Seitliche Beschleunigung bei Überschuss (`MaxLateralAccel`, bestimmt Kurvenradius) | 171 Studs/s² (= Grundtempo/AccelTime; Radius bei 85: ≈ 42 Studs) | P |
@@ -1544,7 +1544,7 @@ anpassen. Bei abweichender Entscheidung bitte hier abhaken und Wert/Regel eintra
 - [x] **F27 – Schwung entsteht nur aus Höhe.** **Entschieden (Patrick, Freigabe 2026-12-14):** Überschuss über Grundtempo gibt es
       nur durch Höhenverlust (Sturzflug, im Flug nach unten fliegen). Schub und Haken heben nur kurz an. Beispiel:
       Wer viermal hintereinander Schub drückt, ist danach wieder bei 60. Wer 80 Studs tief stürzt, fliegt danach
-      ca. 5 s lang mit 85 → 60 weiter.
+      ca. 5 s lang mit 85 → 60 weiter. **Angepasst (T-125, 2026-12-19, Orchestrator; Bestätigung durch Patrick offen):** Schwung hält nach 80 Studs Sturz (85 → 60, Verfall 10 Studs/s²) nur noch ca. 2,5 s (Profi-Vorteil ca. 20 %, im Zielband 15–30 %).
 - [x] **F28 – Steigen kostet zuerst Schwung.** **Entschieden (Patrick, Freigabe 2026-12-14):** Beim Steigen wird zuerst der
       Überschuss in Höhe umgewandelt; ohne Überschuss steigt man wie bisher kostenlos mit Grundtempo. Beispiel: Mit 85
       kann man ohne Tempoverlust unter 60 etwa 45 Studs „gratis“ hochziehen ((85² − 60²) / 80) und hat dann

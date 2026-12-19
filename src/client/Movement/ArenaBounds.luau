@@ -22,8 +22,8 @@ local ArenaConfig = require(Shared.Data.ArenaConfig)
 local FlightConfig = require(Shared.Data.FlightConfig)
 
 local DIRECTION_EPSILON = 1e-3
--- Untergrenze fuer ArenaConfig.ReturnSpeed (Studs/s): darunter bleibt man nach dem Loslassen in der Zone haengen (Ausgleiten CoastDecel
--- frisst die Rueckdrift, Kriterium 7); Review T-011 R2-K2.
+-- Untergrenze fuer ArenaConfig.ReturnSpeed (Studs/s): darunter bleibt man nach dem Loslassen in der Zone haengen; Review T-011 R2-K2.
+-- Seit T-125 (CoastDecel 120) schreibt Apply den Ausgleit-Verlust beim Loslassen (coasting) dem Rueckdruck gut.
 local MIN_RETURN_SPEED = 6
 
 assert(
@@ -75,14 +75,16 @@ end
 
 -- Rueckdruck-Schritt (Studs/s) entlang der Gesamt-Rueckdruckrichtung (R2-K1: auch die Ecke Seite/oben bleibt <= max(Quelle, A*dt)). `step` = a * Anteil * dt; `sourceInward` = Einwaertsaenderung dieses Frames durch andere
 -- Quellen (>= 0 zaehlt, Auslauf/Bremse); `inwardSpeed` = Einwaertskomponente der Geschwindigkeit (negativ = auswaerts).
-local function pushStep(step: number, sourceInward: number, inwardSpeed: number): number
-	local shortened = math.max(0, step - math.max(sourceInward, 0))
+local function pushStep(step: number, sourceInward: number, inwardSpeed: number, coasting: boolean): number
+	-- coasting (Loslassen im Schwung-Modus, T-125 K1): der Ausgleit-Verlust (sourceInward < 0) zaehlt als Zusatzraum, sonst frisst
+	-- CoastDecel 120 die Rueckdrift. Ohne Flag darf der Rueckdruck keine Auswaerts-Eingabe aufheben.
+	local shortened = math.max(0, step - (if coasting then sourceInward else math.max(sourceInward, 0)))
 	return math.min(shortened, math.max(0, ArenaConfig.ReturnSpeed - inwardSpeed))
 end
 
 -- Wendet den Rueckdruck auf `velocity` an. `previous` ist die Geschwindigkeit des Vorframes (Untergrenze fuer den Abbau des
 -- Ausflug-Deckels). Gibt die neue Geschwindigkeit zurueck; ausserhalb der Randzone unveraendert.
-function ArenaBounds.Apply(position: Vector3, velocity: Vector3, previous: Vector3, dt: number): Vector3
+function ArenaBounds.Apply(position: Vector3, velocity: Vector3, previous: Vector3, dt: number, coasting: boolean): Vector3
 	local sideDepth, topDepth, radial = depths(position)
 	local sideFraction = zoneFraction(sideDepth)
 	local topFraction = zoneFraction(topDepth)
@@ -102,7 +104,7 @@ function ArenaBounds.Apply(position: Vector3, velocity: Vector3, previous: Vecto
 	local inward = Vector3.zero
 	if desired.Magnitude > 0 then
 		local direction = desired.Unit
-		inward = direction * pushStep(desired.Magnitude, (velocity - previous):Dot(direction), velocity:Dot(direction))
+		inward = direction * pushStep(desired.Magnitude, (velocity - previous):Dot(direction), velocity:Dot(direction), coasting)
 	end
 	stats.pushback = inward.Magnitude / dt
 

@@ -312,6 +312,8 @@ local function step(dt: number)
 		blend = nil
 	end
 
+	-- Loslassen im Schwung-Modus (Ausgleiten): ArenaBounds schreibt den Ausgleit-Verlust dem Rueckdruck gut (T-125 K1).
+	local coastingForArena = false
 	if override then
 		-- Override setzt das Tempo sofort; der Start ist ein Impuls, danach bleibt das Tempo konstant.
 		-- Ein wartender Blend startet erst nach dem Override (falls er bis dahin nicht verfallen ist).
@@ -346,6 +348,7 @@ local function step(dt: number)
 		-- Schwung-Modus (T-106): kein Zustands-Modul gibt das Ziel vor und keine Auslauf-Rate laeuft.
 		local exitRate = current.exitRate
 		local momentumMode = not providerActive and exitRate == nil
+		coastingForArena = momentumMode and not hasInput
 		local velocity = current.currentVelocity
 		local blendArmed = blend ~= nil and blend.rate ~= nil
 		-- Tatsaechliche Sinkgeschwindigkeit (Physik des letzten Frames): Hoehe -> Tempo gibt es nur fuer echten Hoehenverlust.
@@ -406,7 +409,7 @@ local function step(dt: number)
 	-- auch in override.velocity eingetragen (sonst wirkte er nur einen Frame lang). Die Impuls-Frames (Override-Start,
 	-- ApplyImpulse) werden ebenfalls begrenzt, der Frame selbst bleibt als Impuls gekennzeichnet.
 	if PUSHBACK_LABELS[current.label] then
-		current.currentVelocity = ArenaBounds.Apply(current.root.Position, current.currentVelocity, previous, dt)
+		current.currentVelocity = ArenaBounds.Apply(current.root.Position, current.currentVelocity, previous, dt, coastingForArena)
 		if override then
 			override.velocity = current.currentVelocity
 		end
