@@ -236,7 +236,7 @@ local config: FlightConfig = {
 		VerticalSpeed = 45, -- Studs/s; Steig-/Sinktempo bei reiner Hoch/Runter-Eingabe -- Tuning (P)
 		AccelTime = 0.35, -- s; Zeit 0 -> Grundtempo -- Tuning (P)
 		DecelTime = 0.6, -- s; T-002-Rate Grundtempo -> 0; ab T-106 nur noch fuer Zustands-Module (Abheb-Sprung), NICHT mehr fuers Loslassen -- Tuning (P)
-		CoastDecel = 20, -- Studs/s^2; Ausgleiten ohne Eingabe unter Grundtempo bis Schweben (60 -> 0 in 3 s, GDD F29) -- Tuning (P)
+		CoastDecel = 120, -- Studs/s^2; Ausgleiten ohne Eingabe unter Grundtempo bis Schweben (60 -> 0 in 0,5 s, ca. 15 Studs; GDD F29; T-125: vorher 20) -- Tuning (P)
 		FollowCameraPitch = true, -- Vorwaerts folgt der Kamera-Neigung (false = horizontal); Schalter fuer F5 -- Tuning (R)
 	}),
 
@@ -244,9 +244,9 @@ local config: FlightConfig = {
 		HeightToSpeed = 40, -- Studs/s^2; Tempo-Gewinn pro Abwaertsanteil bzw. Ueberschuss-Verlust beim Steigen -- Tuning (P)
 		CruiseCap = 85, -- Studs/s; Schwung-Deckel fuer gehaltenes Tempo -- Tuning (P)
 		MaxDiveSpeed = 100, -- Studs/s; Sturz-Hoechsttempo, nur im Gefaelle erreichbar -- Tuning (P)
-		SlowExcessDecay = 5, -- Studs/s^2; Verfall des Ueberschusses bis CruiseCap mit Eingabe -- Tuning (P)
-		FastExcessDecay = 25, -- Studs/s^2; Verfall ueber CruiseCap ohne Gefaelle -- Tuning (P)
-		IdleExcessDecay = 10, -- Studs/s^2; Verfall bis CruiseCap ohne Eingabe (Ausgleiten, F29) -- Tuning (P)
+		SlowExcessDecay = 15, -- Studs/s^2; Verfall des Ueberschusses bis CruiseCap mit Eingabe (85 -> 60 in ca. 1,7 s; T-125: vorher 5) -- Tuning (P)
+		FastExcessDecay = 50, -- Studs/s^2; Verfall ueber CruiseCap ohne Gefaelle (100 -> 85 in 0,3 s; T-125: vorher 25) -- Tuning (P)
+		IdleExcessDecay = 60, -- Studs/s^2; Verfall bis CruiseCap ohne Eingabe (Ausgleiten, F29; T-125: vorher 10) -- Tuning (P)
 		TurnExcessLossPerRad = 0.3, -- 1/rad; Ueberschuss * exp(-Wert * Kurvenwinkel) -- Tuning (P)
 		MaxLateralAccel = 171, -- Studs/s^2; max. seitliche Beschleunigung bei Ueberschuss (= BaseSpeed/AccelTime) -- Tuning (P)
 		BrakeAngleDegrees = 120, -- Grad; Eingabe mehr als so weit gegen die Flugrichtung (S) bremst den Ueberschuss mit der normalen Rampenrate statt zu drehen -- Tuning (P)

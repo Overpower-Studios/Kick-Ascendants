@@ -63,11 +63,11 @@ macht schnell, Hochziehen kostet Tempo, Ketten halten das Tempo). Wir übernehme
   (energieartig: Δ(v²) = 2 · 40 · Höhenverlust). Aufwärts kostet Steigen zuerst Überschuss mit derselben Rate;
   ist der Überschuss aufgebraucht, steigt man normal mit Grundtempo weiter (Antrieb). So bleibt Steigen ohne
   Schwung frustfrei, und Schwung lässt sich in Höhe zurückwandeln.
-- **Überschuss hält lange:** Bis zum Schwung-Deckel (85) verfällt er nur langsam (5 Studs/s²: 85 → 60 in 5 s).
-  Darüber (bis 100, nur im Gefälle erreichbar) schnell (25 Studs/s²). Kurven kosten Überschuss (`TurnExcessLossPerRad`),
+- **Überschuss hält lange:** Bis zum Schwung-Deckel (85) verfällt er langsam (15 Studs/s²: 85 → 60 in ca. 1,7 s).
+  Darüber (bis 100, nur im Gefälle erreichbar) schnell (50 Studs/s²; geändert auf Wunsch Patrick, 2026-12-19, T-125). Kurven kosten Überschuss (`TurnExcessLossPerRad`),
   Vollbremsung baut ihn bis zum Stillstand ab, Steigen wandelt ihn in Höhe um. Ohne Eingabe gleitet man in der
-  bisherigen Richtung weiter: Der Überschuss verfällt mit `Momentum.IdleExcessDecay` (10 Studs/s²), danach das
-  Grundtempo mit `Move.CoastDecel` (20 Studs/s²) bis zum Schweben (F29). Wer im Segelabstieg gleitet, wechselt mit
+  bisherigen Richtung weiter: Der Überschuss verfällt mit `Momentum.IdleExcessDecay` (60 Studs/s²), danach das
+  Grundtempo mit `Move.CoastDecel` (120 Studs/s²) bis zum Schweben (F29; geändert auf Wunsch Patrick, 2026-12-19, T-125). Wer im Segelabstieg gleitet, wechselt mit
   **einem** Tipp Leertaste in den Flug („Ausklinken“, F16a) und behält dabei sein Tempo.
 - **Manöver bauen keinen Schwung auf:** Schub hebt kurz an (Werte siehe „Schub“ unter „Manöver-Regeln“), pausiert
   währenddessen den Verfall und kehrt danach zum gemerkten Schwung-Tempo zurück, nie darüber. Haken ebenso
@@ -128,8 +128,8 @@ macht schnell, Hochziehen kostet Tempo, Ketten halten das Tempo). Wir übernehme
   der Sprung-/Steigen-Taste zwischen Boden und Luft. Details: „Bewegungszustände“.
 - Steuerung **relativ zur Kamera**: „Vorwärts“ fliegt in Blickrichtung der Kamera, inklusive Neigung
   (nach oben schauen + vorwärts = steigen). Zusätzlich gibt es eigene Eingaben für reines Steigen/Sinken.
-- **Ausgleiten und Schweben:** Ohne Bewegungseingabe gleitet der Spieler im Flug mit Schwung weiter und bremst langsam
-  ab, bis er schwebt (F29). Schnell anhalten: Vollbremsung oder Gegenrichtung.
+- **Ausgleiten und Schweben:** Ohne Bewegungseingabe gleitet der Spieler im Flug mit Schwung weiter und bremst zügig
+  ab (60 → 0 in 0,5 s), bis er schwebt (F29; geändert auf Wunsch Patrick, 2026-12-19, T-125). Schnell anhalten: Vollbremsung oder Gegenrichtung.
 - Technik (laut `CLAUDE.md`): clientseitig, Network Ownership beim Spieler, `LinearVelocity` + `AlignOrientation`
   am HumanoidRootPart. Der Charakter dreht sich zur Flugrichtung bzw. (im Stand) zur Kamera-Horizontalen.
   Am Boden bleibt der Humanoid für Schwerkraft, Springen und Bodenkontakt zuständig, das **waagrechte** Tempo
@@ -365,16 +365,16 @@ Quelle „R“ = markierter Vorschlag in `docs/research/flugsteuerung.md`, „P�
 | Segelabstieg (`Descent`) | Rampe Segeln → Anbrems-Minimum | 0,5 s | P |
 | Segelabstieg (`Descent`) | Übergang Segelabstieg → Flug mit Schwung (`ExitToFlightTime`, Richtungs-/Ziel-Überblendung) | 0,8 s | P |
 | Segelabstieg (`Descent`) | Sperrzeit für Einzeltipp-Ausklinken nach Eintritt (`ExitLockTime`) | 0,35 s (> Doppeltipp-Fenster 0,3 s) | P |
-| Gleitflug (`Move`) | Ausgleiten des Grundtempo-Anteils ohne Eingabe (`CoastDecel`) | 20 Studs/s² (60 → 0 in 3 s, ≈ 90 Studs) | P (F29) |
-| Schwung (`Momentum`) | Überschuss-Verfall ohne Eingabe (`IdleExcessDecay`) | 10 Studs/s² (doppelt so schnell wie mit W) | P (F29) |
+| Gleitflug (`Move`) | Ausgleiten des Grundtempo-Anteils ohne Eingabe (`CoastDecel`) | 120 Studs/s² (60 → 0 in 0,5 s, ≈ 15 Studs; geändert auf Wunsch Patrick, 2026-12-19, T-125, vorher 20) | P (F29) |
+| Schwung (`Momentum`) | Überschuss-Verfall ohne Eingabe (`IdleExcessDecay`) | 60 Studs/s² (4× so schnell wie mit W; geändert auf Wunsch Patrick, 2026-12-19, T-125, vorher 10) | P (F29) |
 | Sturzflug (`Dive`) | Neigung des Sturzflugs (`Angle`) | 40° | P (Annahme F21) |
 | Sturzflug (`Dive`) | Rate zurück zum Segeln nach Loslassen von W und nach Segel-Schub (`RecoverRate`) | 60 Studs/s² (100 → 23 in ≈ 1,3 s; nach Segel-Schub ≈ 1,5 s) | P (T-103) |
 | Schwung (`Momentum`) | Schwelle „S bremst Überschuss“ (`BrakeAngleDegrees`, Winkel Eingabe gegen Flugrichtung) | 120°, Abbau mit 171 Studs/s² | P (T-106 W3, Orchestrator) |
 | Schwung (`Momentum`) | Höhe → Tempo (`HeightToSpeed`, wirkt wie Schwerkraft auf den Überschuss) | 40 Studs/s² (Roblox-Schwerkraft 196 wäre viel zu stark) | P |
 | Schwung (`Momentum`) | Schwung-Deckel für gehaltenes Tempo (`CruiseCap`) | 85 Studs/s | P (Balance: max. 29 % Zeitgewinn) |
 | Schwung (`Momentum`) | Sturz-Höchsttempo (`MaxDiveSpeed`, nur im Gefälle) | 100 Studs/s | P |
-| Schwung (`Momentum`) | Verfall zwischen Grundtempo und Deckel (`SlowExcessDecay`) | 5 Studs/s² (85 → 60 in 5 s) | P |
-| Schwung (`Momentum`) | Verfall über dem Deckel ohne Gefälle (`FastExcessDecay`) | 25 Studs/s² (100 → 85 in 0,6 s) | P |
+| Schwung (`Momentum`) | Verfall zwischen Grundtempo und Deckel (`SlowExcessDecay`) | 15 Studs/s² (85 → 60 in ca. 1,7 s; geändert auf Wunsch Patrick, 2026-12-19, T-125, vorher 5) | P |
+| Schwung (`Momentum`) | Verfall über dem Deckel ohne Gefälle (`FastExcessDecay`) | 50 Studs/s² (100 → 85 in 0,3 s; geändert auf Wunsch Patrick, 2026-12-19, T-125, vorher 25) | P |
 | Schwung (`Momentum`) | Überschuss-Verlust pro Radiant Kurve (`TurnExcessLossPerRad`) | 0,3 (90°-Kurve: −38 %, 180°: −61 %) | P |
 | Schwung (`Momentum`) | Seitliche Beschleunigung bei Überschuss (`MaxLateralAccel`, bestimmt Kurvenradius) | 171 Studs/s² (= Grundtempo/AccelTime; Radius bei 85: ≈ 42 Studs) | P |
 | Schwung (`Momentum`) | Absolutes Höchsttempo, Klemme für den Gesamtvektor (`AbsoluteMaxSpeed`) | 150 Studs/s | P (Balance, T-012) |
@@ -1551,9 +1551,10 @@ anpassen. Bei abweichender Entscheidung bitte hier abhaken und Wert/Regel eintra
       wieder 60. Danach steigt man normal weiter.
 - [x] **F29 – Loslassen = Ausgleiten mit Schwung.** **Entschieden (Patrick, geändert bei Freigabe 2026-12-14):**
       Lässt man im Flug alle Tasten los, gleitet man in der bisherigen Richtung weiter und bremst nur langsam ab:
-      Überschuss mit `Momentum.IdleExcessDecay` (10 Studs/s², doppelt so schnell wie mit W gehalten – Halten bleibt
-      die bessere Technik), danach das Grundtempo mit `Move.CoastDecel` (20 Studs/s²) bis zum Schweben.
-      Beispiel: Aus 60 losgelassen gleitet man ca. 3 s und ca. 90 Studs weit aus; aus 85 ca. 5,5 s und ca. 270 Studs.
+      Überschuss mit `Momentum.IdleExcessDecay` (60 Studs/s², 4× so schnell wie mit W gehalten – Halten bleibt
+      die bessere Technik), danach das Grundtempo mit `Move.CoastDecel` (120 Studs/s²) bis zum Schweben.
+      Beispiel: Aus 60 losgelassen gleitet man ca. 0,5 s und ca. 15 Studs weit aus; aus 85 ca. 0,9 s und ca. 45 Studs.
+      *(Werte geändert auf Wunsch Patrick, 2026-12-19, T-125; vorher 10/20 Studs/s², 3 s/90 Studs bzw. 5,5 s/270 Studs: „weniger gleiten, schneller stoppen“.)*
       Schnelles Anhalten: Vollbremsung (X, 0,25 s) oder Gegenrichtung drücken (S bremst mit der normalen Rate,
       60 → 0 in ca. 0,35 s). **Bewusste Änderung** gegenüber T-002 („W loslassen → < 1 Stud/s in 0,7 s“), umgesetzt
       in T-106. Anfänger-Komfort: Die Vollbremsung wird im Onboarding/HUD früh erklärt (Hinweis für UI/Tutorial
