@@ -11,12 +11,13 @@ Wunsch von Patrick (2026-12-19): Im Flug soll man beim Loslassen schnell stehen 
 („weniger gleiten, schneller stoppen“). Der Flug fühlt sich knackiger an, nicht mehr rutschig.
 
 ## Umfang
-- Nur Werte in `src/shared/Data/FlightConfig.luau` (kein Logik-Umbau); GDD (F29, Modell-Text, Wertetabelle) auf die neuen Werte.
+- Werte in `src/shared/Data/FlightConfig.luau`; ab Runde 2/3 zusätzlich Logik: Ausgleit-Gutschrift im Arena-Rückdruck (`ArenaBounds`, `FlightController`); GDD (F29, Modell-Text, Wertetabelle) auf die neuen Werte.
 - **Nicht** Teil dieses Tasks: Segelabstieg (`Descent`, Sinkraten, Segeltempo), `Walk` (Boden, `DecelTime` 0,2 s ist schon knackig),
   Vollbremse (`Brake`), Haken-Auslauf (`Dash.EndDecel`), Schub-Werte. Alte Task-Dateien bleiben unverändert.
 
 ## Betroffene Dateien
 - `src/shared/Data/FlightConfig.luau`
+- `src/client/Movement/ArenaBounds.luau`, `src/client/Movement/FlightController.luau` (Runde 2/3, Arena-Rückdrift beim Ausgleiten)
 - `docs/design/GDD.md`
 
 ## Akzeptanzkriterien (im Playtest prüfbar)
@@ -72,9 +73,17 @@ Rechnung (Auslauf aus Tempo v0, Strecke = v²/2a bzw. Mittel):
 - **W3:** GDD Z. 99 (0,3 s), 108, 109 (≈ 1,9 s, ca. 25 %), 113, F27 nachgezogen.
 - **K4:** FastExcessDecay bleibt 50 (Begründung siehe Notiz). **K5:** In Task und GDD (Ausgleiten und Schweben) dokumentiert: Nur Leertaste/Strg gehalten verliert die waagrechte Fahrt jetzt in 0,5 s (aus 85 in ca. 0,7 s) statt 3–4 s; Playtest-Prüfung offen. **K6:** Arena-Notiz aktualisiert.
 - Getestet: statisch, `rojo build default.project.json` ohne Fehler; Playtest nicht durchgeführt (kein Studio-MCP). Akzeptanzkriterien Playtest weiter offen.
+
+### Umsetzung Runde 3 (Behebung Review Runde 2)
+- Geänderte Dateien: `src/client/Movement/ArenaBounds.luau` (`Apply(..., coastCredit: number)`, `pushStep`, Kommentare), `src/client/Movement/FlightController.luau` (berechnet `coastCredit`), diese Task-Datei.
+- **R2-W1:** `pushStep` schreibt nur `min(max(-sourceInward, 0), coastCredit)` gut. FlightController übergibt den tatsächlich in diesem Frame angewandten waagrechten Tempoverlust (`|v_xz|` vorher minus nachher, Schwung-Modus, ohne waagrechte Eingabe) und 0 bei `pendingInstant` (ApplyImpulse, Debug-Impuls, Debug-Sprung, Kehre), Override, Provider, Auslauf, W/A/S/D. Rechnung: Impuls 100 nach aussen in Tiefe 20 ohne Eingabe: Schritt 3 (bei 60 FPS), Gutschrift 0, also +3 einwärts; danach begrenzt der Ausflug-Deckel auf 73,5 und bremst mit 180 Studs/s², wie T-011. Ausgleiten aus Tiefe 35: Simulation (`arena125b.awk`, Modus 1; der Verlust dort ist genau der Verfall, Ergebnis daher gleich) Zone verlassen nach 4,4 s bei 30/60/144 FPS, Tiefe 3 nach 0,5 s, max. 240/315/315 Studs/s².
+- **R2-K2:** Behoben: Die waagrechte Gutschrift gilt auch bei Leertaste/Strg allein (nur der waagrechte Anteil; die Vertikale wird nie gutgeschrieben, in der oberen Randzone hebt der Rückdruck die Eingabe also nicht auf). Rechnerisch geprüft, nicht im Playtest.
+- **R2-K3:** Kommentare in `ArenaBounds.luau` (Kopf, `pushStep`, Apply) auf `coastCredit` angepasst. **R2-K4:** „Umfang“ und „Betroffene Dateien“ oben angepasst.
+- Getestet: statisch, `rojo build default.project.json` ohne Fehler; kein Playtest (kein Studio-MCP). Playtest-Kriterien weiter offen. PR-Text: Movement + `src/shared` erwähnen.
+
 ## Notizen für Planner
 - **FastExcessDecay (50) < IdleExcessDecay (60):** Ohne Eingabe über dem Deckel (85–100) verfällt der Überschuss langsamer (50) als darunter (60). Harmlos, aber unlogisch; bei Bedarf Idle über Deckel angleichen (Logikänderung in `Momentum.StepExcess`, nicht Teil dieses Tasks). **Runde 2 (K4):** bleibt 50. Review-Rechnung: Netto-Gewinn mit Eingabe im Gefälle über 85 erst ab 33,7° (50) statt 39,5° (70); höher würde den Sturz über 85 praktisch abschaffen, die Umkehrung kostet ohne Eingabe nur ca. 0,05 s.
-- **Arena-Rückdruck (T-011), aktualisiert Runde 2 (K1, K6):** Mit Coast 120 allein starb die Rückdrift in der Randzone (man verliess die Zone nie, Review K1). Behoben: `ArenaBounds.Apply` bekommt `coasting` (Schwung-Modus ohne Eingabe, vom FlightController gesetzt); dann zählt der Ausgleit-Verlust als Zusatzraum für den Rückdruck (weiter durch `ReturnSpeed` begrenzt). Ohne Flag unverändert.
+- **Arena-Rückdruck (T-011), aktualisiert Runde 2 (K1, K6):** Mit Coast 120 allein starb die Rückdrift in der Randzone (man verliess die Zone nie, Review K1). Behoben: `ArenaBounds.Apply` bekommt `coastCredit` (Runde 3: der echte waagrechte Ausgleit-Verlust des Frames, 0 bei Impuls-Frames); dieser zählt als Zusatzraum für den Rückdruck (weiter durch `ReturnSpeed` begrenzt). Ohne Flag unverändert.
 - Onboarding-Hinweis zur Vollbremse (F29) ist durch den schnellen Auslauf weniger dringlich.
 
 ## Review (2026-12-19, Runde 1)

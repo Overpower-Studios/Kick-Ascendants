@@ -312,8 +312,10 @@ local function step(dt: number)
 		blend = nil
 	end
 
-	-- Loslassen im Schwung-Modus (Ausgleiten): ArenaBounds schreibt den Ausgleit-Verlust dem Rueckdruck gut (T-125 K1).
-	local coastingForArena = false
+	-- Ausgleiten ohne waagrechte Eingabe (T-125): der in diesem Frame angewandte waagrechte Tempoverlust (Rate * dt) wird von
+	-- ArenaBounds dem Rueckdruck gutgeschrieben. 0 bei Override, Provider, Auslauf, Schub-Eingabe und in Frames mit sofortiger
+	-- Aenderung (ApplyImpulse, Debug-Impuls/-Sprung, Kehre): diese werden wie in T-011 nur begrenzt.
+	local coastCredit = 0
 	if override then
 		-- Override setzt das Tempo sofort; der Start ist ein Impuls, danach bleibt das Tempo konstant.
 		-- Ein wartender Blend startet erst nach dem Override (falls er bis dahin nicht verfallen ist).
@@ -348,7 +350,6 @@ local function step(dt: number)
 		-- Schwung-Modus (T-106): kein Zustands-Modul gibt das Ziel vor und keine Auslauf-Rate laeuft.
 		local exitRate = current.exitRate
 		local momentumMode = not providerActive and exitRate == nil
-		coastingForArena = momentumMode and not hasInput
 		local velocity = current.currentVelocity
 		local blendArmed = blend ~= nil and blend.rate ~= nil
 		-- Tatsaechliche Sinkgeschwindigkeit (Physik des letzten Frames): Hoehe -> Tempo gibt es nur fuer echten Hoehenverlust.
@@ -402,6 +403,12 @@ local function step(dt: number)
 				current.currentVelocity = Momentum.ApplyHeightGain(current.currentVelocity, dt, actualDown)
 			end
 		end
+		if momentumMode and not planarInput and pending == nil then
+			-- Nur der waagrechte Verlust (auch bei Leertaste/Strg allein), nie die Vertikale: sonst hobe der Rueckdruck oben die Eingabe auf.
+			local flatBefore = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
+			local flatAfter = Vector3.new(current.currentVelocity.X, 0, current.currentVelocity.Z).Magnitude
+			coastCredit = math.max(flatBefore - flatAfter, 0)
+		end
 	end
 
 	-- Arena-Rueckdruck (T-011): als letzter Schreibzugriff vor der Klemme, damit Rampe, Schwung-Modell, Auslauf, Provider und
@@ -409,7 +416,7 @@ local function step(dt: number)
 	-- auch in override.velocity eingetragen (sonst wirkte er nur einen Frame lang). Die Impuls-Frames (Override-Start,
 	-- ApplyImpulse) werden ebenfalls begrenzt, der Frame selbst bleibt als Impuls gekennzeichnet.
 	if PUSHBACK_LABELS[current.label] then
-		current.currentVelocity = ArenaBounds.Apply(current.root.Position, current.currentVelocity, previous, dt, coastingForArena)
+		current.currentVelocity = ArenaBounds.Apply(current.root.Position, current.currentVelocity, previous, dt, coastCredit)
 		if override then
 			override.velocity = current.currentVelocity
 		end
