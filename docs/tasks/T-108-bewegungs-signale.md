@@ -1,6 +1,6 @@
 # T-108: Bewegungs-Signale für andere Spieler (Ausbau des Effekt-Kanals aus T-013)
 
-- **Status:** geplant (Plan freigegeben: Patrick, 2026-12-17; angepasst an den gemergten T-013-Code am 2026-12-17)
+- **Status:** review (Umsetzung 2026-12-19, statisch geprüft, Playtest steht aus)
 - **Owner:** Patrick
 - **Branch:** feature/T-108-bewegungs-signale
 - **Abhängig von:** T-107 (PosePlayer); **T-012 (PR #65, offen)** – Pflicht für den Teleport-Teil
@@ -138,10 +138,54 @@ In `src/shared/Data/FlightConfig.luau` (`Effects.Net`, `Attributes`) und `src/sh
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Stand:** Branch `feature/T-108-bewegungs-signale`, abgelegt von `origin/feature/T-107-pose-grundgeruest`, danach `origin/main` gemergt (T-012 ServerTeleport/MovementCorrection, T-069-Plan). Merge ohne Konflikte. Kein Studio-MCP: Code **nur statisch** geprüft (`rojo build default.project.json` läuft fehlerfrei durch). **Kein Akzeptanzkriterium ist im Playtest geprüft** (siehe Prüfanleitung; muss ein Mensch oder der Reviewer in Studio nachholen).
+
+### Geänderte Dateien
+- `src/server/Movement/MovementFxService.luau` (erweitert): Prüfung (Art in `Net.Kinds`, `active` boolean, `payload` nil/Tabelle, `dir` endlich und Länge <= 1,01, `speed` endlich in 0..`AbsoluteMaxSpeed x SpeedToleranceFactor`), Token-Bucket (12 / 10 pro s), höchstens ein `warn` pro Spieler und Minute (nur Studio), Attribute `FxState`, `FxBoosting`, `FxBraking` (je mit Rückstellung nach `BoostMaxSeconds`/`BrakeMaxSeconds`), `FxDashDir` vor `FxDashAt`, `FxLandSpeed` vor `FxLandAt`, `FxTakeoffAt/FoldAt/ReleaseAt/CatchAt/TurnAt`. `ServerTeleport.Teleported` setzt `FxTeleportAt`. `Humanoid.Died` setzt `FxBoosting`/`FxBraking` sofort false; "aus"-Meldungen werden auch bei totem Charakter angenommen (T-013-Review, Mangel 1). Nur Studio: Attribut `FxDebugAccepted` (Zähler angenommener Meldungen).
+- `src/client/Movement/MovementSignals.luau` (neu): Kanal-Teil aus `FlightEffects`. `Observe` (jeder Beobachter in eigenem `task.spawn`, Mangel 3; Nachspielen des aktuellen Stands für neue Beobachter, Mangel 4), `IsActive`, `GetLast`, `GetState`, `Emit`, `SetSwitch`, `OnAttach`. Meldet jeden Wechsel des lokalen `MovementState`, `IsBoosting`, `IsDashing` (mit `dir`), lokal `Teleport` aus `MovementState.OnCorrection` (beide Gründe). Fremde: Zustände/Schalter beim ersten Lesen, Ereignisse nur bei Änderung des Attributs.
+- `src/client/Movement/FlightEffects.luau`: nur noch Platzhalter-Instanzen, schaltet über `MovementSignals.OnAttach/Observe`; HumanoidRootPart wird per `ChildAdded` abgewartet statt nach 5 s mit `warn` aufzugeben (Mangel 7).
+- `src/client/Animation/MovementPresence.luau` (neu): `Get(character)` mit allen Feldern aus dem Task (+ `groundDistance`), Takt-Abtastung per `PoseClock.OnTick`, Tempo aus `AssemblyLinearVelocity` (eigener Charakter im Flug aus `FlightController.GetVelocity()`), `FlightSpeedMultiplier` aus Player-Attribut mit Standard 1 (**kein** require auf `SpeedScale`). PosePlayer für fremde Charaktere nur bei `AnimationConfig.PosesEnabled` (Standardanimationen der Fremden werden dann gestoppt wie in `Animation/init.luau`).
+- `src/client/Animation/PresenceDebug.luau` (neu, nicht im Plan): Debug-Billboard, Tasten und Testhilfen (nur Studio).
+- `src/client/init.client.luau`: zwei Zeilen (`MovementSignals.Start()` vor `FlightEffects`, `MovementPresence.Start()` nach `Animation.Start()`).
+- **Shared (im PR erwähnen):** `src/shared/Remotes.luau` (nur Kopfkommentar von `MovementFxState`), `src/shared/Data/FlightConfig.luau` (`Attributes` + `Effects.Net`: Kinds-Listen, `EventAttributes`, `BucketSize` 12, `RefillPerSecond` 10, `BrakeMaxSeconds` 2, `WarnIntervalSeconds`, `DirMaxLength`, Asserts), `src/shared/Data/AnimationConfig.luau` (`GroundProbeLength` 4, `GroundContactDistance` 0,6, Debug-Werte), `src/shared/Data/InputConfig.luau` (4 Debug-Tasten).
+
+### Entscheidungen
+- `FxState`-Zustände `DescentDive`/`DescentSlow` sind definiert, werden aber noch nicht gemeldet (Descent kennt keinen öffentlichen Unterzustand; Meldung kommt mit T-111). Ebenso `Brake`, `Takeoff`, `Fold`, `Release`, `Catch`, `Land`, `Turn` (T-110-T-114 rufen `Emit`/`SetSwitch` auf).
+- Haken-Richtung `dir` = Richtung von `FlightController.GetVelocity()` beim Start von `IsDashing` (Dash.luau nicht angefasst, Patrick-Bereich ohne Auftrag).
+- `grounded` = Fuss-Abstand <= `GroundContactDistance` (0,6); `GroundProbeLength` ist die Strahllänge darüber hinaus (liefert `groundDistance`). Ohne diese zweite Zahl würde Schweben in < 4 Studs als "grounded" zählen.
+- T-014 nicht auf main: Kriterium "Multiplikator" nicht prüfbar, siehe unten.
+
+### Prüfanleitung (Studio "Start Server", 2 Clients A und B; Debug-Tasten nur im Studio, Posen-Zähler braucht `AnimationConfig.PosesEnabled = true` lokal)
+Tasten auf A: `Numpad *` = 100 Meldungen in 1 s, `Numpad /` = ungültige Meldungen, `Numpad Enter` = fehlerhafter Beobachter an/aus, `Home` = Spät-Beobachter (Ausgabe im Output). Über A erscheint auf B ein Billboard (Zustand, letztes Ereignis, Tempo, grounded, Multiplikator, PosePlayer-Zähler, "Server-Meldungen").
+1. A hebt per Doppeltipp ab: B-Billboard zeigt <= 0,5 s später `Flight`; Server-Explorer: `FxState` am Character von A = `Flight`.
+2. A landet / zurück zu Ground: B zeigt `Ground` <= 0,5 s.
+3. Dritten Client C starten, während A fliegt und schubt: Billboard zeigt sofort `Flight`, Schub-Linien sofort sichtbar, kein Ereignis `Takeoff` im Billboard.
+4. B-Billboard Tempo gegen A's Overlay vergleichen (+-5 im ruhigen Flug); `grounded` nur beim Stehen/Laufen.
+5. A: `Numpad *`. Auf B steigt "Server-Meldungen" in dieser Sekunde um höchstens 22, danach höchstens 10 pro s; im Server-Output genau ein `warn`, keine Errors.
+6. A: `Numpad /`. Kein Error, Attribute unverändert (höchstens ein `warn`).
+7. Eigener Client: Zustandswechsel im eigenen Overlay im selben Frame wie `MovementState` (kein Netzweg im Code, `MovementState.OnChanged` -> `setState`).
+8. A stirbt/respawnt 5x: auf B genau "PosePlayer 1" über A (nur mit `PosesEnabled = true`), Billboard folgt dem neuen Charakter.
+9. A stirbt mitten im Schub: `FxBoosting` am Server <= 0,2 s nach dem Tod false.
+10. T-013-Prüfanleitung Schritte 3-7 unverändert.
+11. `Numpad Enter` auf B (Beobachter aktiv), dann A schubt: Schub bleibt sichtbar, Output zeigt nur den Test-Fehler.
+12. Auf B während A schubt: `Home`: Output "Spaet-Beobachter: <A> Boost true".
+13. Teleport: A fliegt mit Schwung, Absturz unter `ArenaConfig.MinHeight` oder Zyklusstart: Billboard von B zeigt `Teleport` als letztes Ereignis, dann `Ground`, kein `Land`, Tempo nie > 150.
+14. Multiplikator (T-014, nicht auf main): **übersprungen**; Quelle ist das Player-Attribut `FlightSpeedMultiplier`, Standard 1. Nach Merge von PR #66: `SetModifier(A, "test", 0.5)` -> Billboard x0.50, Überschuss 0 +- 2.
+15. Netz-Last: 2 min normales Fliegen; "Server-Meldungen" / 120 s <= 3 pro s.
+16. `ReplicatedStorage.Remotes` enthält kein `MovementSignal` (im Code nie angelegt).
+17. Console: nur das erwartete Rate-Limit-`warn` und der Test-Beobachter-Fehler.
+
+### Ergebnis pro Kriterium
+Alle 17 Kriterien: **nicht im Playtest geprüft** (kein Studio-MCP in dieser Sitzung). Statisch begründet: Kriterium 7 (kein Netz im eigenen Pfad), 16 (kein neues Remote), 9 (`Humanoid.Died`-Handler). Kriterium 14 zusätzlich wegen fehlendem T-014 nicht prüfbar. Kein Typ-Check (`luau-analyze` nicht installiert), nur `rojo build`.
+
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- `Dash.luau` kennt die Haken-Richtung nicht öffentlich; `MovementSignals` nimmt `FlightController.GetVelocity().Unit` beim Start von `IsDashing`. Besser: Dash/T-113 liefert die Richtung per `MovementSignals.Emit("Dash", { dir = ... })` (dann den Attribut-Zweig in `connectLocalSource` entfernen).
+- `Brake` hat kein Attribut; T-114 ruft `MovementSignals.SetSwitch("Brake", active)` auf. `DescentDive`/`DescentSlow`: T-111 ruft `Emit` darauf; Descent braucht dafür einen öffentlichen Unterzustand.
+- Fremde PosePlayer stoppen die Standardanimation erst nach dem Anlegen; vor T-109 (PosesEnabled = true) im 2-Client-Test prüfen, dass das Gelenk-Schreiben bei Fremden nicht mit Roblox-Replikation kollidiert (Transform wird lokal geschrieben, T-107-Annahme).
+- T-014: Sobald PR #66 gemerged ist, in `MovementPresence` den eigenen Multiplikator optional aus `SpeedScale` lesen (heute: Attribut mit Standard 1 für alle).
+- `FlightEffects.luau` bleibt bis T-117; `FlightDebugTools`-Zähler für T-108-Meldungsrate (Mittel pro Sekunde) nur indirekt über `FxDebugAccepted` messbar.
+
 
 ## Review
 <!-- reviewer -->

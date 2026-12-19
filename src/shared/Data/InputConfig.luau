@@ -48,6 +48,10 @@ export type DebugBindings = {
 	PoseNext: Enum.KeyCode,
 	PoseAutoCycle: Enum.KeyCode,
 	PoseResetTest: Enum.KeyCode,
+	SignalBurst: Enum.KeyCode,
+	SignalInvalid: Enum.KeyCode,
+	SignalBadObserver: Enum.KeyCode,
+	SignalLateObserver: Enum.KeyCode,
 }
 
 -- Ein Touch-Button im Cluster rechts unten (T-010). Alle Masse in "Einheiten" u: 1 u = Kantenlaenge eines normalen Buttons.
@@ -133,6 +137,10 @@ local config: InputConfig = {
 		PoseNext = Enum.KeyCode.KeypadPeriod, -- Testposen durchschalten: Neutral > TestA > TestB > TestSmear (T-107)
 		PoseAutoCycle = Enum.KeyCode.KeypadPlus, -- Testposen in jedem Takt automatisch wechseln, an/aus (T-107)
 		PoseResetTest = Enum.KeyCode.KeypadMinus, -- TestSmear als One-Shot, dann Reset() nach 1 Takt (T-107)
+		SignalBurst = Enum.KeyCode.KeypadMultiply, -- 100 Test-Meldungen in 1 s (Rate-Limit-Test, T-108)
+		SignalInvalid = Enum.KeyCode.KeypadDivide, -- Testhilfe: ungueltige Meldungen an den Server (T-108)
+		SignalBadObserver = Enum.KeyCode.KeypadEnter, -- Testhilfe: Beobachter, der bei jedem Aufruf einen Fehler wirft, an/aus (T-108)
+		SignalLateObserver = Enum.KeyCode.Home, -- Testhilfe: Beobachter jetzt anmelden, nachgespielten Stand ausgeben (T-108)
 	}),
 
 	StickDeadzone = 0.15, -- Anteil 0..1 des Stick-Ausschlags -- Tuning (P)

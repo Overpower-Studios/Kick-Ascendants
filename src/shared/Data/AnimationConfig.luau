@@ -10,6 +10,12 @@ export type DebugConfig = {
 	ResetTestOneShotTicks: number,
 	ResetTestDelayTicks: number,
 	RateWindowSeconds: number,
+	SignalBurstCount: number,
+	SignalBurstSeconds: number,
+	PresenceBillboardSize: UDim2,
+	PresenceBillboardOffset: Vector3,
+	PresenceBillboardMaxDistance: number,
+	PresenceBillboardTextSize: number,
 }
 
 export type AnimationConfig = {
@@ -21,6 +27,8 @@ export type AnimationConfig = {
 	SmearStretch: number,
 	ImpactHoldTicks: number,
 	NeutralPose: string,
+	GroundProbeLength: number,
+	GroundContactDistance: number,
 	InbetweenFactor: number,
 	RigWaitTimeout: number,
 	AnimateWaitTimeout: number,
@@ -41,6 +49,8 @@ local config: AnimationConfig = {
 	SmearStretch = 0.6, -- Studs; Versatz im Gelenk fuer den gedehnten Smear-Takt -- Tuning (P)
 	ImpactHoldTicks = 2, -- Takte; Haltedauer der Impact-Pose (genutzt ab T-112) -- Tuning (P)
 	NeutralPose = "Neutral", -- Name der Grundpose (Ziel von Reset())
+	GroundProbeLength = 4, -- Studs unter den Fuessen; Laenge des Bodenstrahls (T-108), liefert groundDistance -- Tuning (P)
+	GroundContactDistance = 0.6, -- Studs; Fuss-Abstand zum Boden, bis zu dem grounded = true gilt -- Tuning (P)
 	InbetweenFactor = 0.5, -- Anteil der Strecke im Zwischentakt (0.5 = halbe Strecke) -- Tuning (P)
 	RigWaitTimeout = 10, -- s; Warten auf Humanoid/Fuesse beim Spawn
 	AnimateWaitTimeout = 3, -- s; Warten auf das Animate-Skript
@@ -55,6 +65,12 @@ local config: AnimationConfig = {
 		ResetTestOneShotTicks = 6, -- Takte; Dauer des One-Shots beim Reset-Test (wird vorzeitig per Reset() abgebrochen)
 		ResetTestDelayTicks = 1, -- Takte bis zum Reset()-Aufruf im Reset-Test
 		RateWindowSeconds = 1, -- s; Messfenster fuer die Raten im Overlay
+		SignalBurstCount = 100, -- Meldungen; Debug-Taste Rate-Limit-Test (T-108)
+		SignalBurstSeconds = 1, -- s; Dauer des Rate-Limit-Tests (T-108)
+		PresenceBillboardSize = UDim2.fromOffset(260, 90), -- Pixel; Debug-Billboard ueber fremden Charakteren (T-108)
+		PresenceBillboardOffset = Vector3.new(0, 4, 0), -- Studs ueber dem HumanoidRootPart
+		PresenceBillboardMaxDistance = 400, -- Studs; darueber ausgeblendet
+		PresenceBillboardTextSize = 14, -- Pixel
 	}),
 }
 
