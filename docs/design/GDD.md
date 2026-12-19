@@ -467,7 +467,8 @@ Im Kristall-Modus vorerst **nicht** vorgesehen (siehe Offene Entscheidung K-10).
 **Status: Plan (2026-12-15), freigegeben von Patrick am 2026-12-17; am 2026-12-17 an den gemergten Code angepasst**
 (siehe „Zusammenspiel mit vorhandenem Code“). Baut auf den Bewegungszuständen und Manövern aus „Flug“ auf (Bodengang,
 Flug, Segelabstieg mit Sturzflug/Anbremsen; Schub, Haken, Vollbremsung, Kehre, Abheben, Ausklinken, Landung,
-Ausgleiten). Tasks T-107–T-123, Asset-Briefs A-101–A-105. Alle Zahlen sind **Tuning-Startwerte des Planners** und
+Ausgleiten). Tasks T-107–T-124 (T-124 „Physik-Körper unabhängig von Posen“, nachgetragen 2026-12-17, kommt vor
+T-110/T-111), Asset-Briefs A-101–A-105. Alle Zahlen sind **Tuning-Startwerte des Planners** und
 leben in `src/shared/Data/AnimationConfig.luau`, `VfxConfig.luau` und `Poses.luau`; Kanal-Werte in
 `FlightConfig.Effects.Net`.
 
@@ -556,7 +557,11 @@ Abbruch zu Ende, starten aber keine neuen Pulse.
 - **Prozedurale Posen:** Der Standard-`Animate`-Skript des Charakters wird abgeschaltet. Posen sind Daten
   (`Poses.luau`: Gelenkname → Drehung in Grad, optional Versatz in Studs) und werden über `Motor6D.Transform`
   gesetzt (jeden Frame die gehaltenen Werte schreiben, neu berechnen nur im Takt). Rumpf-Neigung über das
-  Wurzelgelenk – rein optisch, ändert die Physik nicht. Kein Animation-Asset, kein Upload.
+  Wurzelgelenk. **Achtung:** `Transform` an `Root`/`Waist`/`Neck` verschiebt bei R15 Torso und Kopf, die standardmässig
+  Masse haben und mit der Welt kollidieren – Kollisionsform und Schwerpunkt ändern sich also mit. Damit die Neigung
+  rein optisch bleibt, macht **T-124** die sichtbaren Körperteile `Massless` und legt sie in eine eigene
+  Kollisionsgruppe ohne Welt-Kollision; die Welt-Kollision trägt dann nur der HumanoidRootPart. Bis dahin begrenzt
+  T-107 die Rumpf-Gelenke (`AnimationConfig.TorsoJointMaxAngle`, Übergangslösung). Kein Animation-Asset, kein Upload.
 - **Rig:** R15 (mehr Gelenke für klare Posen, siehe AV-1). Pose-Tabellen müssen mit unterschiedlichen Avatar-
   Proportionen funktionieren (nur Drehungen + kleine relative Versätze).
 - **Takt-Uhr:** eine gemeinsame Uhr (`src/client/Animation/PoseClock.luau`) für Posen und Effekte, damit alles im
@@ -741,6 +746,11 @@ eines Menschen (Studio-Einstellung bzw. `CLAUDE.md`).
 - [ ] **AV-9 Teamfarbe im Code.** Fabians `MatchService` setzt `Team.TeamColor` als BrickColor (gerundet). *Vorschlag:*
       Effekte lesen bis zur Bestätigung der Palette `Player.Team.TeamColor.Color`; danach eine gemeinsame Farbtabelle
       in `src/shared/Data/` (Abstimmung mit Fabian, da seine Testarena heute Rot/Blau nutzt).
+- [ ] **AV-10 Kopffreiheit nach T-124.** Ab T-124 trägt nur der HumanoidRootPart (2 × 2 × 1 Studs) die Welt-Kollision;
+      der Kopf ragt ~1,5 Studs darüber hinaus und kann optisch in niedrige Decken ragen. *Vorschlag:* HRP-Grösse
+      unverändert lassen (sonst verschieben sich Standhöhe und Abheb-/Lande-Werte). Falls es im Playtest stört: eine
+      unsichtbare, gewichtslose Kollisionsbox fest am HRP (dreht sich nicht mit der Pose). Beispiel: Unter einem
+      Überhang mit 5 Studs lichter Höhe passt der Spieler durch, sein Kopf schneidet aber evtl. kurz in die Decke.
 
 ## Kristall-Modus
 Arbeitsname des Modus: **Kristallhatz**. Eigene Begriffe:
@@ -1676,6 +1686,10 @@ Neu offen (planner, 2026-12-15, Game-UI im Match). Die Tasks setzen jeweils den 
       (absolutes Höchsttempo 150) einhalten.
 - [ ] **K3 – Treffer/Kick und Schwung.** Annahme: Treffer setzen den Überschuss auf 0, der eigene Kick halbiert ihn
       (Werte `HitExcessFactor`/`KickExcessFactor` liegen schon in der Config). Umsetzung im Kampf-Feature.
+- **Leitplanke Treffer-Erkennung (aus T-124, 2026-12-17):** Ab T-124 kollidieren die sichtbaren Körperteile mit nichts
+      (eigene Kollisionsgruppe, nur der HumanoidRootPart trägt die Welt-Kollision). Kick-Treffer dürfen darum nicht auf
+      `Touched` beruhen, sondern laufen über eine eigene Hitbox (Overlap-Abfrage/Raycast mit eigenen Params, die die
+      Körper-Gruppe treffen können). Die gepostete Gliedmasse ist nur Optik, die Trefferzone ist Daten.
 
 ## Offene Bestätigungen (Patrick)
 Stand 2026-12-16. Diese Movement-Entscheidungen hat der Orchestrator vorläufig getroffen. Sie sind so umgesetzt bzw.

@@ -1,0 +1,174 @@
+# T-124: Physik-Körper unabhängig von Posen (Massless + eigene Kollisionsgruppe)
+
+- **Status:** geplant
+- **Owner:** Patrick
+- **Branch:** feature/T-124-physik-koerper
+- **Abhängig von:** T-107 (Pose-Grundgerüst, `AnimationConfig.TorsoJointMaxAngle`, Debug-Posenwechsel).
+  **Blockiert:** T-110 und T-111 (brauchen Vorneigung 35°/70°, Seitenneigung 35°, `Dive` 40° und die flache Flughaltung).
+  Merge-Nähe: `src/server/init.server.luau` wird von Fabian mitgenutzt (nur eine eigene Zeile, wie `MovementFxService`).
+- **GDD-Abschnitt:** docs/design/GDD.md#technik
+
+## Ziel
+Der Spieler kann in einer flachen Superhelden-Haltung fliegen (Rumpf ~90° nach vorn, Antrieb aus den Füssen nach
+hinten), ohne dass die Pose Bodenkontakt, Kollision oder Flugwerte verändert. Danach dürfen alle Posen-Tasks den
+Rumpf frei neigen; die Rumpf-Limits aus T-107 fallen weg.
+
+## Hintergrund (kurz)
+Bei R15 haben `UpperTorso`, `LowerTorso` und `Head` Masse und kollidieren mit der Welt (der Humanoid setzt ihr
+`CanCollide` selbst). Neigt eine Pose das Wurzelgelenk, ragen Torso und Kopf aus dem HumanoidRootPart: Kollisionsform
+und Schwerpunkt ändern sich, der Charakter kann an Kanten hängen bleiben, mit dem Kopf in Decken stossen oder um den
+Angriffspunkt von `LinearVelocity`/`AlignOrientation` herum wackeln. T-107 hat das mit Rumpf-Limits (`Root` 15°)
+überbrückt; das reicht für die geplanten Flug-Posen nicht. `Massless` selbst ändert die Beschleunigung **nicht**
+(`GroundMovement` rechnet `MaxForce = AssemblyMass × Walk.MaxForce`, Impulse setzen Geschwindigkeiten direkt) – darum
+genügt beim Nachmessen eine Stichprobe.
+
+## Umfang
+- **Kollisionsgruppe (Server, `src/server/Movement/CharacterPhysicsService.luau`, neu):**
+  - Registriert beim Serverstart eine Gruppe (Name aus Config, z. B. `CharacterBody`) über `PhysicsService`.
+    Die Gruppe kollidiert mit **keiner** anderen Gruppe (auch nicht mit `Default` und nicht mit sich selbst).
+  - Bei `CharacterAdded` (jeder Spieler, auch nach Respawn) setzt sie für **alle `BasePart`s des Charakters ausser dem
+    HumanoidRootPart** `CollisionGroup = CharacterBody` und `Massless = true`; für später hinzukommende Teile
+    (Accessories, Tools, Fabians Trage-Anzeige o. Ä.) per `DescendantAdded`. Verbindungen werden beim
+    `CharacterRemoving`/Spieler-Verlassen getrennt.
+  - Der HumanoidRootPart bleibt in `Default`, `Massless = false`, `CanCollide = true`. Er trägt damit allein die
+    Welt-Kollision (Boden, Wände, Decken, Arena-Grenzen, andere Spieler) und die Masse der Baugruppe.
+  - Start über eine Zeile in `src/server/init.server.luau`.
+- **HumanoidRootPart-Grösse:** Startentscheidung **unverändert lassen** (2 × 2 × 1 Studs). Begründung: Der R15-Humanoid
+  misst `HipHeight` von der Unterkante des HRP; eine grössere HRP verschiebt Standhöhe, Abheb-/Landewerte (T-101/T-105)
+  und die Bodenabstands-Messung in `Descent.GetGroundDistance` (nutzt `root.Size.Y`). Folge: Der Kopf ragt ~1,5 Studs
+  über die HRP-Oberkante und kann in sehr niedrige Decken/Überhänge ragen. Wird das im Playtest störend (Kriterium
+  „Kopffreiheit“), ist die Rückfall-Lösung **nicht** eine grössere HRP, sondern eine unsichtbare, `Massless`
+  Kollisionsbox, die fest am HRP (nicht am Torso) verschweisst ist und sich darum mit Posen nicht dreht – als
+  Entscheidung im Task notieren (GDD AV-10).
+- **Rumpf-Limits aufheben:** `AnimationConfig.TorsoJointMaxAngle` auf `Root` 180°, `Waist` 90°, `Neck` 90° anheben
+  (oder die Begrenzung samt Warnung entfernen, Entscheidung des implementers, dokumentieren). Kommentare in
+  `AnimationConfig.luau` und `PosePlayer.luau` auf T-124 verweisen.
+- **Testpose:** in `Poses.luau` eine Debug-Pose `TestFlat` (Wurzelgelenk 90° nach vorn, Beine gestreckt nach hinten,
+  ein Arm nach vorn) und in den Debug-Posenwechsel aus T-107 aufnehmen (Neutral → TestA → TestB → TestSmear →
+  TestFlat → Neutral).
+- **Hinweis fürs Kampf-Feature (nur dokumentieren, nicht bauen):** Kick-Treffer dürfen nicht auf `Touched` zwischen
+  Körperteilen beruhen (Körperteile kollidieren mit nichts, `Touched` zwischen nicht kollidierenden Gruppen feuert
+  nicht). Treffer werden über eine eigene Hitbox (Overlap-Abfrage/Raycast mit eigenen `OverlapParams`, z. B. am Fuss
+  oder vor dem HRP) erkannt; diese Abfrage muss Teile der Gruppe `CharacterBody` treffen können (eigene
+  Abfrage-Gruppe oder `CollisionGroup`-Einstellung der Params). Steht als Leitplanke im GDD unter „Offene
+  Entscheidungen > Kampf“ (vom Planner eingetragen).
+- **Nicht** Teil dieses Tasks: Flug-Posen selbst (T-110/T-111), Kampf-Hitbox (Kampf-Feature), Änderungen an
+  Flugphysik-Werten, Ändern von Fabians Pickup/Hort-Code.
+
+## Betroffene Dateien (geplant)
+- `src/server/Movement/CharacterPhysicsService.luau` (neu)
+- `src/server/init.server.luau` (eine Zeile)
+- `src/shared/Data/FlightConfig.luau` oder neue `src/shared/Data/PhysicsConfig.luau` (Gruppenname; shared – im PR erwähnen)
+- `src/shared/Data/AnimationConfig.luau`, `src/shared/Data/Poses.luau` (shared – im PR erwähnen)
+- `src/client/Animation/PosePlayer.luau`, `src/client/Animation/AnimationDebug.luau` (Kommentar, Testpose im Wechsel)
+
+## Akzeptanzkriterien (im Playtest prüfbar)
+Alle Prüfungen mit Debug-Pose `TestFlat` (Wurzelgelenk 90°), sofern nicht anders angegeben.
+- [ ] Nach Spawn und nach 5× Respawn: alle `BasePart`s des Charakters ausser HRP haben `CollisionGroup = CharacterBody`
+      und `Massless = true`; HRP ist `Default`, `Massless = false`, `CanCollide = true` (Server- und Client-Explorer).
+      Ein nachträglich angehängtes Accessory/Teil (Command Bar) bekommt die Gruppe innerhalb von 1 Frame.
+- [ ] `PhysicsService:CollisionGroupsAreCollidable("CharacterBody", "Default")` und `("CharacterBody", "CharacterBody")`
+      liefern `false` (Server- und Client-Command-Bar).
+- [ ] **Flache Flughaltung:** Im Flug mit W und `TestFlat` liegt der Rumpf sichtbar waagrecht (Rumpf-Achse 90 ±5° zur
+      Senkrechten, im Overlay der gemessene Wurzelgelenk-Winkel); keine Begrenzungs-Warnung in der Console.
+- [ ] **Flugwerte (Stichprobe, mit `TestFlat`):** W 60 ±2 Studs/s in ≤ 0,4 s; Loslassen < 1 Stud/s in ≤ 0,7 s;
+      Leertaste 45 ±2 steigend (T-002/T-104); Sprung-Zähler aus T-104 bleibt 0; kein sichtbares Wackeln/Pendeln der
+      Körperachse beim Anfliegen und Stoppen.
+- [ ] **Bodenkontakt (Pose `TestFlat` und `Neutral`):** Stehen auf der Spawn-Plattform ohne Einsinken/Schweben
+      (Abstand Fusssohle–Boden wie bei `Neutral`, ±0,2 Studs); W am Boden 16 ±1 Studs/s (T-105); Sprung-Scheitel
+      7,2 ±1 Studs (T-101).
+- [ ] **Kanten:** Mit `TestFlat` 10× über eine Plattformkante laufen und 5× eine Treppe/Rampe hinauf und hinunter:
+      kein Hängenbleiben, kein Abheben an der Kante (wie T-105).
+- [ ] **Landung:** Landung aus vollem Sturzflug mit `TestFlat` erfüllt die T-105-Werte (kein Zurückprallen > 1 Stud,
+      waagrechtes Tempo im ersten Frame am Boden ≥ 72 Studs/s).
+- [ ] **Arena-Kollision:** Mit `TestFlat` 5 s mit W gegen eine Wand und gegen die Arena-Grenze (T-011) fliegen: Charakter
+      bleibt draussen bzw. wird zurückgedrückt wie mit `Neutral`; Kopf/Arme dürfen optisch höchstens bis zur
+      HRP-Vorderkante + Körperlänge in die Wand ragen, der Charakter durchquert die Wand nie.
+- [ ] **Kopffreiheit:** Unter einem Überhang mit 5 Studs lichter Höhe in `Neutral` laufen: Charakter passt durch, kein
+      Steckenbleiben. Ragen Kopf/Torso dabei sichtbar in die Decke, im Task notieren (Entscheidung AV-10).
+- [ ] **Kamera:** Kamera-Raycasts (`FlightCamera`) verhalten sich wie vor dem Task: Kamera hinter einer Wand rückt wie
+      bisher heran; die eigenen Körperteile lösen nie ein Heranrücken aus.
+- [ ] **Fabians Modus:** Kristall aufsammeln (Radius `CrystalData.PickupRadius` um den HRP) und am Hort abgeben
+      funktionieren mit `TestFlat` und `Neutral` gleich (je 3 Versuche).
+- [ ] **Zwei Clients:** Zwei Spieler fliegen mit `TestFlat` frontal ineinander: sie prallen über die HRPs ab, kein
+      Verhaken, kein Durchfliegen.
+- [ ] `AnimationConfig.TorsoJointMaxAngle` ist aufgehoben bzw. angehoben; `TestFlat` wird nicht begrenzt.
+- [ ] Keine Errors/Warnings in der Console (Server und Client)
+
+## Balancing-Startwerte
+In `src/shared/Data/AnimationConfig.luau` und der gewählten Physik-Config:
+| Wert | Start | Quelle |
+|---|---|---|
+| Kollisionsgruppe Körper | `CharacterBody` | Planner |
+| TorsoJointMaxAngle | `Root` 180°, `Waist` 90°, `Neck` 90° (oder Begrenzung entfernt) | Planner (ersetzt T-107: 15° / 35° / 45°) |
+| HRP-Grösse | unverändert 2 × 2 × 1 Studs | Planner (siehe Umfang) |
+| TestFlat | Wurzelgelenk 90° vor, Hüften 0°, ein Arm 180° nach vorn | Planner (nur Debug) |
+
+## Prüfanleitung (Skizze für den implementer)
+1. Studio, Rojo verbunden, Playtest mit 1 Client. Server-Explorer: `Workspace > <Spieler>` – Gruppen/Massless prüfen
+   (Kriterium 1); Command Bar: `CollisionGroupsAreCollidable` (Kriterium 2). 5× Respawn, erneut prüfen.
+2. Debug-Taste bis `TestFlat`, abheben, W halten: Haltung waagrecht, Overlay-Winkel, Console ohne Begrenzungs-Warnung.
+3. Mess-Overlay (T-002/T-104, Numpad 4): W, Loslassen, Leertaste messen; Sprung-Zähler beobachten.
+4. Landen, `TestFlat` lassen: Standhöhe gegen `Neutral` vergleichen (Command Bar: `HRP.Position.Y` beider Posen),
+   laufen, springen, Plattformkante, Treppe/Rampe.
+5. Auf ≥ 200 Studs steigen, Sturzflug (T-103) bis zur Landung, Werte aus T-105 ablesen.
+6. Gegen Wand und Arena-Grenze fliegen; unter einem Graybox-Überhang (5 Studs) durchlaufen.
+7. Kamera an einer Wand drehen (heranrücken wie vorher).
+8. Kristall-Modus starten (Fabians Testablauf): 3× aufsammeln und abgeben, je mit `TestFlat` und `Neutral`.
+9. 2 Clients (Studio „Clients and Servers“): frontal ineinander fliegen.
+10. Console Server und Client auf Errors/Warnings prüfen.
+
+---
+## Umsetzung
+<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+
+## Notizen für Planner
+<!-- implementer: entdeckte Zusatzarbeit -->
+
+## Review
+<!-- reviewer -->
+
+### Hinweise aus Review T-107 Runde 3 (2026-12-17, vor der Umsetzung)
+Der Ansatz (Körperteile `Massless` + Gruppe ohne Kollision, nur HRP kollidiert) ist tragfähig. Für die Umsetzung:
+- **Bodenerkennung/HipHeight/Treppen:** Unkritisch. Der Humanoid misst Boden und Stufen per Abfrage vom HRP aus
+  (HipHeight), die Beine kollidieren bei R15 schon heute nicht. Die Abfrage richtet sich nach der Gruppe des HRP
+  (`Default`), bleibt also gleich. `Descent`/`FlightCamera` filtern den eigenen Charakter per `Exclude` – unberührt.
+  Für das Kriterium „Treppe/Rampe“ muss es eine geben: Graybox-Treppe in der Testarena oder nur im Playtest per
+  Command Bar anlegen (nicht in Fabians `ArenaBuilder`).
+- **HRP `CanCollide` ausdrücklich setzen**, nicht annehmen („bleibt“). Ob das R15-Standard-Rig den HRP kollidieren
+  lässt, ist im Playtest zu prüfen (Kriterium 1 deckt es ab); der Dienst sollte `CanCollide = true`,
+  `CollisionGroup = "Default"`, `Massless = false` am HRP selbst setzen.
+- **Keine Wartezeit im `CharacterAdded`-Handler:** Gruppe/Massless synchron setzen (HRP über `humanoid.RootPart` bzw.
+  `FindFirstChild`, kein `WaitForChild` vorher), damit die Werte schon mit der ersten Replikation des Charakters beim
+  Client ankommen. `DescendantAdded` **vor** dem Durchlauf über `GetDescendants()` verbinden (sonst Lücke für Teile,
+  die dazwischen kommen, z. B. Accessories beim Avatar-Laden). Teile, die `ApplyDescription` austauscht, kommen über
+  `DescendantAdded` neu an – abgedeckt. Beim Start auch bereits vorhandene Spieler/Charaktere behandeln
+  (`Players:GetPlayers()`), und `start()` in `init.server.luau` **vor** `RespawnService.start()` aufrufen (wie
+  `MovementFxService`), weil `RespawnService` die Charaktere lädt.
+- **Replikation/Network Ownership:** `CollisionGroup` (String-Eigenschaft) und `Massless` setzt der Server, sie
+  replizieren zum besitzenden Client, auch wenn der Client die Physik simuliert. Registrierte Gruppen und ihre
+  Kollidierbarkeit replizieren ebenfalls. Kein `SetNetworkOwner` nötig. **Nicht** abgedeckt: Teile, die ein Client
+  **lokal** in den eigenen Charakter hängt (z. B. Effekt-Teile aus T-108/T-112 ff.) – die sieht der Server nicht und
+  sie lägen in `Default`. Leitplanke für die Effekt-Tasks: lokale Teile am Charakter immer `CanCollide = false`,
+  `CanQuery = false`, `CanTouch = false`, `Massless = true` (oder nur Attachments/Beams/Partikel).
+  Kriterium „innerhalb von 1 Frame“ gilt nur serverseitig (beim Client kommt es mit Netzverzögerung an).
+- **Massless auf Accessories/Handles:** unproblematisch (Handles kollidieren ohnehin meist nicht). `Massless` wirkt nur
+  bei Teilen, die nicht Wurzel der Baugruppe sind – der HRP bleibt Wurzel. Die Baugruppe wiegt danach nur noch so viel
+  wie der HRP (~2,8 statt ~10+). Folge für **Spieler-gegen-Spieler-Stösse** (Kriterium „Zwei Clients“) und späteren
+  Knockback: Massenverhältnis zwischen Spielern bleibt gleich (alle gleich leicht), feste Kräfte (Flug-Constraints)
+  sind ohnehin nie begrenzend. Im Task notieren, falls sich das Abprallen anders anfühlt.
+- **Tod:** `BreakJointsOnDeath` ist Standard (nicht im Code geändert). Nach dem Tod zerfallen die Körperteile; da sie
+  mit nichts kollidieren, **fallen sie durch den Boden** (nur der HRP bleibt liegen). Optisch auffällig, aber kein
+  Fehler. Entweder bewusst akzeptieren und im Task notieren, oder beim `Died` die Gruppe der Teile zurück auf
+  `Default` setzen (Entscheidung des implementers; Todes-Optik gehört eher zu einem eigenen Task). Kriterium ergänzen:
+  „Tod: Verhalten der Körperteile wie dokumentiert, keine Errors“.
+- **Frontales Durchragen in der flachen Haltung:** Mit `TestFlat` liegt der Kopf ~2–3 Studs vor dem HRP. Beim Flug
+  gegen eine Wand ragen Kopf/Schultern sichtbar in die Wand (Kriterium „Arena-Kollision“ lässt das zu). AV-10 nennt
+  nur die Decke; die Wand-Seite gehört dazu. Rückfall-Lösung ist dieselbe (unsichtbare Box fest am HRP, oder
+  Flug-Ausrichtung des HRP mitdrehen – das wäre ein Eingriff in die Flugphysik und ist ausdrücklich nicht Teil von T-124).
+- **Abfragen anderer Systeme:** Raycasts/Overlaps mit Standard-Params (Gruppe `Default`) treffen die Körperteile anderer
+  Spieler nicht mehr (`RespectCanCollide` ohnehin nicht). Heute betrifft das nur `FlightCamera` (Kamera rückt bei
+  fremden Spielern nicht mehr heran – eher gewünscht). Fabians Code nutzt kein `Touched` und keine Abfrage auf
+  Körperteile (geprüft: `CrystalDrops` nur mit `Include`-Liste der Arena). Die Kampf-Leitplanke im GDD ist korrekt.
+- **Sitze:** Ein `Seat` schweisst den HRP an (`SeatWeld`), Körperteile haben keinen Einfluss – unkritisch; in der Arena
+  gibt es derzeit keine Sitze.
