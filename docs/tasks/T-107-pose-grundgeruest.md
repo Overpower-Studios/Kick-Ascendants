@@ -374,3 +374,59 @@ W 60 ±2, kein Wackeln; Hinweis zum Zähler „Fremde Transform-Änderungen/s“
 #### Mängel
 Keine neuen. T-124 ist technisch tragfähig; Hinweise für die Umsetzung stehen in
 `docs/tasks/T-124-physik-koerper-unabhaengig.md` unter „Review“ (kein Blocker für T-107).
+
+### Review Nachbesserung #70 (2026-12-19)
+Urteil: **FREIGEGEBEN** (alle drei Muss-Punkte aus Fabians Cross-Review behoben; Vorbehalt wie Runde 3: Playtest mit
+`PosesEnabled = true` durch einen Menschen vor dem Merge, Ergebnis in den PR-Text)
+
+Geprüft: `git diff a02ec4b..HEAD` (bd567b7 Hauptschalter, bb5144c, aa06895), 7 Dateien, gegen Fabians Review auf PR #70
+und CLAUDE.md. **Nur statisch** (kein Studio-MCP, kein Webzugriff auf die AnimationConstraint-Doku, kein Luau-Analyzer);
+`rojo build` fehlerfrei. Kein Remote, kein Servercode, keine Original-Inhalte, Scope ok (Hauptschalter hat der
+Orchestrator verlangt, Fabian hat ihn als in Ordnung bewertet).
+
+#### Muss-Punkte aus #70
+- **1. Gelenktyp:** behoben. `type Joint = Motor6D | AnimationConstraint` (`PosePlayer.luau:29`), `_joints` und die
+  lokale Tabelle in `new` nutzen ihn. `_write` greift nur auf `Transform` zu, das beide Klassen haben – die Union ist
+  dafür ausreichend. Die Zuweisung `joints[name] = descendant` setzt voraus, dass Luau die Refinement-Kombination
+  `IsA("Motor6D") or IsA("AnimationConstraint")` zur Union verengt; das sollte der Analyzer können, ist aber nicht
+  maschinell geprüft (beim ersten Studio-Lauf Script Analysis ansehen).
+- **Suche (Nachkommen, erstes je Name):** Treffer nur bei Klasse Motor6D/AnimationConstraint **und** Name aus
+  `Poses.JointNames`. `…BallSocket` (BallSocketConstraint, anderer Name) wird nicht erwischt. Standard-Accessories hängen
+  per `AccessoryWeld`/RigidConstraint, Tools per `RightGrip` (Weld) – beides falsche Klasse und falscher Name. Ein
+  Fehlgriff bräuchte ein Accessory/Tool mit eigenem Motor6D/AnimationConstraint namens z. B. `RightShoulder`; das ist
+  bei Standard-Inhalten nicht der Fall, aber bei UGC/eigenen Tools nicht ausgeschlossen (siehe K8). Beim Spawn ist
+  normalerweise kein Tool ausgerüstet.
+- **2. Reihenfolge:** behoben. `PosePlayer.new` vor dem Entfernen von `Animate`; bei `nil` Rückkehr ohne `Animate`,
+  Tracks oder `AnimationPlayed`-Verbindung anzufassen → Standardanimation bleibt, keine starre Figur. Generations-Prüfung
+  direkt nach `new` (dort ohne Yield eigentlich unnötig, schadet nicht) und nach dem `Animate`-Warten; wird dazwischen
+  respawnt, räumt `destroyCurrent` den neuen PosePlayer ab, weil `current` schon gesetzt ist. Überlappung Animator/PosePlayer
+  für wenige Frames ist dokumentiert (Zähler „Fremde Transform-Änderungen/s“ kurz > 0).
+- **3. Texte:** behoben in Task, GDD (Technik, Replikation), `PosePlayer.luau`, `Poses.luau`. T-124 hat den
+  Nachmess-Abschnitt (Massless, Schwerpunkt, Kollision, BallSocket `Enabled`, `IsKinematic`/`MaxForce`) – deckt Fabians
+  „Bitte prüfen“ ab.
+
+#### Akzeptanzkriterien
+Weiter **nicht prüfbar** durch den Reviewer (kein Playtest). Fabians Hinweis gilt: Der Gelenk-Fehler wäre im ersten
+Playtest mit `PosesEnabled = true` sofort aufgefallen; vor dem Merge also die Prüfanleitung mit Schalter lokal `true`
+abarbeiten. Zusätzlich im Playtest ansehen (stehen bereits als offene Punkte unter „Nachbesserung“): Achsen-Vorzeichen
+mit AnimationConstraint-Rahmen, ob Glieder der Pose ohne Verzögerung folgen (`IsKinematic`/`MaxTorque`).
+
+#### Mängel
+**kritisch / wichtig:** keine.
+
+**klein** (kein Blocker)
+- K8 `src/client/Animation/PosePlayer.luau:143-150` – „Erstes je Name“ über alle Nachkommen hängt von der
+  Kindreihenfolge ab und nimmt auch deaktivierte Gelenke. Robuster: nur Gelenke, deren `Parent` ein direkter Körperteil
+  des Charakters ist (`descendant.Parent and descendant.Parent.Parent == character`), und `Enabled == true`. Mitnehmen,
+  wenn T-108 die Datei ohnehin anfasst (fremde Charaktere mit beliebigen Accessories).
+- K9 `src/client/Animation/PosePlayer.luau:_write` – Wird ein gefundenes Gelenk nach `new` ersetzt (z. B. falls das
+  Joint-Upgrade erst nach dem Spawn Motor6D→AnimationConstraint tauscht), schreibt der Player ins Leere und `Animate` ist
+  schon weg → starre Figur ohne Fallback. Im Playtest prüfen (Explorer: sind die Gelenke beim Spawn schon
+  AnimationConstraints?); falls ja, kein Handlungsbedarf.
+- K10 `src/client/Animation/init.luau:83-94` – nach `WaitForChild("Animator", …)` fehlt eine Generations-Prüfung;
+  bei Respawn während dieses Wartens landet eine Verbindung zum alten Animator in `rigConnections` des neuen
+  Charakters (wird beim nächsten Respawn getrennt, kein dauerhaftes Leck). Vorbestehend, Animator ist praktisch immer
+  sofort da. Optional `if generation ~= myGeneration then return end` vor dem Verbinden.
+- K11 `docs/tasks/T-107-pose-grundgeruest.md:57,136,212` – die Textersetzung hat auch die Umsetzungs-Liste und den
+  historischen Review-Text von Runde 1 (Zeile 212) geändert; Zeile 57 liest sich doppelt („`Transform` am Gelenk (…)
+  der Gelenke“). Kosmetik.
