@@ -1,6 +1,6 @@
 --!strict
 -- Posen als Daten (T-107). Eine Pose = Gelenkname -> { rot, pos }. Nicht genannte Gelenke bleiben auf 0 (Grundstellung).
--- rot: Vector3 in Grad, angewandt als CFrame.Angles(x, y, z) (Reihenfolge XYZ) auf Motor6D.Transform.
+-- rot: Vector3 in Grad, angewandt als CFrame.Angles(x, y, z) (Reihenfolge XYZ) auf Gelenk.Transform (Motor6D oder AnimationConstraint).
 -- pos: Vector3 in Studs, Versatz im Gelenk (vor der Drehung, im Raum des Gelenks); nil = 0.
 -- Achsen (Figur blickt nach -Z, rechts = +X): Schulter z negativ = linker Arm nach aussen/oben, z positiv = rechter Arm;
 --   Hueftgelenk x positiv = Bein nach vorn; Taille x negativ = Rumpf nach vorn geneigt.
@@ -15,7 +15,7 @@ export type JointPose = {
 
 export type Pose = { [string]: JointPose }
 
--- Alle Gelenke der R15-Figur, die Posen steuern duerfen (Motor6D-Namen).
+-- Alle Gelenke der R15-Figur, die Posen steuern duerfen (Gelenknamen; Gelenk = Motor6D oder AnimationConstraint).
 local jointNames: { string } = table.freeze({
 	"Root",
 	"Waist",

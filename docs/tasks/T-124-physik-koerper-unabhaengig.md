@@ -118,6 +118,19 @@ In `src/shared/Data/AnimationConfig.luau` und der gewählten Physik-Config:
 9. 2 Clients (Studio „Clients and Servers“): frontal ineinander fliegen.
 10. Console Server und Client auf Errors/Warnings prüfen.
 
+### Nachmessen mit AnimationConstraint-Gelenken (aus Cross-Review T-107 #70, 2026-12-19)
+R15-Figuren haben nach dem Avatar Joint Upgrade `AnimationConstraint` (plus `…BallSocket`-BallSocketConstraints) statt
+`Motor6D`. Die Annahmen in diesem Task (Massless, Schwerpunkt, Kollision) stammen aus der Motor6D-Zeit und sind im
+Playtest mit den neuen Gelenken **nachzumessen**:
+- `Massless` auf Körperteilen und Schwerpunkt der Baugruppe (`AssemblyCenterOfMass`, `AssemblyMass`): `Neutral` vs. `TestFlat`.
+- Kollision an Kanten/Wänden erneut ansehen (Teile hängen jetzt über Constraints am HRP).
+- BallSocketConstraints: prüfen, ob sie im Lebend-Zustand `Enabled` sind und `LimitsEnabled`/`UpperAngle` setzen. Wären sie
+  aktiv, könnten sie zusammen mit den AnimationConstraints Glieder gegeneinander einschränken oder (Massless-Teile ohne
+  Gegenmasse) schwingen lassen. Erwartung (aus der Doku, nicht verifiziert): im Lebend-Zustand deaktiviert, erst beim
+  Tod/Ragdoll aktiv. Messen: `Enabled`, `LimitsEnabled`, Verhalten beim Wechsel auf `TestFlat`, Verhalten beim Tod.
+- `AnimationConstraint.IsKinematic`/`MaxForce`/`MaxTorque`: folgen Glieder der Pose ohne Verzögerung?
+
+
 ---
 ## Umsetzung
 **Stand: umgesetzt, NICHT im Studio getestet** (kein Studio-MCP in diesem Lauf). Alle Akzeptanzkriterien sind offen und
