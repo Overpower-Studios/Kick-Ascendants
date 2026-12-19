@@ -1,14 +1,15 @@
 --!strict
--- Ein PosePlayer pro Charakter (T-107): setzt Posen aus src/shared/Data/Poses.luau auf die Motor6D-Gelenke, ohne
+-- Ein PosePlayer pro Charakter (T-107): setzt Posen aus src/shared/Data/Poses.luau auf die Gelenke (Motor6D oder AnimationConstraint), ohne
 -- Roblox-Animationen und ohne Upload.
 --
 -- Weg: PoseClock-Takt (PoseRate) berechnet die gehaltenen Ziel-Transforms neu (Pose + Ebenen, ggf. Zwischentakt);
--- jeden Frame schreibt der Player die gehaltenen Werte auf Motor6D.Transform. Der Schreib-Rueckruf laeuft in
+-- jeden Frame schreibt der Player die gehaltenen Werte auf Gelenk.Transform (Motor6D oder AnimationConstraint). Der Schreib-Rueckruf laeuft in
 -- PreSimulation (PoseClock), also NACH dem Animator-Schritt; der Animator hat hier keine Tracks mehr (Animation/init.luau
--- stoppt sie), ueberschreibt also nichts. Posen aendern nur Motor6D.Transform, keine Constraints und kein Tempo. ACHTUNG: Transform an
+-- stoppt sie), ueberschreibt also nichts. Posen aendern nur Transform (nie C0/C1/Attachments) und kein Tempo. ACHTUNG: Transform an
 -- Root/Waist/Neck bewegt echte Teile (Torso, Kopf: Masse, Schwerpunkt, Kollision). Darum begrenzt compose() diese Gelenke auf
 -- AnimationConfig.TorsoJointMaxAngle (Begruendung: Task T-107, "Physik-Entscheidung").
 -- Hinweis: Transform wird nicht repliziert; andere Spieler sehen die Posen erst mit T-108.
+-- Gelenke: R15 nach dem Avatar Joint Upgrade hat AnimationConstraint statt Motor6D (gleiche Namen; *BallSocket-Constraints werden ignoriert).
 --
 -- API (Form von T-107 festgelegt):
 --   PosePlayer.new(character): PosePlayer?   -- nil, wenn Gelenke fehlen (Warnung)
@@ -25,13 +26,14 @@ local PoseData = require(Shared.Data.Poses)
 local PoseClock = require(script.Parent.PoseClock)
 
 type JointCFrames = { [string]: CFrame }
+type Joint = Motor6D | AnimationConstraint -- R15 nach Avatar Joint Upgrade: AnimationConstraint; aeltere Rigs: Motor6D
 
 local PosePlayer = {}
 PosePlayer.__index = PosePlayer
 
 export type PosePlayer = typeof(setmetatable(
 	{} :: {
-		_joints: { [string]: Motor6D },
+		_joints: { [string]: Joint },
 		_pose: string,
 		_oneShot: { name: string, ticksLeft: number }?,
 		_layers: { [string]: JointCFrames },
@@ -137,9 +139,13 @@ local function halfway(a: JointCFrames, b: JointCFrames): JointCFrames
 end
 
 function PosePlayer.new(character: Model): PosePlayer?
-	local joints: { [string]: Motor6D } = {}
+	local joints: { [string]: Joint } = {}
 	for _, descendant in character:GetDescendants() do
-		if descendant:IsA("Motor6D") and table.find(PoseData.JointNames, descendant.Name) then
+		if
+			(descendant:IsA("Motor6D") or descendant:IsA("AnimationConstraint"))
+			and joints[descendant.Name] == nil
+			and table.find(PoseData.JointNames, descendant.Name)
+		then
 			joints[descendant.Name] = descendant
 		end
 	end

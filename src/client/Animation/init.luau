@@ -57,6 +57,18 @@ local function setupCharacter(character: Model)
 			return
 		end
 
+		-- Erst PosePlayer anlegen: findet er die Gelenke nicht (Warnung kommt aus PosePlayer, einmalig),
+		-- bleibt die Standardanimation unveraendert (Animate laeuft weiter, Tracks werden nicht gestoppt).
+		local created = PosePlayer.new(character)
+		if created == nil then
+			return
+		end
+		if generation ~= myGeneration then
+			created:Destroy()
+			return
+		end
+		current = created
+
 		local animate = character:FindFirstChild("Animate") or character:WaitForChild("Animate", AnimationConfig.AnimateWaitTimeout)
 		if animate and animate:IsA("LuaSourceContainer") then
 			if animate:IsA("LocalScript") then
@@ -65,7 +77,7 @@ local function setupCharacter(character: Model)
 			animate:Destroy()
 		end
 		if generation ~= myGeneration then
-			return
+			return -- destroyCurrent hat den PosePlayer bereits entfernt
 		end
 
 		local animator = humanoid:FindFirstChildOfClass("Animator") or humanoid:WaitForChild("Animator", AnimationConfig.AnimatorWaitTimeout)
@@ -79,11 +91,6 @@ local function setupCharacter(character: Model)
 					track:Stop(0)
 				end)
 			)
-		end
-
-		local created = PosePlayer.new(character)
-		if created then
-			current = created
 		end
 	end)
 end

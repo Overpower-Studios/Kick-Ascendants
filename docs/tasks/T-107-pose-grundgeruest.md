@@ -24,7 +24,7 @@ noch als Daten hinzufügen.
   - eine Zielpose (Name aus `Poses`) annimmt,
   - **nur im Takt** neu berechnet: Pose + optionale Ebenen (z. B. Neigung des Wurzelgelenks, Versatz für Smear) →
     Ziel-`Transform` pro Gelenk,
-  - die gehaltenen Werte jeden Frame auf `Motor6D.Transform` schreibt (nach dem Animator-Schritt, z. B. in
+  - die gehaltenen Werte jeden Frame auf `Transform` am Gelenk (Motor6D oder AnimationConstraint) schreibt (nach dem Animator-Schritt, z. B. in
     `PreSimulation`; Weg unter „Umsetzung“ dokumentieren),
   - harte Schnitte macht; bei Gelenk-Unterschied > `BigChangeAngle` und `InbetweenCount = 1` genau einen Takt mit
     der halben Strecke,
@@ -54,7 +54,7 @@ noch als Daten hinzufügen.
 - [ ] Nach dem Spawn läuft keine Roblox-Standardanimation (W gedrückt: Beine bewegen sich nicht im Standard-Laufzyklus; `Animator:GetPlayingAnimationTracks()` ist leer).
 - [ ] Debug-Taste schaltet Neutral → TestA → TestB → TestSmear → Neutral; jede Pose ist sichtbar unterschiedlich und wechselt innerhalb von 1 Takt (≤ 0,09 s) vollständig.
 - [ ] Overlay „Pose-Updates/s“ zeigt bei `PoseRate = 12` einen Wert 12 ±1; mit `PoseRate = 6` (lokal, nicht committen) 6 ±1.
-- [ ] Zwischen zwei Takten ändert sich `Motor6D.Transform` der Gelenke nicht (Testhilfe: Overlay zeigt „Frames mit neuem Transform/s“ = Pose-Updates/s ±1 und „Fremde Transform-Änderungen/s“ = 0; letzteres liest `Transform` vor dem Schreiben und vergleicht mit dem zuletzt geschriebenen Wert).
+- [ ] Zwischen zwei Takten ändert sich `Transform` am Gelenk (Motor6D oder AnimationConstraint) der Gelenke nicht (Testhilfe: Overlay zeigt „Frames mit neuem Transform/s“ = Pose-Updates/s ±1 und „Fremde Transform-Änderungen/s“ = 0; letzteres liest `Transform` vor dem Schreiben und vergleicht mit dem zuletzt geschriebenen Wert).
 - [ ] Die Position des Charakters bewegt sich beim Fliegen weiter flüssig (HumanoidRootPart-CFrame ändert sich in jedem Frame); nur die Gliedmassen springen.
 - [ ] Mit `InbetweenCount = 1`: Wechsel Neutral → TestA (90° > `BigChangeAngle` 60) zeigt genau einen Zwischentakt; Wechsel Neutral → TestB (max. 50° < `BigChangeAngle`) keinen.
 - [ ] Flugsteuerung und Messwerte aus T-002/T-104 unverändert (Stichprobe: W 60 ±2 Studs/s); Posen ändern weder Tempo noch Kollision.
@@ -94,13 +94,13 @@ geprüft werden.
 
 **Wie es funktioniert (Weg ohne Upload)**
 - Keine AnimationIds, keine Uploads: Posen sind Daten (`Poses.luau`: Gelenk → `rot` in Grad als `CFrame.Angles(x,y,z)`, `pos` in Studs)
-  und werden als `Motor6D.Transform` geschrieben.
+  und werden als `Transform` am Gelenk (Motor6D oder AnimationConstraint) geschrieben.
 - `Animation/init.luau`: zerstört das `Animate`-Skript des eigenen Charakters, stoppt laufende Tracks und stoppt jeden neu
   startenden Track sofort (`Animator.AnimationPlayed`). R6: einmalige Warnung, keine Posen.
 - `PoseClock`: **eine** `RunService.PreSimulation`-Verbindung (nur aktiv, solange Hörer da sind). Pro Frame zuerst Takt-Rückrufe
   (max. einer; bei `PoseRate` 12 alle ~83 ms), danach Frame-Rückrufe. PreSimulation läuft nach dem Animator-Schritt.
 - `PosePlayer`: im Takt wird die gehaltene Pose neu berechnet (Pose + Ebenen, ggf. Zwischentakt); jeden Frame wird der
-  gehaltene Wert auf `Motor6D.Transform` geschrieben. Wechsel sind harte Schnitte; Zwischentakt (halbe Strecke) nur bei
+  gehaltene Wert auf `Transform` am Gelenk (Motor6D oder AnimationConstraint) geschrieben. Wechsel sind harte Schnitte; Zwischentakt (halbe Strecke) nur bei
   `InbetweenCount >= 1` und Drehunterschied > `BigChangeAngle`, nie bei One-Shots oder beim Zurückkehren aus einem One-Shot.
 - API: `SetPose(name)` (wirkt im nächsten Takt), `PlayOneShot(name, ticks)`, `SetLayer(name, {Gelenk = CFrame}?)`
   (Ebene wird als `pose * ebene` multipliziert; `nil` entfernt), `Reset()` (schreibt **sofort** Neutral, bricht One-Shot,
@@ -133,7 +133,7 @@ geprüft werden.
 - Transform zwischen Takten konstant: ungeprüft (Schritt 4, Zähler „Frames mit neuem Transform/s“; gezählt wird der Wechsel des geschriebenen Werts gegenüber dem Vorframe)
 - Position flüssig: ungeprüft (Schritt 5)
 - Zwischentakt: ungeprüft (Schritt 6)
-- Flugwerte unverändert: ungeprüft (Schritt 5); der Code berührt nur `Motor6D.Transform`, nicht Physik/Controller
+- Flugwerte unverändert: ungeprüft (Schritt 5); der Code berührt nur `Transform` am Gelenk (Motor6D oder AnimationConstraint), nicht Physik/Controller
 - Reset im One-Shot: ungeprüft (Schritt 7)
 - 10× Respawn: ungeprüft (Schritt 8)
 - Console: ungeprüft; `rojo build` fehlerfrei
@@ -147,6 +147,29 @@ geprüft werden.
 - **K2:** require-Kreis aufgelöst: `Animation.Start()` übergibt `GetLocalPlayer`/`GetRigConnectionCount` als Funktionen an `AnimationDebug.Start(...)`.
 - **K3:** `Reset()`-Verhalten (verbindlich für T-108 ff.): setzt Grundpose auf `Neutral`, bricht One-Shot und Zwischentakt ab, **leert alle Ebenen**, schreibt sofort. Zustands-/Neigungslogik muss danach Pose und Ebenen neu setzen (z. B. im nächsten Takt).
 - **K4:** Feste Takt-Reihenfolge: `PoseClock.OnTick(listener, priority?)`, aufsteigend nach `AnimationConfig.TickPriority` (`Default` 0, `PosePlayer` 100), bei gleicher Priorität Anmelde-Reihenfolge. Zustandslogik, die im Takt eine Pose setzt, läuft so vor dem PosePlayer-Takt desselben Takts.
+
+### Nachbesserung Cross-Review #70 (2026-12-19)
+Mangel von Fabian: R15-Figuren haben nach dem Avatar Joint Upgrade (Pflicht ab 18.02.2027) `AnimationConstraint` statt
+`Motor6D` (Playtest: 15 AnimationConstraint, 0 Motor6D) - `PosePlayer.new` hätte "Gelenk fehlt" gewarnt und nie gestartet.
+- `PosePlayer.luau`: Gelenktyp `Motor6D | AnimationConstraint`; gesucht wird per `Poses.JointNames` unter den Nachkommen
+  (erstes Gelenk je Name gewinnt; `…BallSocket`-BallSocketConstraints haben andere Namen/Klasse und werden ignoriert).
+  `Transform` wird weiter in PreSimulation geschrieben, C0/C1/Attachments nie.
+- `Animation/init.luau`: Reihenfolge geändert. Erst `PosePlayer.new`; liefert es nil (Gelenke fehlen, Warnung einmalig
+  aus PosePlayer), bleibt die Standardanimation (`Animate` und Tracks unberührt). Erst danach werden `Animate`
+  entfernt und Tracks gestoppt. Dabei überlappen ein paar Frames lang Animator und PosePlayer; der Zähler
+  „Fremde Transform-Änderungen/s“ kann direkt nach dem Start kurz > 0 zeigen (nach dem Start ablesen, nicht im Respawn-Frame).
+- Texte "Motor6D" in Task, GDD (Technik, Replikation) und Kommentaren (PosePlayer, Poses) auf „Gelenk (Motor6D oder
+  AnimationConstraint)“ angepasst. T-124 um Nachmess-Hinweis ergänzt.
+- **Achsen/Bezugsrahmen (nicht geprüft, Unsicherheit für den Playtest):** Nach Doku wirkt `AnimationConstraint.Transform`
+  wie `Motor6D.Transform` relativ zu den Gelenk-Rahmen (`Part0 * Attachment0.CFrame * Transform * Attachment1.CFrame^-1`,
+  bei Motor6D C0/C1). Das Joint-Upgrade übernimmt C0/C1 als Attachment-CFrames, daher sollten die Vorzeichen der
+  Testposen (Schulter z, Hüfte x, Taille x) gleich bleiben. Das ist eine Annahme aus der Doku, **ohne Studio nicht
+  verifiziert**. Playtest: TestA/TestB/TestSmear ansehen; bei falschen Vorzeichen/Achsen die Kommentar-Achsenliste und
+  die Daten in `Poses.luau` anpassen.
+- **Offene Physik-Frage (Playtest):** `AnimationConstraint` ist (anders als Motor6D) ein Constraint mit `MaxForce`/
+  `MaxTorque`/`IsKinematic`. Folgt ein Glied dem `Transform` nur kraftbegrenzt oder verzögert, wäre die Pose weicher
+  als erwartet. Im Playtest prüfen: sitzt die Pose innerhalb eines Frames?
+- Hauptschalter `PosesEnabled` bleibt `false`. Kein Studio-MCP, nur statisch geprüft (`rojo build`).
 
 ## Notizen für Planner
 - **Ownership:** `src/client/Animation/` (und später `src/client/Vfx/`) fehlt noch in der Ownership-Liste in CLAUDE.md (macht ein Mensch).
@@ -186,7 +209,7 @@ mit zwei Zeilen angebunden wird, ist eine sinnvolle Abweichung).
   (SetPose wirkt im nächsten Takt). Achtung: bei `InbetweenCount = 1` dauern grosse Wechsel 2 Takte (gewollt).
 - Pose-Updates/s 12 ±1 / 6 ±1: **nicht prüfbar**; Akkumulator-Logik korrekt (Rest wird übertragen, Hitch verwirft).
 - Transform zwischen Takten konstant: **nicht prüfbar, Testhilfe untauglich** (siehe Mangel W2).
-- HRP flüssig, nur Gliedmassen springen: **nicht prüfbar**; Code schreibt nur `Motor6D.Transform`, `Root` bleibt Identität.
+- HRP flüssig, nur Gliedmassen springen: **nicht prüfbar**; Code schreibt nur `Transform` am Gelenk (Motor6D oder AnimationConstraint), `Root` bleibt Identität.
 - Zwischentakt Neutral → TestB ja / Neutral → TestA nein: **nicht erfüllbar wie formuliert** – siehe W1.
 - Flugwerte unverändert, keine Kollisionsänderung: **nicht prüfbar**; Tempo sehr wahrscheinlich unverändert,
   Kollision wird bei Waist/Root-Posen aber verändert (siehe W3).

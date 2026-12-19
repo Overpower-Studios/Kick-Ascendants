@@ -555,7 +555,7 @@ Abbruch zu Ende, starten aber keine neuen Pulse.
 
 ### Technik
 - **Prozedurale Posen:** Der Standard-`Animate`-Skript des Charakters wird abgeschaltet. Posen sind Daten
-  (`Poses.luau`: Gelenkname → Drehung in Grad, optional Versatz in Studs) und werden über `Motor6D.Transform`
+  (`Poses.luau`: Gelenkname → Drehung in Grad, optional Versatz in Studs) und werden über `Transform` am Gelenk (Motor6D oder AnimationConstraint)
   gesetzt (jeden Frame die gehaltenen Werte schreiben, neu berechnen nur im Takt). Rumpf-Neigung über das
   Wurzelgelenk. **Achtung:** `Transform` an `Root`/`Waist`/`Neck` verschiebt bei R15 Torso und Kopf, die standardmässig
   Masse haben und mit der Welt kollidieren – Kollisionsform und Schwerpunkt ändern sich also mit. Damit die Neigung
@@ -572,7 +572,7 @@ Abbruch zu Ende, starten aber keine neuen Pulse.
   geändert – bitte in die Ownership-Tabelle übernehmen (AV-8).
 
 ### Replikation (wie andere Spieler die Animation sehen)
-**Problem:** `Motor6D.Transform`, Gelenk-Änderungen und Attribute, die ein Client setzt, werden **nicht** zu anderen
+**Problem:** `Transform` am Gelenk (Motor6D oder AnimationConstraint), Gelenk-Änderungen und Attribute, die ein Client setzt, werden **nicht** zu anderen
 Spielern repliziert. Auch das lokale Attribut `MovementState` sieht nur der eigene Client. Repliziert wird nur die
 Physik des eigenen Charakters (Position, Drehung, Geschwindigkeit), weil der Spieler Network Owner ist.
 
