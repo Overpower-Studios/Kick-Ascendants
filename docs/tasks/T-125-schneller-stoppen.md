@@ -1,6 +1,6 @@
 # T-125: Schneller stoppen, weniger gleiten (Flug-Tuning)
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-125-schneller-stoppen
 - **Abhängig von:** T-106 (Schwung-Modell), T-004 (Schub), T-007 (Haken)
@@ -157,3 +157,79 @@ Zusatzfragen des Orchestrators:
 Ohne Befund: `--!strict`/APIs (keine Codeänderung ausser Daten), keine Magic Numbers, Remotes/Sicherheit unberührt
 (Server-Plausibilität nur über `AbsoluteMaxSpeed`), Ownership (nur `src/shared/Data`, im PR erwähnen), keine IP-Inhalte,
 Scope (nur Werte + GDD) eingehalten.
+
+## Review (2026-12-19, Runde 2)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft statisch (kein Studio-MCP): `git diff 3fbf98c..HEAD` und `git diff origin/main...HEAD`, FlightController `step()`
+(alle Zweige vor `ArenaBounds.Apply`, `pendingInstant`, `TurnVelocity`), ArenaBounds, Momentum `StepExcess`, Boost/Dash
+(`SetSpeedOverride`). `rojo build` ohne Fehler. Simulation des Implementers (`arena125b.awk`) nachgerechnet: reproduziert
+(Tiefe 35 → Zone verlassen nach 4,4 s, Tiefe 3 → 0,5 s, bei 30/60/144 FPS; max. 315 Studs/s²).
+
+### Runde-1-Punkte
+| Punkt | Ergebnis |
+|---|---|
+| K1 Rückdrift | Für den gemeinten Fall behoben (Loslassen in der Randzone, rechnerisch). Gutschrift aber zu breit, siehe R2-W1. |
+| W2 SlowExcessDecay | Behoben (10; 85t − 5t² = 150 → 2,0 s, 20 %). Bestätigung durch Patrick (F27) offen, korrekt vermerkt. |
+| W3 GDD | Behoben (Z. 66–67, 99, 108–113, Tabelle, F27, F29). |
+| K4 | Erledigt (bleibt 50, Notiz korrigiert). |
+| K5 | Dokumentiert (Task + GDD „Ausgleiten und Schweben“). Arena-Folge siehe R2-K2. |
+| K6 | Erledigt. |
+
+### Prüfung K1 im Detail
+- **Nach aussen schieben:** nein. `pushStep` ist ≥ 0 und wirkt nur entlang der Einwärtsrichtung.
+- **Über ReturnSpeed:** nein. `min(..., ReturnSpeed − inwardSpeed)` begrenzt die Einwärtskomponente auf 8; der Schwung-Deckel
+  (`max(|v|, BaseSpeed)`) verhindert Tempo-Gewinn.
+- **Schub/Haken/Override:** sauber getrennt. Override-Zweig setzt `coastingForArena` nicht (bleibt false); Schub-Auslauf und
+  Haken-Auslauf laufen über `exitRate` → `momentumMode` false; Vollbremse setzt `providerActive`; Segelabstieg/Boden sind
+  Provider. Override-Ende-Frame: `exitRate` wird vor der Prüfung gesetzt → false.
+- **Auswärtsflug beim Loslassen:** Verfall verringert die Auswärtskomponente → `sourceInward > 0` → gleiche Rechnung wie
+  ohne Flag. Kein Doppelzählen.
+- **Schwung ohne Eingabe:** `StepExcess` ohne Eingabe hat weder Höhengewinn noch Kurve; nur der Idle-Verfall (60) wird gutgeschrieben – gewollt.
+- **Bedingung `momentumMode and not hasInput`:** für „alle Tasten los“ richtig. Nur Leertaste/Strg ist Eingabe (`target ≠ 0`) und
+  bekommt keine Gutschrift. Das ist richtig für die Vertikale (sonst höbe der Rückdruck oben Leertaste auf), lässt aber die
+  waagrechte Rückdrift dort sterben (R2-K2).
+
+### Akzeptanzkriterien
+| # | Kriterium | Ergebnis |
+|---|---|---|
+| 1 | Aus 60 loslassen: 0,5 s / 15 Studs | Rechnerisch erfüllt. Playtest offen. |
+| 2 | Aus 85 loslassen: ≈ 0,9 s / ≈ 45 Studs | Rechnerisch erfüllt. Playtest offen. |
+| 3 | Mit W 85 → 60 in ≈ 2,5 s, 100 → 85 in ≈ 0,3 s | Rechnerisch erfüllt (25/10, 15/50). |
+| 4 | Kein Sprung-Zähler-Ausschlag | Rechnerisch erfüllt (Gutschrift-Frames ≤ √(120² + 360²) ≈ 380 < 600; Impuls-Frames sind ohnehin ausgenommen). |
+| 5 | Unverändert: Segelabstieg, Ausklinken, Vollbremse, Haken-Auslauf, Schub-Rückkehr, Boden | Erfüllt (Code, siehe oben). |
+| 6 | Arenarand loslassen: driftet nach innen | Rechnerisch erfüllt (Simulation nachgeprüft). Playtest offen. |
+| 7 | Keine Errors/Warnings | Nicht prüfbar (kein Playtest); Signatur `Apply` hat genau einen Aufrufer, mit 5 Argumenten aufgerufen. |
+
+### Mängel
+**wichtig**
+- **R2-W1 – `src/client/Movement/ArenaBounds.luau:81` + `FlightController.luau:351` – Gutschrift gilt nicht nur dem
+  Ausgleit-Verlust, sondern jeder negativen Einwärtsänderung des Frames.** `sourceInward = (velocity − previous)·n`; `previous`
+  ist der Wert **vor** `pendingInstant` (Z. 224 vs. 233–238). In Frames mit sofortiger Änderung (`ApplyImpulse`, Debug-Impuls
+  Numpad 6, Debug-Sprung, Kehre `TurnVelocity`) wird die Auswärtsänderung bei `coasting` voll zurückgegeben, gedeckelt nur durch
+  `ReturnSpeed − inwardSpeed`, das bei Auswärtsflug gross ist. Beispiel: Tiefe 20, ohne Eingabe, Impuls 100 Studs/s nach aussen:
+  `pushStep = min(3 + 100, 8 + 100) = 103` → Ergebnis +3 einwärts, der Impuls ist im selben Frame weg. Ohne Flag (Stand T-011)
+  bleibt er (Ausflug-Deckel 104) und wird mit 180 Studs/s² abgebremst. Bei der Kehre (R) ohne Eingabe in der Randzone wird die
+  Drehung nach aussen Frame für Frame aufgehoben. Für künftigen Kampf-Rückstoss (über `ApplyImpulse`) würde ein ausgleitender
+  Gegner am Rand keinen Rückstoss nach aussen bekommen. Damit ist die T-011-Regel „Impuls-Frames werden nur begrenzt“ stillschweigend geändert.
+  **Vorschlag:** Gutschrift auf den Verfall dieses Frames begrenzen und Impuls-Frames ausnehmen, z. B.
+  `Apply(..., coastCredit: number)` (Studs/s, 0 = keine Gutschrift) und in `pushStep`
+  `shortened = max(0, step − max(sourceInward, 0) + min(max(−sourceInward, 0), coastCredit))`. FlightController übergibt
+  `coastCredit = if momentumMode and not hasInput and pending == nil then <angewandte Rate> * dt else 0` (Rampenzweig: `rate`
+  inkl. Blend, Schwungzweig: `IdleExcessDecay` bzw. `FastExcessDecay` über dem Deckel). Simulation bleibt dabei gleich (dort ist
+  die Änderung genau der Verfall).
+
+**klein**
+- **R2-K2 – `FlightController.luau:356-366` – nur Leertaste/Strg in der seitlichen Randzone:** waagrecht `CoastDecel` 120 gegen
+  Rückdruck 360 · Anteil → Netto nur für Tiefe > 13,3 Studs; man bleibt beim Halten von Leertaste/Strg in der Zone stehen
+  (vorher Grenze 2,2 Studs). Nicht durch ein Kriterium gefordert (T-011 K7 = loslassen). Vorschlag: im selben Zweig nur die
+  waagrechte Coast-Gutschrift (Projektion des waagrechten Verlusts) übergeben, nie die vertikale; sonst als bekannte Folge in
+  Task/GDD vermerken und im Playtest beobachten.
+- **R2-K3 – `ArenaBounds.luau:7-9, 76-77, 97-99`** – Kopf- und Funktionskommentare nennen weiter „Summe ≤ max(Quelle, A·dt)“;
+  mit Gutschrift gilt das bei `coasting` nicht mehr. Kommentar anpassen.
+- **R2-K4 – Task „Umfang“ / „Betroffene Dateien“** sagen weiter „Nur Werte … (kein Logik-Umbau)“ und listen zwei Dateien;
+  seit Runde 2 Logik in `ArenaBounds.luau` und `FlightController.luau`. Abschnitte nachziehen (PR-Text: Movement + `src/shared`).
+
+Ohne Befund: `--!strict`, keine deprecated APIs, keine Magic Numbers (nur Config-Werte), Remotes/Server unberührt
+(FlightValidator nur `AbsoluteMaxSpeed`), Ownership (Movement = Patrick, Task-Owner Patrick; `src/shared` im PR erwähnen),
+keine IP-Inhalte, keine neuen Connections.
