@@ -116,6 +116,7 @@ Alle acht: **nicht im Playtest geprüft** (kein Studio). Logik 2 und 3 per awk n
 
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->
+- Entprellung von grounded (Rampen/Kanten) und Entscheidung zum dauerhaften PosesEnabled = true (siehe Umsetzung, Offene Punkte).
 
 ## Review
 <!-- reviewer -->
