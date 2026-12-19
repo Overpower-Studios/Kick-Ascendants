@@ -85,6 +85,9 @@ export type SpokeOpening = {
 }
 
 -- Riegel: radiales Mauerstück (gedrehter Quader) zwischen zwei Ringen, 1 Stud in die Ringe hinein.
+-- Ohne YMin/YMax reicht er von Boden bis Decke und teilt den Gang. Mit YMin/YMax teilt er den Gang nur, wenn zu Boden
+-- und Decke höchstens ContactTolerance frei bleibt; bleibt mindestens MinGateWidth frei, ist er eine Plattform (Brücke,
+-- trennt nichts); dazwischen meldet ArenaValidator einen Fehler (RingGeometry.spokeClosure).
 export type Spoke = {
 	Name: string,
 	Angle: number,
@@ -94,6 +97,19 @@ export type Spoke = {
 	YMin: number?,
 	YMax: number?,
 	Openings: { SpokeOpening }?,
+}
+
+-- Bogen-Plattform (T-050): waagrechter Bogen zwischen RadiusFrom und RadiusTo (Aussenflächen), Mitte bei Angle,
+-- ArcLength = Bogenlänge auf der Mittellinie (RadiusFrom + RadiusTo) / 2. Ledges werden gespiegelt, CenterLedges
+-- (Angle genau auf der Mittelebene) einmal gebaut. Ledges trennen keine Gänge (siehe MazeGraph).
+export type Ledge = {
+	Name: string,
+	Angle: number,
+	ArcLength: number,
+	RadiusFrom: number,
+	RadiusTo: number,
+	YMin: number,
+	YMax: number,
 }
 
 export type FloorDisc = {
@@ -133,6 +149,30 @@ export type BoundaryVisual = {
 	ShowWalls: boolean?, -- Rückfall true; false: nur die Decke (Ringmauer: Aussenmauer ist die Grenze)
 }
 
+-- Orientierungszeichen (T-052): nicht kollidierende Leuchtstreifen an Toren, Fenstern und Riegel-Durchlässen plus
+-- Kernfeuer. Alle Teile liegen in Workspace.Arena.Markers, ohne Tag ArenaSolid.
+export type CoreFire = {
+	Diameter: number,
+	YMin: number,
+	YMax: number,
+	Transparency: number,
+	Color: Color3, -- neutral
+}
+
+export type Markers = {
+	Enabled: boolean,
+	StripeWidth: number, -- Studs, Breite eines Streifens (senkrecht: quer; waagrecht: Höhe)
+	StripeSpacing: number, -- Studs, Lücke zwischen zwei Streifen
+	StripeStandoff: number, -- Studs, Abstand zur Mauerfläche
+	StripeDepth: number, -- Studs, Dicke des Streifens (senkrecht zur Mauerfläche)
+	EdgeMargin: number, -- Studs, Abstand des ersten Streifens zur Öffnungskante
+	StripeBottomOffset: number, -- Studs über dem Boden (Floor.TopY), wo senkrechte Torstreifen beginnen
+	StripeTopY: number, -- Y, wo senkrechte Torstreifen enden
+	StripesPerRing: { [string]: number }, -- Anzahl senkrechter Streifen je Ring (Schlüssel = RingWall.Name)
+	NeutralColor: Color3, -- Mitteltore
+	CoreFire: CoreFire?,
+}
+
 export type ArenaLayout = {
 	MirrorPlane: "X" | "Z", -- "X": x -> -x, "Z": z -> -z
 	Teams: { A: TeamInfo, B: TeamInfo },
@@ -159,6 +199,8 @@ export type ArenaLayout = {
 	RingWalls: { RingWall }?, -- Hälfte A, werden gespiegelt
 	Spokes: { Spoke }?, -- Hälfte A, werden gespiegelt
 	CenterSpokes: { Spoke }?, -- liegen auf der Mittelebene, werden einmal gebaut
+	Ledges: { Ledge }?, -- Hälfte A, werden gespiegelt (T-050)
+	CenterLedges: { Ledge }?, -- liegen auf der Mittelebene, werden einmal gebaut (T-050)
 	Floor: FloorDisc?, -- Bodenscheibe, nötig für RingWalls/Spokes/Lid
 	Lid: Lid?,
 	CeilingClearance: number?, -- Decke = ArenaConfig.MaxHeight + CeilingClearance; nötig für RingWalls/Spokes/Lid
@@ -167,6 +209,8 @@ export type ArenaLayout = {
 	SegmentMaxAngle: number?, -- Grad; Rückfall DefaultSegmentMaxAngle
 	MinGateWidth: number?, -- kleinste erlaubte Breite von Toren und Fenstern (Builder prüft, Validator ab T-047)
 	ContactTolerance: number?, -- Studs, bis zu der Teile als verbunden gelten (Validator ab T-047)
+	MaxDeadEndLength: number?, -- Studs; längste Sackgasse im Labyrinth (T-048); Rückfall DefaultMaxDeadEndLength
+	Markers: Markers?, -- Orientierungszeichen (T-052); fehlt oder Enabled = false: keine Marker
 	HoardWallMinGap: number?, -- Studs; Hort gegen Mauer: Kontakt oder mindestens dieser Abstand; Rückfall DefaultHoardWallMinGap (M22)
 }
 
@@ -183,5 +227,6 @@ return {
 	DefaultSegmentMaxLength = 40, -- Studs -- Tuning (P)
 	DefaultSegmentMaxAngle = 10, -- Grad -- Tuning (P)
 	DefaultHoardWallMinGap = 15, -- Studs; Rückfall für HoardWallMinGap (M22) -- Tuning (P)
+	DefaultMaxDeadEndLength = 80, -- Studs; Rückfall für MaxDeadEndLength (T-048, M16) -- Tuning (P)
 	DefaultContactTolerance = 1, -- Studs; Rückfall für ContactTolerance (T-047) -- Tuning (P)
 }

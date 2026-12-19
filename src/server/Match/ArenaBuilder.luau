@@ -14,6 +14,7 @@ local ActiveArena: ArenaLayout.ArenaLayout = require(Shared.Data.Arenas.Active)
 local CrystalMode = require(Shared.Data.CrystalMode)
 local ArenaValidator = require(script.Parent.ArenaValidator)
 local BoundaryVisual = require(script.Parent.BoundaryVisual)
+local ArenaMarkers = require(script.Parent.ArenaMarkers)
 local RingGeometry = require(Shared.Arena.RingGeometry)
 
 local ARENA_FOLDER_NAME = "Arena"
@@ -248,6 +249,28 @@ local function buildSpoke(spoke: ArenaLayout.Spoke, onPlane: boolean, color: Col
 	end
 end
 
+-- Bogen-Plattform (T-050). Mittelebene: einmal gebaut (Lage prüft ArenaValidator), sonst Hälfte A und Spiegelbild B.
+local function buildLedge(ledge: ArenaLayout.Ledge, onPlane: boolean, color: Color3, parent: Instance)
+	local segments = RingGeometry.ledgeSegments(ledge, {
+		Center = ArenaConfig.Center,
+		MaxLength = ActiveArena.SegmentMaxLength or ArenaLayout.DefaultSegmentMaxLength,
+		MaxAngle = ActiveArena.SegmentMaxAngle or ArenaLayout.DefaultSegmentMaxAngle,
+	})
+	for k, segment in segments do
+		if onPlane then
+			newSolidBox(string.format("CenterLedge_%s_%d", ledge.Name, k), segment, color, parent)
+		else
+			newSolidBox(string.format("Ledge_A_%s_%d", ledge.Name, k), segment, color, parent)
+			newSolidBox(
+				string.format("Ledge_B_%s_%d", ledge.Name, k),
+				{ Index = segment.Index, CFrame = mirrorCFrame(segment.CFrame), Size = segment.Size },
+				color,
+				parent
+			)
+		end
+	end
+end
+
 local function buildFloor(colors: ArenaLayout.Colors, parent: Instance)
 	local floor = ActiveArena.Floor
 	if not floor then
@@ -471,9 +494,16 @@ function ArenaBuilder.build(): Folder
 	for _, spoke in ActiveArena.CenterSpokes or {} do
 		buildSpoke(spoke, true, colors.Geometry, geometry)
 	end
+	for _, ledge in ActiveArena.Ledges or {} do
+		buildLedge(ledge, false, colors.Platform, geometry)
+	end
+	for _, ledge in ActiveArena.CenterLedges or {} do
+		buildLedge(ledge, true, colors.Platform, geometry)
+	end
 	buildLid(colors, geometry)
 
 	BoundaryVisual.build(ActiveArena, arena)
+	ArenaMarkers.build(ActiveArena, arena)
 
 	arena.Parent = Workspace
 	return arena

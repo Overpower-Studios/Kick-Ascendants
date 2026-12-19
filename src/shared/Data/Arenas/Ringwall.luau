@@ -16,6 +16,16 @@ local LOW_GATE_Y_MAX = 140
 local SPOKE_THICKNESS = 16
 local FLOOR_TOP_Y = 100
 
+-- Höhenschichten (T-050)
+local BRIDGE_THICKNESS = 20 -- Heimbrücke, Breite quer zum Gang
+local BRIDGE_Y_MIN = 150
+local BRIDGE_Y_MAX = 154
+local LEDGE_ARC_LENGTH = 40 -- Frontkanzel, Bogenlänge auf der Mittellinie
+local LEDGE_RADIUS_FROM = 256
+local LEDGE_RADIUS_TO = 268 -- Innenfläche des Aussenrings
+local LEDGE_Y_MIN = 166
+local LEDGE_Y_MAX = 170
+
 -- Radien (Mittellinie) und Riegel-Abschnitte (Aussenfläche des inneren Rings bis Innenfläche des äusseren)
 local RADIUS_INNER_RING = 132
 local RADIUS_MIDDLE_RING = 204
@@ -81,7 +91,7 @@ local layout: ArenaLayout.ArenaLayout = {
 			Name = "Innenring",
 			Radius = RADIUS_INNER_RING,
 			Thickness = WALL_THICKNESS,
-			Color = Color3.fromRGB(85, 85, 90),
+			Color = Color3.fromRGB(65, 65, 70),
 			Gaps = { gap("Kerntor", 180), gap("SeitentorNord", 110), gap("SeitentorSued", 250) },
 			Windows = {},
 		},
@@ -102,7 +112,7 @@ local layout: ArenaLayout.ArenaLayout = {
 			Name = "Aussenring",
 			Radius = RADIUS_OUTER_RING,
 			Thickness = WALL_THICKNESS,
-			Color = Color3.fromRGB(130, 130, 135),
+			Color = Color3.fromRGB(150, 150, 155),
 			Gaps = { gap("Heimtor", 180), gap("FlankentorNord", 110), gap("FlankentorSued", 250) },
 			Windows = {},
 		},
@@ -110,7 +120,7 @@ local layout: ArenaLayout.ArenaLayout = {
 			Name = "Aussenmauer",
 			Radius = RADIUS_OUTER_WALL,
 			Thickness = WALL_THICKNESS,
-			Color = Color3.fromRGB(155, 155, 160),
+			Color = Color3.fromRGB(200, 200, 205),
 			Gaps = {},
 			Windows = {},
 		},
@@ -150,6 +160,46 @@ local layout: ArenaLayout.ArenaLayout = {
 			Thickness = SPOKE_THICKNESS,
 			Openings = { { YMin = WINDOW_Y_MIN, YMax = WINDOW_Y_MAX } },
 		},
+		{ -- Heimbrücke (T-050): Aussengang von Wand zu Wand, Y 150-154; Riegel ohne Boden-/Deckenkontakt trennt nichts
+			Name = "HeimbrueckeNord",
+			Angle = 145,
+			RadiusFrom = RADIUS_OUTER_RING + WALL_THICKNESS / 2,
+			RadiusTo = RADIUS_OUTER_WALL - WALL_THICKNESS / 2,
+			Thickness = BRIDGE_THICKNESS,
+			YMin = BRIDGE_Y_MIN,
+			YMax = BRIDGE_Y_MAX,
+		},
+		{
+			Name = "HeimbrueckeSued",
+			Angle = 215,
+			RadiusFrom = RADIUS_OUTER_RING + WALL_THICKNESS / 2,
+			RadiusTo = RADIUS_OUTER_WALL - WALL_THICKNESS / 2,
+			Thickness = BRIDGE_THICKNESS,
+			YMin = BRIDGE_Y_MIN,
+			YMax = BRIDGE_Y_MAX,
+		},
+	},
+
+	-- Frontkanzeln (T-050) auf der Mittelebene, Mittelgang an der Innenseite des Aussenrings (Innenfläche 268)
+	CenterLedges = {
+		{
+			Name = "FrontkanzelNord",
+			Angle = 90,
+			ArcLength = LEDGE_ARC_LENGTH,
+			RadiusFrom = LEDGE_RADIUS_FROM,
+			RadiusTo = LEDGE_RADIUS_TO,
+			YMin = LEDGE_Y_MIN,
+			YMax = LEDGE_Y_MAX,
+		},
+		{
+			Name = "FrontkanzelSued",
+			Angle = 270,
+			ArcLength = LEDGE_ARC_LENGTH,
+			RadiusFrom = LEDGE_RADIUS_FROM,
+			RadiusTo = LEDGE_RADIUS_TO,
+			YMin = LEDGE_Y_MIN,
+			YMax = LEDGE_Y_MAX,
+		},
 	},
 
 	-- Grenzriegel auf der Mittelebene (Aussengang), ganz geschlossen
@@ -179,6 +229,7 @@ local layout: ArenaLayout.ArenaLayout = {
 	SegmentMaxAngle = 10,
 	MinGateWidth = 40,
 	ContactTolerance = 1.0,
+	MaxDeadEndLength = 80, -- Studs, Sackgassen-Grenze (GDD M16, T-048)
 	HoardWallMinGap = 15, -- Studs, Hort gegen Mauer (GDD M22)
 
 	Colors = ArenaLayout.DefaultColors,
@@ -193,6 +244,27 @@ local layout: ArenaLayout.ArenaLayout = {
 		ShowCeiling = true,
 		Thickness = 1,
 		SegmentOverlap = 1,
+	},
+
+	-- Orientierungszeichen (T-052): Streifen je Ring 1/2/3, Teamfarbe der Hälfte, Mitteltore neutral
+	Markers = {
+		Enabled = true,
+		StripeWidth = 2,
+		StripeSpacing = 7,
+		StripeStandoff = 0.5,
+		StripeDepth = 0.2,
+		EdgeMargin = 1,
+		StripeBottomOffset = 5,
+		StripeTopY = 250,
+		StripesPerRing = { Innenring = 1, Mittelring = 2, Aussenring = 3 },
+		NeutralColor = Color3.fromRGB(255, 255, 255),
+		CoreFire = {
+			Diameter = 6,
+			YMin = 234, -- Oberkante der Kernsäulen-Plattform
+			YMax = 1000,
+			Transparency = 0.3,
+			Color = Color3.fromRGB(255, 244, 214),
+		},
 	},
 
 	MinObstacleGap = 25, -- Studs, wie Kreuzwind

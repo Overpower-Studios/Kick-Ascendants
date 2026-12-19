@@ -11,6 +11,7 @@ export type ArenaConfig = {
 	PushbackAcceleration: number,
 	ReturnSpeed: number,
 	HardLimitMargin: number,
+	FallbackSpawnPosition: Vector3,
 }
 
 local config: ArenaConfig = {
@@ -22,6 +23,7 @@ local config: ArenaConfig = {
 	PushbackAcceleration = 360, -- Studs/s^2; Rueckdruck voll am Rand, linear ab Zonenbeginn; faengt sqrt(360 * 40) = 120 Studs/s ab (Schub auf Schwung) -- Tuning (P)
 	ReturnSpeed = 8, -- Studs/s; Rueckdruck wirkt nur, solange die Einwaertskomponente darunter liegt (Daempfung, kein Pendeln; Annahme, Review T-011 W2/R2-K2; im Playtest gegen 15 vergleichen; Untergrenze 6) -- Tuning (P)
 	HardLimitMargin = 60, -- Studs; harte Server-Grenze jenseits der weichen -- Tuning (P)
+	FallbackSpawnPosition = Vector3.new(0, 250, 0), -- Studs; Absturz-Ruecksetzung (T-012) fuer Spieler ohne Team (Zuschauer) oder ohne gefundenen Team-Spawn. Mitte, ca. 10-15 Studs ueber der Mittelsaeule (Crosswind Achsturm-Plattform ca. Y 232, Ringwall Kernsaeule Oberkante 234): frei in beiden Arenen, MinHeight < Y < MaxHeight; bei neuer Arena pruefen -- Tuning (P)
 }
 
 return table.freeze(config)

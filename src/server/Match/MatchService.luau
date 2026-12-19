@@ -13,6 +13,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local MatchData = require(Shared.Data.Match)
 local ActiveArena = require(Shared.Data.Arenas.Active)
+local ServerTeleport = require(script.Parent.Parent.Movement.ServerTeleport)
 
 export type Phase = "Waiting" | "Countdown" | "Running" | "SuddenDeath" | "Ended"
 export type TimeUpResult = "Ended" | "SuddenDeath"
@@ -126,7 +127,7 @@ function MatchService.moveToSpawn(player: Player, character: Model)
 	local position = spawn.Position + Vector3.new(0, SPAWN_HEIGHT_OFFSET, 0)
 	-- Blick zur Arena-Mitte (Mittelebene), auf gleicher Hoehe
 	local center = Vector3.new(0, position.Y, 0)
-	character:PivotTo(CFrame.lookAt(position, center))
+	ServerTeleport.teleport(player, CFrame.lookAt(position, center)) -- T-012: einziger Weg, Spieler zu versetzen
 end
 
 local function countTeam(team: Team): number

@@ -449,6 +449,38 @@ local function addWallSegment(
 	addWall(container, name, position, segment.Size.X, segment.Size.Z, rotation, transparency)
 end
 
+-- Plattform (T-050): gedrehtes Rechteck wie ein Mauerteil, aber in Umrissfarbe und nach Oberkante `topY` abgestuft
+-- (wie Inseln und Pfeiler, T-044). Heimbruecken und Frontkanzeln.
+local function addPlatformSegment(
+	container: Frame,
+	name: string,
+	segment: RingGeometry.Segment,
+	mirrored: boolean,
+	topY: number
+)
+	local right = segment.CFrame.RightVector
+	local position = segment.CFrame.Position
+	if mirrored then
+		position = mirrorPosition(position)
+		right = mirrorPosition(right)
+	end
+	local frame = Instance.new("Frame")
+	frame.Name = name
+	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+	frame.BackgroundColor3 = Config.ShapeColor
+	frame.BackgroundTransparency = shapeTransparency(topY)
+	frame.BorderSizePixel = 0
+	frame.ZIndex = SHAPE_ZINDEX
+	frame.Parent = container
+	table.insert(shapes, {
+		frame = frame,
+		center = position,
+		sizeX = segment.Size.X,
+		sizeZ = segment.Size.Z,
+		rotation = math.deg(math.atan2(right.Z, right.X)),
+	})
+end
+
 local function addRingWalls(container: Frame)
 	local floor = ActiveArena.Floor
 	local clearance = ActiveArena.CeilingClearance
@@ -481,8 +513,31 @@ local function addRingWalls(container: Frame)
 		end
 	end
 
+	local contact = ActiveArena.ContactTolerance or ArenaLayout.DefaultContactTolerance
+	local passable = ActiveArena.MinGateWidth or contact
+
 	local function addSpoke(spoke: ArenaLayout.Spoke, onPlane: boolean)
+		-- Riegel mit passierbarem Raum darunter oder darueber (Heimbruecke) sind Plattformen, keine Mauern (T-050).
+		local platform = RingGeometry.spokeClosure(spoke, bottomY, topY, contact, passable) ~= "Closes"
 		local pieces = RingGeometry.spokeHeightPieces(spoke, bottomY, topY)
+		if platform then
+			for _, piece in pieces do
+				local box = RingGeometry.spokeBox(
+					ArenaConfig.Center,
+					spoke.Angle,
+					spoke.RadiusFrom - RingGeometry.SpokeRingOverlap,
+					spoke.RadiusTo + RingGeometry.SpokeRingOverlap,
+					spoke.Thickness,
+					piece.YMin,
+					piece.YMax
+				)
+				addPlatformSegment(container, "Platform", box, false, piece.YMax)
+				if not onPlane then
+					addPlatformSegment(container, "Platform", box, true, piece.YMax)
+				end
+			end
+			return
+		end
 		local hasOpening = spoke.Openings ~= nil and #spoke.Openings > 0
 		local transparency = if hasOpening
 			then stackedTransparency(Config.OpeningTransparency, #pieces)
@@ -509,6 +564,22 @@ local function addRingWalls(container: Frame)
 	end
 	for _, spoke in ActiveArena.CenterSpokes or {} do
 		addSpoke(spoke, true)
+	end
+
+	-- Bogen-Plattformen (Frontkanzeln): dieselben Segmente wie der Builder
+	local function addLedge(ledge: ArenaLayout.Ledge, onPlane: boolean)
+		for _, segment in RingGeometry.ledgeSegments(ledge, { Center = ArenaConfig.Center, MaxLength = maxLength, MaxAngle = maxAngle }) do
+			addPlatformSegment(container, "Platform", segment, false, ledge.YMax)
+			if not onPlane then
+				addPlatformSegment(container, "Platform", segment, true, ledge.YMax)
+			end
+		end
+	end
+	for _, ledge in ActiveArena.Ledges or {} do
+		addLedge(ledge, false)
+	end
+	for _, ledge in ActiveArena.CenterLedges or {} do
+		addLedge(ledge, true)
 	end
 end
 
