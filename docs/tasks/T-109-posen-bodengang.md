@@ -5,6 +5,9 @@
 - **Branch:** feature/T-109-posen-bodengang
 - **Abhängig von:** T-108 (bringt T-107, T-012 und – für das Multiplikator-Kriterium – T-014 mit; T-101/T-105 gemerged)
 - **GDD-Abschnitt:** docs/design/GDD.md#posen-und-effekte-pro-zustand
+- **Hinweis (Planner, 2026-12-19):** Nach dem ersten Playtest hat Patrick entschieden, dass Posen flüssig statt getaktet
+  laufen. T-126 baut darauf auf und ersetzt Stufen-/Takt-Logik und die Takt-Kriterien dieses Tasks (Pose-Updates/s 12,
+  Standwechsel 0,5 s, `LandSoft` 2 Takte). T-109 bleibt als Zwischenstand freigegeben.
 
 ## Ziel
 Am Boden stehen, laufen und springen alle Charaktere mit eigenen, getakteten Posen – für den eigenen Spieler und für

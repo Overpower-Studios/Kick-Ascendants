@@ -24,6 +24,10 @@ erzeugen – ohne hochgeladene Texturen, mit festem Budget, Distanz-Abschaltung 
   - **Distanz:** Effekte fremder Charaktere nur bis `EffectsMaxDistance`; ab `ReducedDistance` halbe Fetzenzahl;
     Charaktere ausserhalb des Kamerabilds erzeugen keine neuen Effekte.
   - **Takt:** Alle Effekt-Elemente ändern Grösse, Position-Schritte und Sichtbarkeit nur im Tick der `PoseClock`.
+    *Hinweis 2026-12-19 (T-126):* Körper-Posen nutzen den Takt nicht mehr (sie sind flüssig); `PoseClock.OnTick` und
+    `PoseRate` sind ab T-126 der Effekt- und Abtast-Takt. Ob Effekte getaktet bleiben, ist offen (GDD AV-11) – den
+    Takt der Effekte darum nur über Config steuern, nicht fest an `PoseRate` koppeln (eigener Wert in `VfxConfig`,
+    Start = `PoseRate` 12), damit ein späterer Wechsel ohne Logik-Änderung geht.
   - **Teamfarbe:** `GetTeamColors(player)` → `{ main = Team-Hauptton, light = Team-Hell, dark = Team-Dunkel }`.
     Bis zur Bestätigung von F8/M5: aus `player.Team.TeamColor.Color` abgeleitet (hell/dunkel per fester
     Aufhellung/Abdunklung aus Config), ohne Team: neutrale Farben (GDD AV-9). **Welches Team welche Farbe hat, ist

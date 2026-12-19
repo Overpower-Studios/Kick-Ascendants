@@ -3,7 +3,7 @@
 - **Status:** geplant (Plan freigegeben: Patrick, 2026-12-17)
 - **Owner:** Patrick
 - **Branch:** feature/T-122-animation-vfx-abnahme
-- **Abhängig von:** T-109, T-110, T-111, T-112, T-113, T-114, T-116, T-117, T-118, T-119, T-120, T-121 (bringen
+- **Abhängig von:** T-109, T-126 (Posen-LOD), T-110, T-111, T-112, T-113, T-114, T-116, T-117, T-118, T-119, T-120, T-121 (bringen
   T-012 und T-014 mit); T-020 (PR #67, offen) für das Szenario mit Kristallträgern.
 - **GDD-Abschnitt:** docs/design/GDD.md#performance--und-lesbarkeitsregeln
 
@@ -12,8 +12,9 @@ Animation und Effekte laufen mit 8 Spielern und auf Mobilgeräten flüssig, halt
 Gruppengewimmel keine Gegner. Ergebnis: gemessene Werte und nötige Tuning-Anpassungen in den Config-Dateien.
 
 ## Umfang
-- **Pose-LOD umsetzen** (falls noch nicht in T-108): fremde Charaktere voller Takt bis `FullRateDistance`, halber
-  Takt bis `HalfRateDistance`, darüber nur Grundpose pro Zustand; ausserhalb des Kamerabilds nur bei Zustandswechsel.
+- **Pose-LOD prüfen** (umgesetzt in T-126, Stand 2026-12-19): fremde Charaktere jedes Frame bis `Lod.NearDistance`,
+  `Lod.MidRate` bis `Lod.MidDistance`, darüber und ausserhalb des Kamerabilds `Lod.FarRate` ohne Athletik-Schicht.
+  Hier nur messen und Werte nachstellen; die frühere Regel (Takt / halber Takt / Grundpose) entfällt.
 - **Messung** mit Studio „Start Server“ und 8 Clients (oder 4 Clients + 4 Test-Dummys, die per Debug-Skript
   Signale und Bewegung abspielen – Weg unter „Umsetzung“ dokumentieren):
   - Skriptzeit Animation + VFX pro Frame (MicroProfiler-Labels `Anim`/`Vfx` setzen),
@@ -35,7 +36,7 @@ Gruppengewimmel keine Gegner. Ergebnis: gemessene Werte und nötige Tuning-Anpas
 - [ ] 8 Spieler fliegen 2 Minuten mit allen Manövern: Skriptzeit Animation + VFX zusammen im Mittel ≤ 1,5 ms pro Frame auf dem Studio-Client (MicroProfiler), Spitzen ≤ 4 ms.
 - [ ] Gleicher Test: aktive Effekt-Elemente nie über dem Budget der Stufe; keine Warnungen.
 - [ ] Mobile-Emulator, Stufe `Low`, 8 Spieler: FPS mit Effekten höchstens 10 % unter FPS mit abgeschalteten Effekten (Config-Schalter), nie unter 30 durch Effekte.
-- [ ] Ein Charakter in 300 Studs Entfernung: Overlay zeigt für ihn „Grundpose“, in 200 Studs halben Takt (6 ±1 Updates/s), in 100 Studs vollen Takt.
+- [ ] Ein Charakter in 300 Studs Entfernung: Overlay zeigt für ihn 10 ±2 Pose-Updates/s ohne Athletik-Schicht, in 200 Studs 30 ±3/s, in 100 Studs jedes Frame (T-126-LOD).
 - [ ] „1 gegen 3“: In 20 Screenshots während gleichzeitiger Schübe/Haken ist jeder der drei Gegner mindestens zur Hälfte sichtbar, und kein Effekt liegt in der Mittelzone.
 - [ ] Netz: im Mittel ≤ 3 Meldungen pro Spieler und Sekunde über `MovementFxState` (Server-Zähler aus T-108).
 - [ ] Kristallträger (T-020): Ihre Posen und Effekte entsprechen ihrem eigenen Tempo (kein Dauer-Rutschen, keine fehlenden Streifen im Sturzflug); keine Server-Korrektur durch Optik.
@@ -46,7 +47,8 @@ Gruppengewimmel keine Gegner. Ergebnis: gemessene Werte und nötige Tuning-Anpas
 ## Balancing-Startwerte
 | Wert | Start | Quelle |
 |---|---|---|
-| AnimationConfig.FullRateDistance / HalfRateDistance | 120 / 250 Studs | Planner |
+| AnimationConfig.Lod.NearDistance / MidDistance / MidRate / FarRate | 120 / 250 Studs / 30 / 10 pro s | Planner (T-126) |
+| AnimationConfig.PoseBudgetMs | 0,6 ms pro Frame (Teil von PerfBudgetMs) | Planner (T-126) |
 | VfxConfig.PerfBudgetMs | 1,5 ms pro Frame | Planner |
 
 ---

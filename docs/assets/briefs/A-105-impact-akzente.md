@@ -2,7 +2,8 @@
 
 - **Status:** Brief fertig – Start erst nach Bestätigung der Palette (GDD F8, STYLE.md-Vorschlag „Impact“)
 - **Verwendet in:** T-121 (harte Landung; später Kick-Treffer im Kampf-Feature); eingebaut in T-123.
-- **Stil-Rahmen:** `docs/design/STYLE.md` und GDD „Movement-Animation & VFX“, Stilregeln (Impact-Takt) und
+- **Stil-Rahmen:** `docs/design/STYLE.md` und GDD „Movement-Animation & VFX“, Stilregeln (Impact-Halt, früher „Impact-Takt“; der Effekt
+  selbst bleibt gezeichnet und im Takt, offen in GDD AV-11) und
   Lesbarkeitsregeln
 
 ## Spielfunktion

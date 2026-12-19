@@ -16,7 +16,8 @@ Steigen stossen die Füsse rhythmisch, und Abheben/Ausklinken zünden einen krä
   - **Schweben:** `Jet` klein (`HoverPulseSize`) abwechselnd linke Hand → rechter Fuss → rechte Hand → linker Fuss,
     alle `HoverPulseInterval`, Richtung: nach unten-aussen. Priorität `Low`.
   - **Gleitflug:** `Jet` aus beiden Füssen entgegen der Flugrichtung alle `CruisePulseInterval`; Grösse nach Tempo
-    (Stufen wie `LeanSteps`). Priorität `Low`.
+    (Tempo-Stufen `CruisePulseSpeedSteps` in `VfxConfig`; die Flug-Neigung heisst seit T-126 `LeanCurve` und ist
+    stufenlos – die Effekt-Grösse darf weiter in Stufen springen, siehe GDD AV-11). Priorität `Low`.
   - **Steigen:** `Jet` aus beiden Füssen nach unten alle `ClimbPulseInterval`. Priorität `Low`.
   - **Ausgleiten, Segeln, Sturzflug, Anbremsen, Bodengang:** keine Antriebsstösse (Antrieb „aus“).
   - **Abheben** (`Takeoff`): ein grosser `Jet` (`TakeoffJetSize`) aus beiden Füssen nach unten + kleiner `Puff`.
@@ -24,7 +25,7 @@ Steigen stossen die Füsse rhythmisch, und Abheben/Ausklinken zünden einen krä
   - **Ausklinken** (`Release`): wie Abheben, `ReleaseJetSize`. Priorität `High`.
 - Ansatzpunkte: Attachments an Händen und Füssen (R15-Teile), einmal pro Charakter angelegt.
 - **Tempo-Multiplikator (T-014):** Die Tempostufen für die Grösse der Fussstösse gelten relativ (Schwellen ×
-  `speedMultiplier`, wie `LeanSteps` in T-110). Takt der Stösse unverändert. Kein eigener „verlangsamt“-Effekt.
+  `speedMultiplier`, wie die `LeanCurve` in T-110). Takt der Stösse unverändert. Kein eigener „verlangsamt“-Effekt.
 - **Teleport/Korrektur (T-012):** Art `Teleport` → `VfxService.ClearCharacter`; ein Teleport löst **kein**
   `Takeoff`/`Release` aus (es gibt keinen Abheb-Stoss am Spawn).
 - **Lesbarkeit:** Eigene Stösse werden halbtransparent (`OwnEffectTransparency`), wenn die Kamera näher als
@@ -55,6 +56,7 @@ In `src/shared/Data/VfxConfig.luau`:
 |---|---|---|
 | HoverPulseInterval / HoverPulseSize | 0,4 s / 1,2 Studs | Planner |
 | CruisePulseInterval | 0,3 s; Grösse 1,5 / 2,0 / 2,5 Studs nach Tempostufe | Planner |
+| CruisePulseSpeedSteps | < 20 / < 45 / ≥ 45 Studs/s (× Multiplikator; bisher aus `LeanSteps`, das mit T-126 entfällt) | Planner |
 | ClimbPulseInterval | 0,2 s; 2,0 Studs | Planner |
 | TakeoffJetSize / ReleaseJetSize | 3,5 / 3,0 Studs | Planner |
 | OwnEffectFadeDistance / OwnEffectTransparency | 8 Studs / 0,6 | Planner |

@@ -465,39 +465,58 @@ Im Kristall-Modus vorerst **nicht** vorgesehen (siehe Offene Entscheidung K-10).
 
 ## Movement-Animation & VFX
 **Status: Plan (2026-12-15), freigegeben von Patrick am 2026-12-17; am 2026-12-17 an den gemergten Code angepasst**
-(siehe „Zusammenspiel mit vorhandenem Code“). Baut auf den Bewegungszuständen und Manövern aus „Flug“ auf (Bodengang,
+(siehe „Zusammenspiel mit vorhandenem Code“). **Geändert am 2026-12-19 (Entscheidung Patrick, nach dem ersten Playtest
+der Bodenposen):** Körper-Posen sind ab jetzt **flüssig und athletisch** statt getaktet (siehe „Stilregeln“, Task T-126).
+Effekte bleiben vorerst getaktet; ob sie ebenfalls flüssiger werden, ist offen (AV-11).
+Baut auf den Bewegungszuständen und Manövern aus „Flug“ auf (Bodengang,
 Flug, Segelabstieg mit Sturzflug/Anbremsen; Schub, Haken, Vollbremsung, Kehre, Abheben, Ausklinken, Landung,
 Ausgleiten). Tasks T-107–T-124 (T-124 „Physik-Körper unabhängig von Posen“, nachgetragen 2026-12-17, kommt vor
-T-110/T-111), Asset-Briefs A-101–A-105. Alle Zahlen sind **Tuning-Startwerte des Planners** und
+T-110/T-111) und T-126 „Flüssige, athletische Posen“ (nachgetragen 2026-12-19, kommt nach T-109 und vor T-110–T-114),
+Asset-Briefs A-101–A-105. Alle Zahlen sind **Tuning-Startwerte des Planners** und
 leben in `src/shared/Data/AnimationConfig.luau`, `VfxConfig.luau` und `Poses.luau`; Kanal-Werte in
 `FlightConfig.Effects.Net`.
 
 ### Ziele
 1. **Lesbarkeit zuerst:** Jeder Spieler sieht auf einen Blick, in welchem Zustand und Manöver ein anderer Spieler ist
    (schwebt, stürzt, schiebt an, weicht aus, bremst) – auch auf 50+ Studs und bei 8 Spielern gleichzeitig.
-2. **Eigener, kräftiger Look:** Bewegung wirkt wie ein gezeichneter 2D-Actionfilm auf einer 3D-Bühne: harte
-   Posen, getaktete Bewegung, flächige zweitönige Effekte.
+2. **Eigener, kräftiger Look:** Der Körper bewegt sich flüssig, geschmeidig und athletisch (Gewicht, Schwung,
+   Nachschwingen), mit klaren, kräftigen Posen als Ziel. Die Effekte sind flächig und zweitönig, wie gezeichnet
+   (Takt der Effekte: siehe AV-11).
 3. **Ohne Upload lauffähig:** Alles läuft zuerst mit Code und Roblox-Bordmitteln. Finale Texturen kommen später über
    Asset-Briefs und einen Upload durch einen Menschen und ersetzen nur Platzhalter, ohne Logik-Änderung.
 4. **Gameplay bleibt unberührt:** Animation und Effekte verändern nie Physik, Tempo, Trefferzonen oder Eingabe-Timing.
 
 ### Stilregeln (in eigenen Worten)
-**Posen**
-- **Getaktet statt flüssig:** Gelenk-Posen werden nur `AnimationConfig.PoseRate` mal pro Sekunde (Start 12) neu
-  gesetzt und dazwischen eingefroren. Das ergibt den abgehackten Zeichentrick-Rhythmus. **Position, Drehung des
-  Körpers (Physik) und Kamera bleiben flüssig**, nur die Gliedmassen-Posen und die Effekte springen im Takt.
-- **Pose zu Pose:** Wechsel sind harte Schnitte. Höchstens eine Zwischenpose (`InbetweenCount`), und nur bei grossen
-  Wechseln (Gelenk-Unterschied > `BigChangeAngle`).
-- **Übertreibung:** Klare Silhouetten, starke Neigungen, gestreckte Linien. Gliedmassen dürfen sich für einen Takt
-  sichtbar „dehnen“ (Versatz im Gelenk, `SmearStretch`) – das ist der **Smear-Takt**.
-- **Smear-Takt:** Bei sehr schnellen Manövern (Schub-Start, Haken, Kehre) ein einzelner Takt mit gedehnter,
-  verwischter Pose plus 2D-Streifen-Effekt, danach sofort die Zielpose.
-- **Impact-Takt:** Bei harten Ereignissen (harte Landung, später Kick-Treffer) wird die Pose `ImpactHoldTicks`
-  Takte lang gehalten, dazu ein Bild-Akzent (siehe VFX). Die Bewegung selbst friert **nicht** ein.
+**Posen (entschieden: Patrick, 2026-12-19 – ersetzt die frühere Regel „Getaktet statt flüssig“)**
+- **Flüssig statt getaktet:** Gelenk-Posen werden **jedes Frame** neu berechnet und geschrieben. Eine Zustandslogik
+  gibt nur **Zielposen** und Gewichte vor; der Körper nähert sich ihnen weich an (Feder bzw. exponentielle Annäherung
+  mit Zeitkonstanten aus `AnimationConfig.Smoothing`). Nichts friert zwischen zwei Takten ein, nichts springt. Ziel:
+  Bei 60 FPS ändert sich kein Gelenk im normalen Bewegen um mehr als `MaxJointStepDeg` (Start 12°) pro Frame, bei
+  Zustandswechseln um höchstens `TransitionStepDeg` (Start 20°); einzige Ausnahme ist der Teleport.
+- **Kontinuierlich statt stufig:** Wo früher Stufen oder Wechsel standen, wird gemischt: Lauf-Zyklus als stetige Phase
+  mit Interpolation zwischen Schlüsselposen, Stand als Atem-Bewegung, Sprung als Mischung nach Vertikaltempo, Flug-
+  Neigung stufenlos nach Tempo, Landung als Einfedern.
+- **Athletisch:** Der Körper hat Gewicht. Er neigt sich beim Beschleunigen nach vorn und beim Abbremsen zurück, die
+  Hüfte wippt mit jedem Schritt, die Arme schwingen gegen die Beine, der Rumpf dreht leicht gegen die Hüfte, der Kopf
+  bleibt ruhig und gerade (Kopf-Stabilisierung). Arme und Kopf folgen dem Rumpf mit kleiner Verzögerung und schwingen
+  kurz nach (Überlappung), statt starr mitzugehen. Im Stand atmet die Figur und verlagert langsam das Gewicht. Alle
+  Stärken sind Daten in `AnimationConfig.Athletic`.
+- **Übertreibung bleibt:** Klare Silhouetten, starke Neigungen, gestreckte Linien. Die Schlüsselposen sind kräftig;
+  die Weichheit kommt aus dem Übergang, nicht aus schwächeren Posen.
+- **Smear-Übergang (früher „Smear-Takt“):** Bei sehr schnellen Manövern (Schub-Start, Haken, Kehre) wird der Körper
+  für `SmearSeconds` (Start 0,06 s) gedehnt und über das Ziel hinaus gezogen (Overshoot, Versatz `SmearStretch`), dann
+  federt er in die Zielpose zurück. Dazu der 2D-Streifen-Effekt (Effekte, getaktet).
+- **Impact-Halt (früher „Impact-Takt“):** Bei harten Ereignissen (harte Landung, später Kick-Treffer) wird die Pose
+  `ImpactHoldSeconds` (Start 0,17 s) gehalten (schnelles Einblenden, danach weiches Ausblenden), dazu ein Bild-Akzent
+  (siehe VFX). Die Bewegung selbst friert **nicht** ein.
 - **Keine Ausholbewegung, die verzögert:** Manöver wirken sofort (Impuls). Visuelle Vorbereitung gibt es nur, wo
-  die Physik ohnehin Zeit hat (z. B. Abheb-Sprung). Sonst beginnt das Manöver direkt mit dem Smear-Takt.
+  die Physik ohnehin Zeit hat (z. B. Abheb-Sprung). Sonst beginnt das Manöver direkt mit dem Smear-Übergang; die
+  Einblendzeit einer Manöver-Pose ist darum kurz (`Smoothing.ManeuverBlendIn`, Start 0,04 s).
+- **Zeitangaben in Sekunden:** Alle Dauern für Posen stehen in Sekunden, nicht in Takten. Takte (`PoseClock`) gelten
+  nur noch für Effekte und die Abtastung in `MovementPresence`.
 
-**Effekte (Basis-Look, gilt für Stösse, Rauch, Staub, Smears)**
+**Effekte (Basis-Look, gilt für Stösse, Rauch, Staub, Smears)** – Stand 2026-12-17, unverändert. Die Effekte bleiben
+gezeichnet und im Takt der `PoseClock` (Pose zu Pose); ob das zu den jetzt flüssigen Körpern passt, ist offen (AV-11).
 - **Flächig statt Partikelnebel:** Effekte sind gezeichnete Formen, kein realistischer Rauch, kein Glühen, kein Bloom.
 - **Zweitönig mit harter Kante:** Eine helle Hauptfläche und eine etwas dunklere Schattenfläche, scharf getrennt
   (Cel-Shading). Neutral: Weiss + helles Kühlgrau. Antrieb: heller Kern + Teamfarbe.
@@ -513,50 +532,56 @@ leben in `src/shared/Data/AnimationConfig.luau`, `VfxConfig.luau` und `Poses.lua
 - **Platzhalter ohne Upload** setzen denselben Look mit Bordmitteln um: `BillboardGui` mit runden/gedrehten
   `Frame`s in zwei Volltönen (helle Fläche vorne, Grau-Fläche leicht versetzt dahinter) als Wolken und Fetzen;
   flache Parts (SmoothPlastic, kein Neon) bzw. `Beam` ohne Textur als Stossflammen und Streifen; `ScreenGui`-Frames
-  als Speedlines und Bild-Akzente. Alle Platzhalter wachsen, zerfallen und verschwinden **im Pose-Takt**.
+  als Speedlines und Bild-Akzente. Alle Platzhalter wachsen, zerfallen und verschwinden **im Effekt-Takt** (`PoseClock`).
 
 ### Posen und Effekte pro Zustand
-Abkürzungen: T = Takt (1/`PoseRate` s, bei 12 → 0,083 s). „Alle“ = auch für andere Spieler sichtbar.
+Abkürzungen: T = Takt der Effekte (1/`PoseRate` s, bei 12 → 0,083 s) – gilt **nur** für Effekte. Posen-Dauern stehen
+in Sekunden; Posen-Wechsel sind immer weiche Übergänge (Stand 2026-12-19). „Alle“ = auch für andere Spieler sichtbar.
 
 | Zustand / Unterzustand | Posen (Kurzbeschreibung) | Effekte | Task |
 |---|---|---|---|
-| **Bodengang – Stehen** | Standpose, 2 Posen im Wechsel alle `IdleSwapTime` (leichtes Federn) | – | T-109 |
-| **Bodengang – Laufen** | 4 Posen pro Doppelschritt (Kontakt links, Durchgang, Kontakt rechts, Durchgang), Fortschritt nach gelaufener Strecke (`StrideLength`); bei 16 Studs/s 8 Wechsel/s | – | T-109 |
-| **Bodengang – Sprung** | Steigen (Beine angezogen) → Scheitel → Fallen (Arme hoch) | – | T-109 |
-| **Bodengang – Ausgleiten/Rutschen** (waagrecht > `SlideSpeedFactor` × Lauftempo) | Rutsch-Pose: Körper zurückgelehnt, ein Bein vorn, Arme zum Ausbalancieren | Staubspur am Boden (Fetzen alle 2 T) | T-112, T-119 |
-| **Flug – Schweben** | aufrecht, Beine leicht angewinkelt, Hände seitlich; 2 Posen im Wechsel alle `HoverSwapTime` | kleine Lagedüsen-Stösse abwechselnd linke Hand / rechter Fuss / rechte Hand / linker Fuss alle `HoverPulseInterval` | T-110, T-116 |
-| **Flug – Gleitflug** | Vorneigung in 3 Stufen nach Tempo (`LeanSteps`), Seitenneigung in Kurven (`MaxBankAngle`), Rückwärtsflug = Rücklage | Fussstösse in Flugrichtung nach hinten, `CruisePulseInterval` | T-110, T-116 |
-| **Flug – Steigen / Sinken** | Steigen: gestreckt, Beine nach unten; Sinken: Beine angezogen, Arme hoch | Steigen: Fussstösse nach unten `ClimbPulseInterval` | T-110, T-116 |
-| **Flug – Ausgleiten** (keine Eingabe, Tempo > 0) | Gleitflug-Pose, Neigung stuft sich mit dem Tempo zurück bis Schweben | keine Antriebsstösse (Antrieb „aus“) | T-110 |
+| **Bodengang – Stehen** | Standpose mit Atmen (Sinus zwischen Aus- und Einatem-Pose, Periode `Athletic.BreathPeriod`) und langsamer Gewichtsverlagerung; pro Charakter versetzte Phase | – | T-109, T-126 |
+| **Bodengang – Laufen** | stetige Phase 0..1 pro Doppelschritt (`StrideLength`), Pose = Interpolation zwischen Schlüsselposen (Kontakt, Tiefpunkt, Durchgang, Hochpunkt; Gegenseite gespiegelt); Hüft-Wippen, Arm-Gegenschwung, Vorneigung nach Tempo und Beschleunigung | – | T-109, T-126 |
+| **Bodengang – Sprung** | Mischung Steigen / Scheitel / Fallen nach Vertikaltempo (stufenlos) | – | T-109, T-126 |
+| **Bodengang – Ausgleiten/Rutschen** (waagrecht > `SlideSpeedFactor` × Lauftempo) | Rutsch-Pose: Körper zurückgelehnt, ein Bein vorn, Arme zum Ausbalancieren; weich ein- und ausgeblendet | Staubspur am Boden (Fetzen alle 2 T) | T-112, T-119 |
+| **Flug – Schweben** | aufrecht, Beine leicht angewinkelt, Hände seitlich; langsames Wiegen als Sinus (Periode `Flight.HoverPeriod`) | kleine Lagedüsen-Stösse abwechselnd linke Hand / rechter Fuss / rechte Hand / linker Fuss alle `HoverPulseInterval` | T-110, T-116 |
+| **Flug – Gleitflug** | Vorneigung stufenlos nach Tempo (Stützpunkte `LeanCurve`), Seitenneigung stufenlos nach Kurvenrate (`MaxBankAngle`), Rückwärtsflug = Rücklage | Fussstösse in Flugrichtung nach hinten, `CruisePulseInterval` | T-110, T-116 |
+| **Flug – Steigen / Sinken** | Steigen: gestreckt, Beine nach unten; Sinken: Beine angezogen, Arme hoch; gemischt nach Verhältnis vertikal/waagrecht | Steigen: Fussstösse nach unten `ClimbPulseInterval` | T-110, T-116 |
+| **Flug – Ausgleiten** (keine Eingabe, Tempo > 0) | Gleitflug-Pose, Neigung geht mit dem Tempo stetig zurück bis Schweben | keine Antriebsstösse (Antrieb „aus“) | T-110 |
 | **Flug – Schwung** (Überschuss ≥ `MomentumPoseExcess`) | gestreckte Pfeil-Pose waagrecht in Flugrichtung, ein Arm vorn | Tempo-Streifen (alle), Speedlines (eigener Bildschirm) | T-111, T-117, T-118 |
-| **Segelabstieg – Segeln** | Arme weit ausgebreitet, Körper leicht vorgeneigt, 2 Posen Wiegen; A/D: Seitenneigung | – (Antrieb aus) | T-111 |
+| **Segelabstieg – Segeln** | Arme weit ausgebreitet, Körper leicht vorgeneigt, langsames Wiegen als Sinus; A/D: Seitenneigung | – (Antrieb aus) | T-111 |
 | **Segelabstieg – Sturzflug** | Kopf voran entlang der Sturzbahn, Arme angelegt, Beine gestreckt | Tempo-Streifen ab Überschuss, Speedlines (eigener) | T-111, T-117, T-118 |
 | **Segelabstieg – Anbremsen** | aufgerichtet, Arme und Beine gespreizt | – | T-111 |
 
 ### Posen und Effekte pro Manöver und Übergang
-| Manöver / Übergang | Ablauf in Takten | Effekte | Task |
+Posen-Dauern in Sekunden (Stand 2026-12-19; die Werte entsprechen ungefähr den früheren Takten bei 12/s). Jede
+Manöver-Pose wird mit `Smoothing.ManeuverBlendIn` ein- und mit `Smoothing.ManeuverBlendOut` ausgeblendet.
+| Manöver / Übergang | Posen-Ablauf | Effekte | Task |
 |---|---|---|---|
-| **Abheben** (Doppeltipp) | 1 T Hocke (fällt in den Abheb-Sprung, keine Verzögerung) → Stoss-Pose (Beine gestreckt nach unten) bis Sprung-Ende → Schweben | grosser Antriebsstoss nach unten aus beiden Füssen; am Boden Staubring | T-110, T-116, T-119 |
-| **Einklappen** (Flug → Segelabstieg) | 2 T Übergangspose (Arme öffnen) → Segeln | – | T-111 |
+| **Abheben** (Doppeltipp) | kurze Hocke 0,08 s (fällt in den Abheb-Sprung, keine Verzögerung) → Stoss-Pose (Beine gestreckt nach unten) bis Sprung-Ende → Schweben | grosser Antriebsstoss nach unten aus beiden Füssen; am Boden Staubring | T-110, T-116, T-119 |
+| **Einklappen** (Flug → Segelabstieg) | Übergangspose (Arme öffnen) 0,17 s → Segeln | – | T-111 |
 | **Flug → Bodengang** (knapp über Boden) | Fallen-Pose bis Landung | – | T-110 |
-| **Auffangen** | 1 T „Fang“-Pose (Arme ruckartig aus) → Segeln | kleine Wolke an den Händen | T-111 |
-| **Ausklinken** | 1 T Smear nach oben → Flug-Pose passend zum Tempo | Antriebsstoss nach unten aus beiden Füssen | T-111, T-116 |
-| **Landung weich** (Aufprall < `HardLandSpeed`) | 2 T Stauch-Pose → Stehen/Laufen/Rutschen | Staub klein/mittel nach Aufprall-Tempo | T-109, T-112, T-119 |
-| **Landung hart** (Aufprall ≥ `HardLandSpeed`, z. B. aus Sturzflug) | Impact-Takt: tiefe Lande-Pose `ImpactHoldTicks` T gehalten → Rutschen | grosser Staubring + Impact-Burst (alle), Bild-Akzent (nur eigener) | T-112, T-119, T-121 |
-| **Schub** | 1 T Smear in Schubrichtung → Stoss-Pose (Körper gestreckt, Beine zurück) für die Schubdauer → Gleitflug | Stoss-Kette aus den Füssen: 3 Pulse (`BoostPulseTimes`), erster am grössten; Tempo-Streifen; Speedlines (eigener); FOV (T-013) | T-113, T-117, T-118 |
+| **Auffangen** | „Fang“-Pose (Arme schnell aus, mit Nachschwingen) 0,08 s → Segeln | kleine Wolke an den Händen | T-111 |
+| **Ausklinken** | Smear-Übergang nach oben → Flug-Pose passend zum Tempo | Antriebsstoss nach unten aus beiden Füssen | T-111, T-116 |
+| **Landung weich** (Aufprall < `HardLandSpeed`) | Einfedern: Lande-Feder (Knie, Hüfte, Rumpf, leichte Absenkung) nach Aufprall-Tempo, federt in Stehen/Laufen/Rutschen zurück | Staub klein/mittel nach Aufprall-Tempo | T-109, T-126, T-112, T-119 |
+| **Landung hart** (Aufprall ≥ `HardLandSpeed`, z. B. aus Sturzflug) | Impact-Halt: tiefe Lande-Pose `ImpactHoldSeconds` gehalten → weich ins Rutschen | grosser Staubring + Impact-Burst (alle), Bild-Akzent (nur eigener) | T-112, T-119, T-121 |
+| **Schub** | Smear-Übergang in Schubrichtung (`SmearSeconds`) → Stoss-Pose (Körper gestreckt, Beine zurück) für die Schubdauer → Gleitflug | Stoss-Kette aus den Füssen: 3 Pulse (`BoostPulseTimes`), erster am grössten; Tempo-Streifen; Speedlines (eigener); FOV (T-013) | T-113, T-117, T-118 |
 | **Schub am Boden / im Segelabstieg** | wie oben, aber Körper bleibt aufrechter (Boden: Sprint-Lehne) | Stoss-Kette waagrecht; am Boden zusätzlich Staub | T-113, T-117, T-119 |
-| **Haken** | 1 T Smear in Haken-Richtung (Gliedmassen gedehnt) → 2 T Abfang-Pose → zurück | Nachbild-Streifen entlang des Wegs (2 T), kurzer Gegenstoss aus Hand/Fuss der Gegenseite | T-113, T-117 |
-| **Vollbremsung** | Brems-Pose: aufgerichtet, Beine und Hände nach vorn, solange gebremst wird → Stillstand: 1 T Halt | Gegenstösse nach vorn aus Händen und Füssen, Wolken nach vorn | T-114, T-120 |
-| **Kehre** | 2 T Dreh-Smear (Körper verwunden) → Pose der neuen Richtung | halbkreisförmiger Bogen-Streifen (2 T) | T-114, T-120 |
+| **Haken** | Smear-Übergang in Haken-Richtung (Gliedmassen gedehnt) → Abfang-Pose 0,17 s → zurück | Nachbild-Streifen entlang des Wegs (2 T), kurzer Gegenstoss aus Hand/Fuss der Gegenseite | T-113, T-117 |
+| **Vollbremsung** | Brems-Pose: aufgerichtet, Beine und Hände nach vorn, solange gebremst wird → Stillstand: Halt-Pose 0,08 s | Gegenstösse nach vorn aus Händen und Füssen, Wolken nach vorn | T-114, T-120 |
+| **Kehre** | Dreh-Smear 0,17 s (Körper verwunden, Arme ziehen nach) → Pose der neuen Richtung | halbkreisförmiger Bogen-Streifen (2 T) | T-114, T-120 |
 
-**Übergangsregel:** Ein neues Manöver oder ein Zustandswechsel unterbricht jede laufende Pose sofort (harter Schnitt).
-Ein laufender Smear- oder Impact-Takt wird nur von einem neuen Smear/Impact unterbrochen. Effekte laufen nach einem
-Abbruch zu Ende, starten aber keine neuen Pulse.
+**Übergangsregel (Stand 2026-12-19):** Ein neues Manöver oder ein Zustandswechsel löst die laufende Pose **sofort ab**,
+aber nicht als harter Schnitt: Die neue Zielpose gilt ab demselben Frame, der Körper erreicht sie über die kurze
+Einblendzeit. Ein laufender Smear-Übergang oder Impact-Halt wird nur von einem neuen Smear/Impact abgelöst. Einziger
+harter Sprung: Teleport/Korrektur (T-012, `PosePlayer.Reset()`). Effekte laufen nach einem Abbruch zu Ende, starten
+aber keine neuen Pulse.
 
 ### Technik
 - **Prozedurale Posen:** Der Standard-`Animate`-Skript des Charakters wird abgeschaltet. Posen sind Daten
   (`Poses.luau`: Gelenkname → Drehung in Grad, optional Versatz in Studs) und werden über `Transform` am Gelenk (Motor6D oder AnimationConstraint)
-  gesetzt (jeden Frame die gehaltenen Werte schreiben, neu berechnen nur im Takt). Rumpf-Neigung über das
+  gesetzt. Seit T-126: **jedes Frame** neu berechnen und schreiben (Zielpose + Ebenen → Feder/Annäherung → `Transform`);
+  bis T-126 wurde nur im Takt neu berechnet. Rumpf-Neigung über das
   Wurzelgelenk. **Achtung:** `Transform` an `Root`/`Waist`/`Neck` verschiebt bei R15 Torso und Kopf, die standardmässig
   Masse haben und mit der Welt kollidieren – Kollisionsform und Schwerpunkt ändern sich also mit. Damit die Neigung
   rein optisch bleibt, macht **T-124** die sichtbaren Körperteile `Massless` und legt sie in eine eigene
@@ -564,8 +589,19 @@ Abbruch zu Ende, starten aber keine neuen Pulse.
   T-107 die Rumpf-Gelenke (`AnimationConfig.TorsoJointMaxAngle`, Übergangslösung). Kein Animation-Asset, kein Upload.
 - **Rig:** R15 (mehr Gelenke für klare Posen, siehe AV-1). Pose-Tabellen müssen mit unterschiedlichen Avatar-
   Proportionen funktionieren (nur Drehungen + kleine relative Versätze).
-- **Takt-Uhr:** eine gemeinsame Uhr (`src/client/Animation/PoseClock.luau`) für Posen und Effekte, damit alles im
-  selben Rhythmus springt.
+- **Takt-Uhr:** `src/client/Animation/PoseClock.luau` bleibt die gemeinsame Uhr für **Effekte** (VFX springen im Takt,
+  AV-11) und für die Abtastung in `MovementPresence`. Der Name `PoseRate` bleibt aus Kompatibilität, bedeutet aber ab
+  T-126 „Effekt- und Abtast-Takt“. Posen nutzen den Frame-Rückruf der Uhr (`OnFrame`, mit Priorität: Zustandslogik vor
+  PosePlayer).
+- **Flüssiges Posen-Modell (T-126):** Pro Gelenk eine Zielpose (Mischung aus Schlüsselposen + Ebenen), der gezeigte
+  Wert folgt ihr jedes Frame über eine **kritisch gedämpfte Feder** (bzw. exponentielle Annäherung) mit Zeitkonstanten
+  pro Ebene und Körpergruppe (`AnimationConfig.Smoothing`); Arme und Kopf dürfen leicht unterdämpft sein (Nachschwingen).
+  Bildrate-unabhängig: Bei 30, 60 und 144 FPS sieht dieselbe Bewegung gleich aus. One-Shots haben Ein-/Ausblendzeiten
+  in Sekunden. `Reset()` springt bewusst ohne Blende (Teleport).
+- **Athletik-Schicht (T-126):** prozedurale Ebene über den Schlüsselposen: Vorneigung nach Tempo und Beschleunigung,
+  Hüft-Wippen pro Schritt, Arm-Gegenschwung und Rumpf-Gegendrehung, Kopf-Stabilisierung, Atmen und Gewichtsverlagerung
+  im Stand. Begrenzt durch `TorsoJointMaxAngle` (bis T-124) und `TorsoJointMaxOffset` (nur kleine Absenkung des
+  Wurzelgelenks, siehe T-126).
 - **Ordner (Vorschlag, Patrick-Bereich):** `src/client/Animation/` (Posen), `src/client/Vfx/` (Effekte). Der
   Signal-Kanal liegt in bereits eigenen Ordnern: `src/client/Movement/MovementSignals.luau`,
   `src/server/Movement/MovementFxService.luau` (aus T-013, erweitert in T-108). `CLAUDE.md` wird dafür **nicht**
@@ -585,8 +621,10 @@ Physik des eigenen Charakters (Position, Drehung, Geschwindigkeit), weil der Spi
 
 **Entscheidung (mit der Plan-Freigabe, Patrick 2026-12-17): Hybrid aus B und C.**
 1. **Fortlaufende Werte aus der Physik (C):** Jeder Client berechnet für jeden Charakter selbst Tempo, Waagrecht-/
-   Vertikaltempo, Kurvenrate und Bodenkontakt (kurzer Raycast im Takt) aus der replizierten Bewegung. Daraus
+   Vertikaltempo, Kurvenrate und Bodenkontakt (kurzer Raycast) aus der replizierten Bewegung. Daraus
    kommen Neigung, Lauf-Zyklus, Tempo-Stufen und Effekt-Stärke. Kostet kein Netz und ist so aktuell wie die Bewegung.
+   Seit T-126 werden Tempo und Bodenkontakt im Nahbereich (`Lod.NearDistance`) jedes Frame abgetastet, weiter weg im
+   Takt; die flüssigen Posen fremder Spieler laufen damit genauso weich wie die eigenen, ohne zusätzliches Netz.
 2. **Zustand und Manöver als Signale (B) – über den vorhandenen Kanal aus T-013:** Der eigene Client meldet nur
    **Wechsel** über das bestehende Remote `MovementFxState` (Zustandswechsel inkl. Unterzustand Sturzflug/Anbremsen,
    Schub an/aus, Haken mit Richtung, Bremse an/aus, Kehre, Abheben, Einklappen, Ausklinken, Auffangen, Landung mit
@@ -651,9 +689,13 @@ und dürfen dabei nicht flackern (T-110).
   wichtige (Haken, Schub, Impact) verdrängen die ältesten.
 - **Qualitätsstufen** Hoch / Mittel / Niedrig, automatisch aus der Roblox-Grafikqualität; Touch-Geräte starten auf
   „Niedrig“ (AV-5). Alle Effekt-Instanzen kommen aus einem Pool (kein `Instance.new` pro Puls).
-- **Distanz-LOD:** Posen anderer Spieler voll im Takt bis `FullRateDistance`, halber Takt bis `HalfRateDistance`,
-  darüber nur Grundpose pro Zustand. Effekte anderer nur bis `EffectsMaxDistance`, ab `ReducedDistance` mit weniger Fetzen.
-  Spieler ausserhalb des Kamerabilds: keine neuen Effekte, Pose nur bei Zustandswechsel.
+- **Distanz-LOD Posen (Stand 2026-12-19, T-126):** Posen anderer Spieler jedes Frame bis `Lod.NearDistance`
+  (= bisher `FullRateDistance`, 120 Studs), mit `Lod.MidRate` (30/s) bis `Lod.MidDistance` (= bisher
+  `HalfRateDistance`, 250 Studs), darüber und ausserhalb des Kamerabilds mit `Lod.FarRate` (10/s) und ohne
+  Athletik-Schicht. Auch mit niedrigerer Rate bleibt die Feder aktiv (kein Einfrieren, nur gröbere Schritte, die auf
+  Distanz nicht auffallen). Budget: `PoseBudgetMs` pro Frame für alle Posen zusammen.
+- **Distanz-LOD Effekte:** Effekte anderer nur bis `EffectsMaxDistance`, ab `ReducedDistance` mit weniger Fetzen.
+  Spieler ausserhalb des Kamerabilds: keine neuen Effekte.
 - **Lesbarkeit im Kampf:**
   - Effekte dürfen Gegner nicht verdecken: maximale Grösse `MaxEffectSize` Studs, keine Effekte zwischen Kamera und
     eigenem Charakter (eigene Antriebsstösse zeigen nach hinten/unten und sind halbtransparent, wenn die Kamera
@@ -673,18 +715,37 @@ und dürfen dabei nicht flackern (T-110).
 `src/shared/Data/AnimationConfig.luau`
 | Wert | Start | Bemerkung |
 |---|---|---|
-| `PoseRate` | 12 Posen/s | Kern des Choppy-Looks; 8–24 testen |
-| `InbetweenCount` / `BigChangeAngle` | 0 / 60° | Zwischenpose nur bei grossem Wechsel (dann 1) |
-| `SmearHoldTicks` / `SmearStretch` | 1 T / 0,6 Studs Versatz in Bewegungsrichtung | |
-| `ImpactHoldTicks` | 2 T | |
-| `IdleSwapTime` / `HoverSwapTime` | 0,5 s / 0,4 s | |
-| `StrideLength` | 8 Studs pro Lauf-Zyklus (bei 16 Studs/s = 2 Zyklen/s) | |
-| `LeanSteps` | 0° / 35° / 70° bei < 20 / < 45 / ≥ 45 Studs/s (× Tempo-Multiplikator) | Vorneigung im Flug |
-| `MaxBankAngle` | 35° | Seitenneigung in Kurven |
+| `PoseRate` | 12 /s | seit T-126 nur noch Effekt- und Abtast-Takt (`PoseClock`), nicht mehr für Posen |
+| ~~`InbetweenCount` / `BigChangeAngle` / `InbetweenFactor`~~ | – | entfallen mit T-126 (Übergänge sind immer weich) |
+| `Smoothing.Groups` (Feder: Frequenz / Dämpfung) | Beine 7 Hz / 1,0; Rumpf 5 Hz / 1,0; Arme 4,5 Hz / 0,7; Kopf 3,5 Hz / 0,8 | Dämpfung < 1 = leichtes Nachschwingen (T-126) |
+| `Smoothing.StateBlend` / `AirBlend` | 0,15 s / 0,06 s | Mischzeit bei Zustandswechsel bzw. Boden ↔ Luft |
+| `Smoothing.OneShotBlendIn` / `OneShotBlendOut` | 0,06 s / 0,15 s | Standard für One-Shots |
+| `Smoothing.ManeuverBlendIn` / `ManeuverBlendOut` | 0,04 s / 0,12 s | Manöver-Posen (T-113/T-114) |
+| `Debug.MaxJointStepDeg` / `Debug.TransitionStepDeg` | 12° / 20° pro Frame bei 60 FPS | Prüfwerte (Debug-Overlay), kein Begrenzer |
+| `Ground.AirDelay` | 0,05 s | erst so lange ohne Bodenkontakt gilt „in der Luft“ (Entprellung an Kanten/Rampen) |
+| `SmearSeconds` / `SmearStretch` / `SmearOvershoot` | 0,06 s / 0,6 Studs Versatz in Bewegungsrichtung / 15 % über das Ziel | ersetzt `SmearHoldTicks` |
+| `ImpactHoldSeconds` | 0,17 s | ersetzt `ImpactHoldTicks` |
+| `TorsoJointMaxOffset` | `Root` 0,4 Studs (nur senkrecht), `Waist`/`Neck` 0 | Absenkung beim Einfedern/Hüft-Wippen, bis T-124 |
+| `StrideLength` | 8 Studs pro Doppelschritt (bei 16 Studs/s = 2 Doppelschritte/s) | Phase 0..1 |
+| `Ground.MaxStrideRate` | 2,5 Doppelschritte/s | ersetzt `Ground.MaxCycleRate` (10 Posen/s) |
+| `Ground.RunFullSpeed` | 8 Studs/s | darunter wird zwischen Stand und Lauf gemischt |
+| `Ground.JumpBlendSpeed` | 25 Studs/s | Vertikaltempo, ab dem Steigen bzw. Fallen voll gilt (0 = Scheitel) |
+| `Ground.Land` (Frequenz / Dämpfung / `FullSpeed` / `RootDrop`) | 4 Hz / 0,5 / 60 Studs/s / 0,35 Studs | Lande-Feder (Einfedern) |
+| `Athletic.BreathPeriod` / `BreathWaistDeg` / `BreathShoulderDeg` | 3,5 s / 2° / 2° | Atmen im Stand |
+| `Athletic.WeightShiftPeriod` / `WeightShiftRootRollDeg` | 7 s / 2° | Gewichtsverlagerung im Stand |
+| `Athletic.RunLeanDeg` | 8° bei `Walk.Speed` | Vorneigung nach Tempo |
+| `Athletic.AccelLeanDegPerStudsPerS2` / `AccelLeanMaxDeg` / `AccelSmoothTime` | 0,12 / 12° / 0,12 s | Vorneigung nach Beschleunigung (negativ = Rücklage) |
+| `Athletic.HipBobStuds` / `HipRollDeg` / `TorsoTwistDeg` | 0,15 Studs / 4° / 8° | Hüft-Wippen, Hüft-Kippen, Rumpf-Gegendrehung |
+| `Athletic.ArmSwingScaleMin` | 0,5 (bei `RunFullSpeed`) → 1,0 (bei `Walk.Speed`) | Arm-Gegenschwung nach Tempo |
+| `Athletic.HeadStabilize` | 0,7 | Anteil der Rumpf-Neigung/-Rolle, den der Hals ausgleicht |
+| `Lod.NearDistance` / `MidDistance` / `MidRate` / `FarRate` | 120 / 250 Studs / 30 /s / 10 /s | Posen-LOD (ersetzt `FullRateDistance` / `HalfRateDistance`) |
+| `PoseBudgetMs` | 0,6 ms pro Frame (alle Charaktere) | Teil von `PerfBudgetMs` |
+| `Flight.HoverPeriod` (statt `HoverSwapTime`) | 2,0 s | Wiegen im Schweben/Segeln (T-110/T-111) |
+| `LeanCurve` (statt `LeanSteps`) | 0° / 35° / 70° bei ≤ 5 / 30 / ≥ 50 Studs/s, linear dazwischen (× Tempo-Multiplikator) | Vorneigung im Flug (T-110) |
+| `MaxBankAngle` | 35°, stufenlos bis `Flight.BankFullTurnRate` 2,0 rad/s | Seitenneigung in Kurven |
 | `MomentumPoseExcess` | 10 Studs/s Überschuss (× Tempo-Multiplikator) | ab hier Pfeil-Pose |
 | `SlideSpeedFactor` | 1,5 × `Walk.Speed` (= 24 Studs/s; mit skaliertem `Walk.Speed`) | ab hier Rutsch-Pose |
 | `HardLandSpeed` | 70 Studs/s Aufprall-Tempo (absolut) | normaler Sprung (≈ 53) bleibt weich, Sturzflug (100) ist hart |
-| `FullRateDistance` / `HalfRateDistance` | 120 / 250 Studs | Pose-LOD |
 | `FlightConfig.Effects.Net.BucketSize` / `RefillPerSecond` | 12 / 10 pro Spieler (bisher 6 / 4 aus T-013) | Server-Rate-Limit des Kanals (T-108) |
 | `FlightConfig.Attributes.FxState` | `"FxState"` | Server-Attribut am Charakter (ersetzt das geplante `AnimState`) |
 
@@ -735,11 +796,12 @@ eines Menschen (Studio-Einstellung bzw. `CLAUDE.md`).
       schnell hintereinander hart landet, sieht wegen `ImpactMinInterval` höchstens alle 0,6 s einen Akzent.
 - [ ] **AV-5 Qualität auf Mobile.** *Vorschlag:* Touch-Geräte starten auf „Niedrig“ (halbe Effekte, 10 Speedlines).
       Beispiel: Auf einem Handy siehst du beim Schub 1 statt 3 Pulse an weiter entfernten Gegnern.
-- [ ] **AV-6 Pose-Takt für andere Spieler.** *Vorschlag:* gleicher Takt (12/s) für alle, alle springen gleichzeitig.
-      Alternative: pro Charakter leicht versetzt, wirkt lebendiger, aber unruhiger. Beispiel: Vier schwebende
-      Gegner wippen entweder alle exakt gleichzeitig oder versetzt.
-- [ ] **AV-7 Laufen getaktet?** *Vorschlag:* ja, auch der Lauf-Zyklus springt im Takt. Alternative: Bodengang flüssig,
-      nur Flug getaktet. Beispiel: Beim Laufen mit 16 Studs/s wechseln die Beine 8-mal pro Sekunde die Pose statt gleitend.
+- [x] **AV-6 Pose-Takt für andere Spieler.** Für **Posen** erledigt durch die Entscheidung vom 2026-12-19 (Posen
+      flüssig, kein Takt): Atmen und Wiegen laufen pro Charakter mit versetzter Phase, damit vier schwebende Gegner nicht
+      im Gleichschritt wippen. Für Effekte gilt weiter ein gemeinsamer Takt, siehe AV-11.
+- [x] **AV-7 Laufen getaktet?** **Entschieden (Patrick, 2026-12-19): nein.** Alle Körper-Posen sind flüssig, Bodengang
+      und Flug. Grund: Im ersten Playtest wirkten die getakteten Posen wie eine stockende Bildrate statt wie ein Stil.
+      Umsetzung T-126.
 - [ ] **AV-8 Ownership neuer Ordner.** `src/client/Animation/` und `src/client/Vfx/` als Patrick-Bereich in `CLAUDE.md`
       eintragen (macht ein Mensch). Der Signal-Kanal liegt in den bestehenden Patrick-Ordnern `src/client/Movement/`
       und `src/server/Movement/` (der früher geplante `MovementSignalRelay` entfällt).
@@ -751,6 +813,20 @@ eines Menschen (Studio-Einstellung bzw. `CLAUDE.md`).
       unverändert lassen (sonst verschieben sich Standhöhe und Abheb-/Lande-Werte). Falls es im Playtest stört: eine
       unsichtbare, gewichtslose Kollisionsbox fest am HRP (dreht sich nicht mit der Pose). Beispiel: Unter einem
       Überhang mit 5 Studs lichter Höhe passt der Spieler durch, sein Kopf schneidet aber evtl. kurz in die Decke.
+- [ ] **AV-11 Effekte weiter getaktet?** (neu 2026-12-19, nach der Entscheidung „Posen flüssig“) Die Entscheidung vom
+      2026-12-19 betrifft nur Körper-Posen. Offen ist, ob die Effekte (Briefs A-101–A-105, Tasks T-115–T-121, T-123)
+      gezeichnet und Pose zu Pose im Takt (12/s) bleiben oder ebenfalls flüssiger werden. *Vorschlag des Planners:*
+      vorerst getaktet lassen, wie in den Tasks geplant, und nach T-116/T-117 im Playtest mit flüssigen Körpern
+      vergleichen; der Wechsel ist dann nur ein Config-Wert (`PoseRate` bzw. ein eigener Effekt-Takt). Alternative:
+      Effekte ab sofort flüssig (weiches Wachsen und Ausblenden), dann ändern sich Brief-Vorgaben („kein weiches
+      Ausblenden“, Flipbook im Takt) und die Kriterien „VFX-Updates/s 12 ±1“. Beispiel: Ein Schub-Stoss wächst entweder
+      in 3–4 sichtbaren Sprüngen (gezeichneter Look, Kontrast zum weichen Körper) oder gleitend.
+- [ ] **AV-12 Rumpf-Absenkung vor T-124.** T-126 senkt beim Einfedern und Hüft-Wippen das Wurzelgelenk um bis zu
+      0,4 Studs (`TorsoJointMaxOffset`). Bisher galt bis T-124 „kein Versatz an Rumpf-Gelenken“ (T-107, K6). *Vorschlag:*
+      erlauben, weil 0,4 Studs weit unter dem Abstand Unterkörper–Boden (≈ 2 Studs) liegen; T-126 prüft im Playtest,
+      dass die Standhöhe des HumanoidRootPart gleich bleibt. Alternative: Wert 0 bis T-124, dann federt nur über Knie und
+      Hüfte (sieht weniger nach Gewicht aus). Beispiel: Bei einer Sprung-Landung sinkt der Oberkörper kurz sichtbar ab
+      und federt zurück, die Füsse bleiben auf dem Boden.
 
 ## Kristall-Modus
 Arbeitsname des Modus: **Kristallhatz**. Eigene Begriffe:

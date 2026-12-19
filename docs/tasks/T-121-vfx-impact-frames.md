@@ -5,6 +5,9 @@
 - **Branch:** feature/T-121-vfx-impact-frames
 - **Abhängig von:** T-115 (Bildschirm-Ebene), T-112 (harte Landung + Impact-Pose; bringt T-108/T-012 mit), T-119
   (grosser Staubring). T-009/T-010 (Touch, Querformat) sind gemerged.
+  *Hinweis 2026-12-19 (T-126):* Die Impact-Pose ist jetzt ein „Impact-Halt“ in Sekunden (`ImpactHoldSeconds` 0,17 s,
+  T-112), nicht mehr in Takten. Burst und Bild-Akzent bleiben in Effekt-Takten (GDD AV-11); sie müssen nicht
+  taktgenau mit der Pose enden, sollen aber im selben Frame wie das `Land`-Ereignis starten.
 - **GDD-Abschnitt:** docs/design/GDD.md#stilregeln-in-eigenen-worten
 
 ## Ziel

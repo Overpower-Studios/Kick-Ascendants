@@ -3,7 +3,8 @@
 - **Status:** Brief fertig – Start erst nach Bestätigung der Teamfarben (GDD F8, STYLE.md-Vorschlag „Smear“)
 - **Verwendet in:** T-117 (Haken-Nachbild), T-120 (Kehre-Bogen); eingebaut in T-123. Ersetzt den Teil „Hakenstoss“
   aus A-001.
-- **Stil-Rahmen:** `docs/design/STYLE.md` und GDD „Movement-Animation & VFX“, Stilregeln (Smear-Takt)
+- **Stil-Rahmen:** `docs/design/STYLE.md` und GDD „Movement-Animation & VFX“, Stilregeln (Smear-Übergang, früher „Smear-Takt“; der Effekt selbst bleibt
+  gezeichnet und im Takt, offen in GDD AV-11)
 
 ## Spielfunktion
 1. **Haken-Nachbild:** Eine Figur weicht blitzschnell zur Seite (oder nach vorn/hinten/oben/unten) aus. Für zwei
