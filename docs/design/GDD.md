@@ -1324,7 +1324,9 @@ Die Tasks T-040 bis T-045 setzen jeweils den **Vorschlag** um. Alle Werte sind D
       Die Minimap wird für Team B um 180° gedreht (T-030) und zeigt deshalb bei Spiegelung die Hochbahn unten, bei
       Drehsymmetrie für beide oben. Nach dem ersten Playtest neu bewerten. Ein Umbau wäre eine kleine Erweiterung
       im Builder.
-- [ ] **M3 – Abgrund oder Boden.** *Vorschlag:* Unten offen. Wer unter die Absturzgrenze fällt, wird
+- [x] **M3 – Abgrund oder Boden.** **Entschieden (Patrick, 2026-12-17): Vorschlag angenommen – unten offen,
+      `ArenaConfig.MinHeight` = 0** (Absturz von der Hortinsel ≈ 6 s; Sicherheitsboden bleibt, bis T-045 ihn
+      abschaltet). *Vorschlag war:* Unten offen. Wer unter die Absturzgrenze fällt, wird
       zurückgesetzt (F17/F32), das passt zu schwebenden Inseln und macht Ränder spannend. Bis T-012 und T-033
       gemerged sind, fängt ein Sicherheitsboden auf Y 20 auf (`SafetyFloor.Enabled`, T-045 schaltet ihn ab).
       Folgefrage an Patrick: Mit `ArenaConfig.MinHeight` = −50 (T-012) dauert ein Absturz von der Hortinsel ohne
@@ -1347,7 +1349,8 @@ Die Tasks T-040 bis T-045 setzen jeweils den **Vorschlag** um. Alle Werte sind D
       (Insel, Pfeiler, Windtor, Leuchtfeuer, Mittelstück). Die Modus-Objekte (Spawn, Hort, Fundorte) bilden eine
       eigene Datenschicht. Für weitere Modi bauen wir jetzt **nichts** vor. *Alternative:* sofort ein
       allgemeines Modus-Objekt-System (zu früh, kein zweiter Modus geplant).
-- [ ] **M7 – Wirkt Deckung auf das Lock-on? (Patrick, Kampf-Feature).** *Vorschlag:* Ja. Aufschalten nur bei freier
+- [x] **M7 – Wirkt Deckung auf das Lock-on? (Patrick, Kampf-Feature).** **Entschieden (Patrick, 2026-12-17):
+      Vorschlag angenommen** – umgesetzt im Kampf-Feature (Lock-on). *Vorschlag war:* Ja. Aufschalten nur bei freier
       Sichtlinie (Raycast nur gegen Teile mit Tag `ArenaSolid`). Ein bestehender Lock hält hinter Deckung noch
       1,0 s und bricht dann. Dadurch haben Pfeiler, Inseln und Achsturm eine Funktion im Kampf. Die Arena liefert
       den Tag ab T-040; ohne Entscheidung bleibt er ungenutzt. *Alternative:* Deckung bricht nur die Sicht, nicht
