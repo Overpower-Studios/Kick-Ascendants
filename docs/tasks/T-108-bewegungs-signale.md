@@ -1,6 +1,6 @@
 # T-108: Bewegungs-Signale für andere Spieler (Ausbau des Effekt-Kanals aus T-013)
 
-- **Status:** review (Umsetzung 2026-12-19, statisch geprüft, Playtest steht aus)
+- **Status:** in-arbeit (Review Runde 1 am 2026-12-19: Änderungen nötig, siehe Review)
 - **Owner:** Patrick
 - **Branch:** feature/T-108-bewegungs-signale
 - **Abhängig von:** T-107 (PosePlayer); **T-012 (PR #65, offen)** – Pflicht für den Teleport-Teil
@@ -189,3 +189,93 @@ Alle 17 Kriterien: **nicht im Playtest geprüft** (kein Studio-MCP in dieser Sit
 
 ## Review
 <!-- reviewer -->
+
+## Review (2026-12-19, Runde 1)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft: `git diff $(git merge-tree --write-tree origin/main origin/feature/T-107-pose-grundgeruest) HEAD` (nur T-108-Inhalte),
+statisch gegen Task, GDD „Replikation – wie andere Spieler die Animation sehen“ und CLAUDE.md. `rojo build` läuft durch.
+Kein Studio-MCP in dieser Runde (Vorgabe), kein `luau-analyze` verfügbar → alle Kriterien nur statisch bewertet.
+
+### Akzeptanzkriterien
+| # | Kriterium | Ergebnis |
+|---|---|---|
+| 1 | Abheben → B sieht `Flight` ≤ 0,5 s, `FxState` auf Server und B | nicht prüfbar (Playtest); statisch plausibel: `MovementState.OnChanged` → `report` → `FxState` → `GetAttributeChangedSignal` |
+| 2 | Zurück zu `Ground` ≤ 0,5 s | nicht prüfbar; statisch plausibel (gleicher Weg) |
+| 3 | Spätbeitritt: sofort `Flight` + Schub-Platzhalter, kein altes Ereignis | nicht prüfbar; statisch plausibel (`readRemote` liest Zustand/Schalter beim Anhängen, Ereignisse nur per Changed-Signal) |
+| 4 | Tempo ±5 zum Overlay, `grounded` nur am Boden | nicht prüfbar; statisch plausibel (`AssemblyLinearVelocity`, Strahl `HipHeight + Size.Y/2 + GroundProbeLength`, Kontakt ≤ `GroundContactDistance`) |
+| 5 | Burst: ≤ 22 in der ersten s, danach ≤ 10/s, genau ein `warn` | nicht prüfbar; statisch plausibel (Bucket 12/10, `warnDropped` max. 1 pro 60 s, nur Studio). Hinweis: nur „genau ein warn“, wenn in den 60 s davor nicht schon Schritt 6 gelaufen ist |
+| 6 | Ungültige Meldungen verworfen, kein Error, Attribute unverändert | nicht prüfbar; statisch erfüllt (Typ-, Art-, Payload-, NaN/inf-, Längen- und Bereichsprüfung vor jedem `SetAttribute`) |
+| 7 | Eigener Client ohne Netz-Daten | statisch erfüllt (`MovementState.OnChanged` → `setState` lokal; Presence liest lokal `MovementState`/`FlightController`) |
+| 8 | 5× Tod/Respawn: genau ein PosePlayer, Billboard folgt | nicht prüfbar; statisch plausibel (`attach` ruft zuerst `detach`, Cleanup über `OnAttach`, `alive`-Prüfungen nach jedem Yield) |
+| 9 | Tod im Schub → `FxBoosting` ≤ 0,2 s false | statisch erfüllt (`Humanoid.Died` setzt sofort false, Generationen ungültig) |
+| 10 | T-013-Prüfanleitung unverändert | nicht prüfbar; statisch plausibel (Platzhalter schalten über `Observe`, Dash-Ende lokal über `IsDashing`, fremd über `Dash.Duration`) |
+| 11 | Fehlerhafter Beobachter bricht nichts ab | statisch erfüllt (`report` vor `notify`, jeder Beobachter in eigenem `task.spawn`) |
+| 12 | Spät-Beobachter bekommt `Boost, true` sofort | statisch erfüllt (Nachspielen in `Observe`) |
+| 13 | Teleport: lokal `Teleport`, B `Teleport` dann `Ground`, kein `Land`, keine Tempo-Spitze | nicht prüfbar; statisch plausibel (`ServerTeleport.Teleported` → `FxTeleportAt`; lokal `OnCorrection`-Rückrufe laufen vor `setState("Ground")`; Server nullt die Geschwindigkeit) |
+| 14 | Multiplikator (T-014) | nicht prüfbar (T-014 nicht auf main), korrekt als übersprungen vermerkt; Default 1 |
+| 15 | Netz-Last ≤ 3 Meldungen/s im Mittel | nicht prüfbar; statisch plausibel (nur Wechsel werden gemeldet) |
+| 16 | Kein Remote `MovementSignal` | statisch erfüllt (Remotes.luau nur Kopfkommentar geändert) |
+| 17 | Keine Errors/Warnings | nicht prüfbar |
+
+Zusätzliche Prüfpunkte:
+- **Server-Sicherheit `MovementFxService`:** gut. `kind`/`active` typgeprüft, Art aus `Net.Kinds`, `payload` nil oder Tabelle,
+  `dir` Vector3 mit endlichen Komponenten und Länge ≤ 1,01, `speed` endlich in 0..150×1,25. Ungültige Meldungen kosten kein
+  Token und keine Schreibarbeit. Rate-Limit pro Spieler, Bucket bei `PlayerRemoving` gelöscht; `task.delay`-Rückstellungen
+  prüfen Generation und `character.Parent`. Keine Rückwirkung auf Gameplay. Zeitstempel ausschliesslich
+  `workspace:GetServerTimeNow()` auf dem Server. Teleport kann der Client nicht melden. „Aus“ bei totem Charakter erlaubt.
+- **Attribut-Last:** pro angenommener Meldung 1–2 `SetAttribute` (+1 Debug-Zähler nur in Studio). Obergrenze durch den
+  Bucket ≈ 10 Meldungen/s → ≤ 20 Attribut-Änderungen/s pro Spieler, bei 8 Spielern ≤ 160/s im Missbrauchsfall, im Normalbetrieb
+  wenige pro Sekunde. Unkritisch.
+- **Reihenfolge:** `FxDashDir`/`FxLandSpeed` werden vor dem Zeitstempel gesetzt und im Changed-Handler des Zeitstempels gelesen – ok.
+  `notify` per `task.spawn` hält die Reihenfolge, solange Beobachter nicht yielden (siehe klein 4).
+- **Leaks:** Spieler-Verbindungen bei `PlayerRemoving` getrennt, Charakter-Verbindungen bei `CharacterRemoving`/neuem Charakter,
+  Presence-Records und PosePlayer über den `OnAttach`-Cleanup, FlightEffects mit schwachen Schlüsseln und Cleanup. Keine Leaks gefunden.
+- **Raycasts:** ein Strahl pro verfolgtem Charakter pro Pose-Takt (nicht pro Frame) – bei 8 Spielern vernachlässigbar.
+- **PosePlayer für Fremde nur bei `PosesEnabled`:** erfüllt (`setupPosePlayer` kehrt sonst sofort zurück).
+- **PresenceDebug.luau:** Scope ok – der Task verlangt Billboard, Burst-Taste und Testhilfen; nur Studio (`Debug.Enabled` und `ShowOverlay`
+  beide `RunService:IsStudio()`), Tasten kollidieren nicht mit vorhandenen Debug-Tasten.
+- **FlightEffects/T-013:** Kanal sauber herausgelöst, keine verbliebenen Aufrufer von `FlightEffects.Observe/IsActive`;
+  HumanoidRootPart wird per `ChildAdded` abgewartet (Mangel 7 aus T-013).
+- **IP:** keine Original-Namen oder -Inhalte.
+- **Ownership:** nur Patrick-Bereiche und shared (im PR erwähnen: `Remotes.luau`, `FlightConfig`, `AnimationConfig`, `InputConfig`).
+
+### Mängel (nach Schwere)
+**kritisch**
+- keine
+
+**wichtig**
+1. `src/client/Movement/MovementSignals.luau:330-343` – Haken-Richtung `dir` ist falsch. `Dash.Trigger` setzt `IsDashing` direkt nach
+   `FlightController.SetSpeedOverride` (Dash.luau:262); der Override schreibt `session.currentVelocity` aber erst im nächsten
+   Physik-Schritt (FlightController.luau:318). `GetVelocity()` liefert im Handler also das Tempo **vor** dem Haken: bei einem
+   Seiten-/Rückwärtshaken die alte Flugrichtung statt der Hakenrichtung. Im Bodengang (`triggerGround`, GroundMovement) ist die
+   Flug-Session inaktiv und `currentVelocity` = 0 → `dir` fehlt ganz. Damit erfüllt `FxDashDir` die Vorgabe „payload.dir =
+   Haken-Richtung“ nicht, und T-113 würde auf falschen Daten aufbauen.
+   **Lösung:** Dash.luau (Patrick-Bereich, Movement) merkt sich die gewählte Richtung vor `setDashing(true)` (`direction` aus
+   `triggerFlight`, `dashVelocity.Unit` aus `triggerDescent`, `direction` aus `triggerGround`) und stellt sie über
+   `Dash.GetLastDirection(): Vector3` bereit; `MovementSignals` liest diese statt `FlightController.GetVelocity()`. Dash.luau in
+   „Betroffene Dateien“ nachtragen. (Alternative ohne Dash-Änderung: Richtung erst nach dem nächsten `PostSimulation` aus
+   `AssemblyLinearVelocity` lesen – schlechter, weil verzögert und durch Schwung verfälscht.)
+
+**klein**
+2. `src/client/Animation/PresenceDebug.luau:75` – Burst sendet `EventKinds[2]` („Takeoff“) per Listen-Index; bei Umsortieren der Liste
+   ändert sich die Testart still. Benannte Konstante in `AnimationConfig.Debug` (z. B. `SignalBurstKind = "Takeoff"`).
+3. `src/client/Animation/PresenceDebug.luau:115, 184` – Magic Numbers `task.delay(1, …)` (Abmelden des Spät-Beobachters) und `0.1` s
+   (Billboard-Takt), dazu Farbe/Transparenz 0,5 inline. In `AnimationConfig.Debug` verschieben.
+4. `src/client/Movement/MovementSignals.luau:78-81` – Jede Benachrichtigung läuft in eigenem `task.spawn`. Yieldet ein Beobachter,
+   kann er die nächste Meldung (z. B. `Flight,false` → `Descent,true`) vor dem Ende der vorigen bearbeiten. In der API-Doku
+   festhalten „Beobachter dürfen nicht yielden“ (oder Reihenfolge nur bis zum ersten Yield garantiert).
+5. `src/client/Animation/MovementPresence.luau:122-129` – Filterliste wird pro Charakter und Takt neu gebaut (O(n²)); einmal pro
+   `tick()` bauen reicht.
+6. `src/client/Animation/MovementPresence.luau:303` – `PoseClock.OnTick` ist jetzt immer angemeldet; die PoseClock-Verbindung läuft
+   dadurch auch bei `PosesEnabled = false` dauerhaft. Kosten minimal, aber im Kommentar vermerken (bzw. bewusst so lassen).
+7. `src/client/Movement/MovementSignals.luau:241-251` – Beim Respawn meldet `readLocal` den Zustand, und `MovementState.OnChanged`
+   meldet einen Wechsel nach `Ground` ggf. zusätzlich → doppelte Meldung (verbraucht nur ein Token, harmlos). Optional über den
+   zuletzt gemeldeten Zustand entdoppeln.
+8. `src/client/Movement/FlightEffects.luau:89-114` – Verschwindet der HumanoidRootPart (Streaming nicht-atomar) und taucht wieder auf,
+   werden die Platzhalter nicht neu angelegt (Warte-Verbindung ist nach dem ersten Treffer getrennt). Betrifft nur nicht-atomares
+   Character-Streaming und fällt mit T-117 weg – nur notieren.
+
+### Für Runde 2
+- Mangel 1 beheben; 2–3 gern mit erledigen, 4–8 optional.
+- Danach Playtest nach Prüfanleitung (mind. Schritte 1, 3, 5, 6, 8, 9, 10, 13) durch einen Menschen oder per Studio-MCP vor dem Merge.
