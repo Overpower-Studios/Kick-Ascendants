@@ -1,6 +1,6 @@
 # A-102: Comic-Wolken (Rauch, Staub, Stosswolken – Flipbook-Texturen)
 
-- **Status:** Brief fertig – Start erst nach Bestätigung der Palette (GDD F8, STYLE.md-Vorschlag „Neutral“)
+- **Status:** bereit für asset-designer (2026-12-17). Stil, Farben und Thema: `docs/design/STYLE.md` (entschieden).
 - **Verwendet in:** T-115 (Baustein „Puff“), T-116 (kleine Wolke beim Abheben), T-119 (Staub bei Landung, Rutschen,
   Boden-Schub), T-120 (Brems-Wolken); eingebaut in T-123.
 - **Stil-Rahmen:** `docs/design/STYLE.md` (Effekt-Palette „Neutral“) und GDD „Movement-Animation & VFX“, Stilregeln
@@ -37,9 +37,14 @@ Vier Varianten:
 ## Unser Name
 „Comic-Wolke“; Assetnamen `CloudPuff`, `CloudBlast`, `CloudDustRing`, `CloudFragments`.
 
+## Farben und Thema (entschieden 2026-12-17)
+- Effekt-Palette „Neutral“ in STYLE.md gilt: `#FFFFFF`, `#C9CED6`, `#8A909C`. Flach und gezackt (STYLE.md S10).
+
+**Prompt-Ergänzung** (direkt nach dem Stil-Prompt aus STYLE.md, hat Vorrang, siehe STYLE.md S8): `flat 2D effect sprite sheet, straight front view, transparent background instead of grey, no ink outline unless this brief asks for one, no three-quarter view`.
+
 ## Technische Vorgaben
 - Farben: Hauptfläche `#FFFFFF`, Schattenfläche `#C9CED6`, kleinste Fetzen/Rand im Schatten `#8A909C`
-  (STYLE.md-Vorschlag). Werden im Spiel **nicht** eingefärbt.
+  (STYLE.md). Werden im Spiel **nicht** eingefärbt.
 - Flipbook-Raster: **2 × 2 (4 Bilder)**, 512 × 512 px (Bild 256 × 256); `CloudBlast` 1024 × 1024 px (Bild 512 × 512),
   Ausblasrichtung im Bild nach **rechts**, Ursprung am linken Bildrand mittig. `CloudFragments`: 2 × 2 Standbilder,
   512 × 512.
@@ -47,3 +52,11 @@ Vier Varianten:
 - Grösse im Spiel: Puff 1,5–3 Studs, Stosswolke 3–6 Studs lang, Staubring-Segment ca. 1,5 Studs, Fetzen 0,5–1 Stud.
 - Ablage: `assets/pending/A-102/` mit Notiz und Vorschau vor hellblauem Himmel-Ton und vor dunkelgrauem Boden-Ton.
 - Kein Upload zu Roblox (macht ein Mensch nach ip-checker-Prüfung und Freigabe).
+
+## Prüfliste (aus `docs/design/STYLE.md`)
+- [ ] Silhouette als schwarze Fläche eindeutig?
+- [ ] Nur zwei Tonstufen pro Farbe, harte Kante?
+- [ ] Farb-Hierarchie eingehalten (Umgebung leiser als Team- und Kristallfarbe)?
+- [ ] Auf Handy-Grösse in Bewegung lesbar?
+- [ ] Keine Schrift, Logos, Symbole mit Bedeutung?
+- [ ] Kein Glühen, Neon, Verlauf?

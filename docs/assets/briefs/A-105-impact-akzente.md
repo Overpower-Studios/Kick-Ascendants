@@ -1,6 +1,6 @@
 # A-105: Impact-Burst und Bild-Akzente (Halftone, Tusche-Striche)
 
-- **Status:** Brief fertig – Start erst nach Bestätigung der Palette (GDD F8, STYLE.md-Vorschlag „Impact“)
+- **Status:** bereit für asset-designer (2026-12-17). Stil, Farben und Thema: `docs/design/STYLE.md` (entschieden).
 - **Verwendet in:** T-121 (harte Landung; später Kick-Treffer im Kampf-Feature); eingebaut in T-123.
 - **Stil-Rahmen:** `docs/design/STYLE.md` und GDD „Movement-Animation & VFX“, Stilregeln (Impact-Takt) und
   Lesbarkeitsregeln
@@ -30,6 +30,11 @@
 ## Unser Name
 „Impact-Burst“, „Bild-Akzent“, „Halftone-Raster“; Assetnamen `ImpactBurst`, `ImpactScreenAccent`, `HalftoneTile`.
 
+## Farben und Thema (entschieden 2026-12-17)
+- Effekt-Palette „Impact“ in STYLE.md gilt: `#FFFFFF` und `#111216`, teamneutral. Schwarzer Rand ausdrücklich verlangt.
+
+**Prompt-Ergänzung** (direkt nach dem Stil-Prompt aus STYLE.md, hat Vorrang, siehe STYLE.md S8): `flat 2D effect sprite sheet, straight front view, transparent background instead of grey, no ink outline unless this brief asks for one, no three-quarter view`.
+
 ## Technische Vorgaben
 - `ImpactBurst`: Flipbook **2 × 2** (4 Bilder, das Spiel nutzt 3 + leer), 1024 × 1024 px (Bild 512 × 512), Farben
   `#FFFFFF` und `#111216`, nicht eingefärbt.
@@ -40,3 +45,11 @@
 - Ablage: `assets/pending/A-105/` mit Notiz und Vorschau vor hellem und dunklem Hintergrund.
 - Kein Upload zu Roblox (macht ein Mensch nach ip-checker-Prüfung und Freigabe). Moderation beachten: Der
   Strahlenkranz darf nicht wie ein bekanntes Symbol wirken.
+
+## Prüfliste (aus `docs/design/STYLE.md`)
+- [ ] Silhouette als schwarze Fläche eindeutig?
+- [ ] Nur zwei Tonstufen pro Farbe, harte Kante?
+- [ ] Farb-Hierarchie eingehalten (Umgebung leiser als Team- und Kristallfarbe)?
+- [ ] Auf Handy-Grösse in Bewegung lesbar?
+- [ ] Keine Schrift, Logos, Symbole mit Bedeutung?
+- [ ] Kein Glühen, Neon, Verlauf?

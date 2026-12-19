@@ -1,6 +1,6 @@
 # A-005: UI-Icons Kristall-Modus
 
-- **Status:** Brief fertig, Konzept offen
+- **Status:** bereit für asset-designer (2026-12-17). Stil, Farben und Thema: `docs/design/STYLE.md` (entschieden).
 - **Verwendet in:** T-028 (HUD), T-029 (Anzeige über Spielern), T-030 (Minimap)
 
 ## Spielfunktion
@@ -23,7 +23,24 @@ Assetnamen: `Icon_Crystal`, `Icon_Vault`, `Icon_TopCarrier`, `Icon_Teammate`, `I
 ## Stil-Rahmen
 Siehe `docs/design/STYLE.md`: klare Formen, wenige Flächen, passend zum Cel-Shading-Look.
 
+## Farben und Thema (entschieden 2026-12-17)
+- **Kristall-Icon:** Kristall-Violett `#B48CFF` / `#7A55D6` mit Kontur `#1E1F24`, gleiche Form wie A-003.
+- **Hort, Spieler-Marker, Top-Träger:** Weiss (+ `#C9CED6`) mit dunkler Kontur, der Code färbt in Teamfarbe (Team A Blau
+  `#2F80FF`, Team B Orange `#FF8A1E`).
+- **Warnsymbol:** Weiss mit dunkler Kontur anlegen. Die Warnfarbe (Signal-Magenta `#FF3D7F`) ist noch offen (STYLE.md
+  S3) und kommt per Code. Das Symbol muss ohne Farbe als Warnung lesbar sein: Bei Rot-Grün-Schwäche wird Magenta grau.
+
+**Prompt-Ergänzung** (direkt nach dem Stil-Prompt aus STYLE.md, hat Vorrang, siehe STYLE.md S8): `flat 2D icon, straight front view, transparent background instead of grey, white pictogram with dark outline, no three-quarter view`.
+
 ## Technische Vorgaben
 - PNG mit Transparenz, je 128×128 px (wird herunterskaliert), alternativ ein Sprite-Sheet 512×512.
 - Keine Schrift, keine Buchstaben/Zahlen im Bild, keine Symbole mit politischer/religiöser Bedeutung,
   nichts, was als Warn-/Gefahrensymbol realer Normen oder als Marke gelesen werden könnte.
+
+## Prüfliste (aus `docs/design/STYLE.md`)
+- [ ] Silhouette als schwarze Fläche eindeutig?
+- [ ] Nur zwei Tonstufen pro Farbe, harte Kante?
+- [ ] Farb-Hierarchie eingehalten (Umgebung leiser als Team- und Kristallfarbe)?
+- [ ] Auf Handy-Grösse in Bewegung lesbar?
+- [ ] Keine Schrift, Logos, Symbole mit Bedeutung?
+- [ ] Kein Glühen, Neon, Verlauf?
