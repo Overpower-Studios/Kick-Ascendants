@@ -1,6 +1,6 @@
 # T-109: Posen Bodengang (Stehen, Laufen, Sprung, weiche Landung)
 
-- **Status:** in-arbeit (Review Runde 1: Änderungen nötig)
+- **Status:** review (Runde 2)
 - **Owner:** Patrick
 - **Branch:** feature/T-109-posen-bodengang
 - **Abhängig von:** T-108 (bringt T-107, T-012 und – für das Multiplikator-Kriterium – T-014 mit; T-101/T-105 gemerged)
@@ -165,3 +165,18 @@ Kein Kriterium ist im Playtest geprüft (weder vom Implementer noch vom Reviewer
 
 ### Für die nächste Runde
 W1 beheben. K1 und K2 sind empfohlen, K3 und K4 optional. Danach den Playtest nach der Prüfanleitung mit `PosesEnabled = true` lokal durch einen Menschen. Die Kriterien gelten erst danach als erfüllt.
+
+## Umsetzung Runde 2
+Kein Studio-MCP, kein `luau-analyze`: statisch geprüft, `rojo build default.project.json` läuft fehlerfrei. **Kein Playtest.**
+Geändert: `src/client/Animation/States/GroundPoses.luau`, `src/shared/Data/AnimationConfig.luau` (shared).
+- **W1:** Wechselt die Luft-Pose im Takt direkt von `JumpRise` auf `JumpFall`, zeigt dieser Takt `JumpApex` (Datensatzfeld `lastAirPose`,
+  am Boden zurückgesetzt). `ApexSpeed` bleibt 4 (keine Abweichung von der Planner-Tabelle). awk über 1000 Takt-Phasen (12 Takte/s,
+  v0 = 53,2 Studs/s, Gravity 196,2): `JumpApex` in 100,0 % der Sprünge (vorher 48,9 %).
+- **K1:** `TeleportQuietTicks` ersetzt durch `Ground.TeleportQuietMaxSeconds = 1`. Nach Teleport keine Landungserkennung, bis zum
+  ersten Takt mit `grounded` (dieser zählt nicht als Landung) oder bis die Obergrenze erreicht ist.
+- **K2:** `Reset()` + `GroundIdleA` nur, wenn `MovementPresence` den Zustand `Ground` meldet; sonst bleiben Flug-/Segel-Posen unberührt.
+  Die Landungs-Ruhe wird immer gesetzt.
+- **K3:** Erledigt als Nebeneffekt von K2: Kommt das Signal vor dem Wechsel auf `Ground` (Absturz aus Descent), gibt es kein `Reset()`
+  mehr (also kein Neutral-Takt); der erste Ground-Takt setzt die Pose selbst.
+- **K4:** `Record.alive` entfernt.
+- Kriterien: weiterhin nicht im Playtest geprüft. Prüfanleitung (Runde 1) gilt unverändert; Punkt 5: Scheitel muss jetzt immer erscheinen.

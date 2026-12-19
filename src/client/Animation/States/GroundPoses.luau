@@ -8,7 +8,10 @@
 --            Zyklus dem echten Tempo (auch bei Tempo-Multiplikator). Zyklus-Tempo gedeckelt auf Ground.MaxCycleRate Posen/s.
 --   Sprung   nicht grounded: JumpRise / JumpApex / JumpFall nach Vertikaltempo
 --   Landung  nicht grounded -> grounded im Zustand Ground: PlayOneShot(LandSoft, Ground.SoftLandTicks)
---   Teleport/Korrektur (T-012): Reset() und GroundIdleA, keine Landung (Ground.TeleportQuietTicks lang wird keine erkannt)
+--   Teleport/Korrektur (T-012): Reset() und GroundIdleA, keine Landung (bis zum ersten grounded, hoechstens
+--            Ground.TeleportQuietMaxSeconds, wird keine erkannt). Reset() nur, wenn der Zustand Ground ist.
+--   Scheitel JumpApex ist mindestens einen Takt zu sehen: Das Fenster |v| < ApexSpeed ist kuerzer als ein Takt; wechselt die
+--            Luft-Pose von JumpRise direkt auf JumpFall, zeigt dieser Takt JumpApex.
 -- Verlaesst ein Charakter den Zustand Ground, wird einmalig die Grundpose gesetzt; danach gibt dieses Modul nichts mehr vor.
 
 local Shared = game:GetService("ReplicatedStorage").Shared
@@ -31,11 +34,12 @@ local MODE_AIR = "Air"
 type Record = {
 	character: Model,
 	isLocal: boolean,
-	alive: boolean,
 	active: boolean, -- Charakter war im letzten Takt im Zustand Ground (und wir haben Posen vorgegeben)
 	mode: string?,
 	wasGrounded: boolean,
-	quietTicks: number, -- Takte, in denen nach einem Teleport keine Landung erkannt wird
+	quiet: boolean, -- nach Teleport: keine Landung bis zum ersten grounded oder quietUntil
+	quietUntil: number, -- os.clock-Zeitpunkt, an dem quiet spaetestens endet
+	lastAirPose: string?, -- Luft-Pose des letzten Takts (nil am Boden)
 	idleTime: number,
 	strideProgress: number, -- 0..1 innerhalb des aktuellen Doppelschritts
 	strideTotal: number, -- Doppelschritte seit Beginn (nur Debug)
@@ -97,17 +101,28 @@ local function update(record: Record, now: number)
 		record.wasGrounded = info.grounded
 	end
 
-	if record.quietTicks > 0 then
-		record.quietTicks -= 1
-		record.wasGrounded = info.grounded
+	if record.quiet then
+		-- Teleport: der erste Takt am Boden (oder die Obergrenze) beendet die Ruhe und zaehlt nicht als Landung
+		if info.grounded or now >= record.quietUntil then
+			record.quiet = false
+		end
+		record.wasGrounded = true
 	end
 	local justLanded = info.grounded and not record.wasGrounded
 	record.wasGrounded = info.grounded
+
+	if info.grounded then
+		record.lastAirPose = nil
+	end
 
 	local poseName: string
 	if not info.grounded then
 		record.mode = MODE_AIR
 		poseName = pickAirPose(info.verticalSpeed)
+		if poseName == names.JumpFall and record.lastAirPose == names.JumpRise then
+			poseName = names.JumpApex -- Scheitel garantiert mindestens einen Takt
+		end
+		record.lastAirPose = poseName
 	elseif info.horizontalSpeed < ground.IdleSpeed then
 		if record.mode ~= MODE_IDLE then
 			record.mode = MODE_IDLE
@@ -157,11 +172,12 @@ local function onAttach(character: Model, _player: Player, isLocal: boolean): ()
 	local record: Record = {
 		character = character,
 		isLocal = isLocal,
-		alive = true,
 		active = false,
 		mode = nil,
 		wasGrounded = true,
-		quietTicks = 0,
+		quiet = false,
+		quietUntil = 0,
+		lastAirPose = nil,
 		idleTime = 0,
 		strideProgress = 0,
 		strideTotal = 0,
@@ -173,7 +189,6 @@ local function onAttach(character: Model, _player: Player, isLocal: boolean): ()
 	}
 	records[character] = record
 	return function()
-		record.alive = false
 		records[character] = nil
 	end
 end
@@ -187,20 +202,27 @@ local function onSignal(character: Model, kind: string, active: boolean)
 	if record == nil then
 		return
 	end
-	record.quietTicks = AnimationConfig.Ground.TeleportQuietTicks
+	-- Landungs-Ruhe immer setzen: auch ein Absturz aus dem Sinkflug (Zustand wechselt erst nach dem Signal auf Ground)
+	-- soll am Ziel keine LandSoft ausloesen.
+	record.quiet = true
+	record.quietUntil = os.clock() + AnimationConfig.Ground.TeleportQuietMaxSeconds
 	record.wasGrounded = true
+	record.lastAirPose = nil
 	record.mode = nil
 	record.idleTime = 0
 	record.strideProgress = 0
+	-- Posen nur zuruecksetzen, wenn der Boden zustaendig ist; Flug-/Segel-Posen (T-110/T-111) bleiben unberuehrt. Kommt das
+	-- Signal vor dem Wechsel auf Ground, setzt der erste Ground-Takt die Pose ohnehin selbst (kein Neutral-Takt, K3).
+	local info = MovementPresence.Get(character)
+	if info == nil or info.state ~= STATE_GROUND then
+		return
+	end
 	local posePlayer = getPosePlayer(record)
 	if posePlayer == nil then
 		return
 	end
 	posePlayer:Reset()
-	local info = MovementPresence.Get(character)
-	if info and info.state == STATE_GROUND then
-		posePlayer:SetPose(AnimationConfig.Ground.PoseNames.IdleA)
-	end
+	posePlayer:SetPose(AnimationConfig.Ground.PoseNames.IdleA)
 end
 
 -- Debug-Daten eines Charakters (Billboard ueber Fremden, Overlay beim eigenen): nil, wenn nicht verfolgt.

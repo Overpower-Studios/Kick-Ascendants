@@ -41,7 +41,7 @@ export type GroundConfig = {
 	MaxCycleRate: number,
 	SoftLandTicks: number,
 	MaxStepSeconds: number,
-	TeleportQuietTicks: number,
+	TeleportQuietMaxSeconds: number,
 	PoseNames: GroundPoseNames,
 }
 
@@ -98,7 +98,7 @@ local config: AnimationConfig = {
 		MaxCycleRate = 10, -- Posenwechsel/s; Deckel der Lauf-Zyklus-Geschwindigkeit (unter PoseRate)
 		SoftLandTicks = 2, -- Takte; Dauer der Stauch-Pose bei weicher Landung
 		MaxStepSeconds = 0.25, -- s; groesster Zeitschritt pro Takt fuer Zyklus/Standwechsel (Hitch-Schutz)
-		TeleportQuietTicks = 2, -- Takte nach Teleport/Korrektur, in denen keine Landung erkannt wird (T-012)
+		TeleportQuietMaxSeconds = 1, -- s; Obergrenze: nach Teleport/Korrektur keine Landung bis zum ersten grounded (T-012)
 		PoseNames = table.freeze({
 			IdleA = "GroundIdleA",
 			IdleB = "GroundIdleB",
