@@ -74,7 +74,7 @@ Stand: umgesetzt, **nicht im Studio getestet** (Vorgabe: kein Studio-MCP). Verif
 - Damit Humanoid-Antrieb und Constraint nicht gegeneinander arbeiten, bekommt der Humanoid pro Frame `Move(Richtung des Soll-Tempos)` und `WalkSpeed = Soll-Tempo` (mind. 0,1 im Stand, damit er sich zur Eingabe dreht). Massgeblich ist die Constraint; der Humanoid liefert Blickrichtung und Lauf-Animation.
 - Eintritt `Ground`: waagrechter Anteil von `AssemblyLinearVelocity` (von `SetActive(false)` gesetzt, Landung: Abwaertsanteil schon verworfen) wird Soll-Tempo, Frame als Impuls markiert (Zaehler 0). Ablauf pro Frame: `moveToward(Soll, Eingabe x Walk.Speed, Rate)`, Rate = `Speed/AccelTime` mit, `Speed/DecelTime` ohne Eingabe; liegt das Tempo ueber `Walk.Speed`, wird der Betrag zusaetzlich auf `max(Walk.Speed, Tempo - OverspeedDecel*dt)` begrenzt (Richtung folgt der Eingabe ueber die Rampe). Danach Klemme `Momentum.ClampAbsolute`.
 - Abheben nutzt weiter die Ist-Geschwindigkeit (T-101 unveraendert), `Exit` schaltet die Constraint ab.
-- Schnittstelle T-004/T-007: `GroundMovement.ApplyImpulse(velocity)`, `GroundMovement.SetImpulse(speed, direction?, duration, endRate?)` (haelt `duration` s, danach Abbau mit `endRate` oder `OverspeedDecel`). Tempo-Modifikator T-014: `GroundMovement.SetSpeedMultiplier(m)` multipliziert das Ziel `Walk.Speed` an genau einer Stelle (Untergrenze `SpeedModifier.MinMultiplier`).
+- Schnittstelle T-004/T-007: `GroundMovement.ApplyImpulse(velocity)`, `GroundMovement.SetImpulse(speed, direction?, duration, endRate?)` (haelt `duration` s, danach Abbau mit `endRate` oder `OverspeedDecel`). Tempo-Modifikator T-014: [ÜBERHOLT durch T-014: `GroundMovement.SetSpeedMultiplier` existiert nicht mehr; der Bodengang liest `SpeedScale.WalkSpeed()` (Client-Modul `SpeedScale`, Attribut `FlightSpeedMultiplier`)].
 
 ### Annahmen (konservativ, bitte bestaetigen)
 1. Nach Impuls/Landung baut sich der Betrag mit 100 Studs/s^2 bis `Walk.Speed` ab, auch **in der Luft** (normaler Sprung): Luft-Schwung gibt es nicht, weder Gewinn noch Halten.
@@ -128,7 +128,7 @@ Weiterhin **nicht im Studio getestet**; rojo build fehlerfrei. Offenes Risiko: o
 ## Notizen für Planner
 <!-- implementer: entdeckte Zusatzarbeit -->
 - Server-Plausibilitaet (T-012): Boden-Tempo kann bis `Momentum.AbsoluteMaxSpeed` (150) nach einer Landung liegen; Boden-Grenzwerte dort nicht auf `Walk.Speed` festnageln.
-- T-004/T-007: Boden-Schub/-Haken sollen `GroundMovement.SetImpulse` nutzen; T-014: `GroundMovement.SetSpeedMultiplier`.
+- T-004/T-007: Boden-Schub/-Haken sollen `GroundMovement.SetImpulse` nutzen; T-014: `GroundMovement.SetSpeedMultiplier` (ÜBERHOLT durch T-014, ersetzt durch `SpeedScale.WalkSpeed()`).
 - Bewegliche Plattformen (Soll ist weltbezogen, schiebt Spieler von fahrenden Plattformen) und Sitze/Ragdoll-Rueckkehr sind nur grob behandelt (Constraint aus bei Sitz/Nicht-Lauf-Zustand); bei Einfuehrung beweglicher Plattformen eigener Task.
 
 ## Review

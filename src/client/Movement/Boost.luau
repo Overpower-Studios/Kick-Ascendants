@@ -28,6 +28,7 @@ local FlightConfig = require(Shared.Data.FlightConfig)
 local FlightController = require(script.Parent.FlightController)
 local FlightDebugOverlay = require(script.Parent.FlightDebugOverlay)
 local FlightInput = require(script.Parent.FlightInput)
+local SpeedScale = require(script.Parent.SpeedScale)
 local GroundMovement = require(script.Parent.GroundMovement)
 local MovementState = require(script.Parent.MovementState)
 
@@ -96,7 +97,8 @@ end
 
 -- Hoechsttempo eines Flug-/Segel-Schubs: Sturz-Hoechsttempo + Bonus (GDD: "hoechstens 115"), nie unter Boost.Speed.
 local function maxBoostSpeed(): number
-	return math.max(FlightConfig.Boost.Speed, FlightConfig.Momentum.MaxDiveSpeed + FlightConfig.Boost.MomentumBonus)
+	local scale = SpeedScale.Get()
+	return math.max(FlightConfig.Boost.Speed * scale, SpeedScale.MaxDiveSpeed() + FlightConfig.Boost.MomentumBonus * scale)
 end
 
 local function triggerFlight(): boolean
@@ -105,7 +107,8 @@ local function triggerFlight(): boolean
 		return false
 	end
 	local config = FlightConfig.Boost
-	local base = FlightConfig.Move.BaseSpeed
+	local base = SpeedScale.BaseSpeed()
+	local scale = SpeedScale.Get()
 	local held, heldDirection = FlightController.GetHeldMomentum()
 	local direction = FlightController.GetInputDirection()
 	if direction == Vector3.zero then
@@ -118,8 +121,8 @@ local function triggerFlight(): boolean
 		stored = held * math.exp(-FlightConfig.Momentum.TurnExcessLossPerRad * angle)
 	end
 	-- Tempo mit dem (kurvengeminderten) gespeicherten Schwung, konsistent zur Rueckkehr.
-	local speed = math.min(math.max(config.Speed, base + stored + config.MomentumBonus), maxBoostSpeed())
-	local rate = base / FlightConfig.Move.AccelTime
+	local speed = math.min(math.max(config.Speed * scale, base + stored + config.MomentumBonus * scale), maxBoostSpeed())
+	local rate = base / FlightConfig.Move.AccelTime -- base skaliert: gleiche Rampenzeit
 	local ok = FlightController.SetSpeedOverride(speed, config.Duration, direction, rate, stored)
 	if ok then
 		lastStored = stored
@@ -149,11 +152,11 @@ local function triggerGround(): boolean
 	if dashCarry ~= nil and dashCarry.fast then
 		before = math.min(before, dashCarry.limit)
 	end
-	local speed = math.max(FlightConfig.Boost.GroundSpeed, before)
+	local speed = math.max(FlightConfig.Boost.GroundSpeed * SpeedScale.Get(), before)
 	local ok = GroundMovement.SetImpulse(speed, if direction == Vector3.zero then nil else direction, FlightConfig.Boost.Duration, nil)
 	-- Tempo vor dem Stoss merken (ein laufender Schub-Rest zaehlt nicht: dann bleibt die alte Grenze).
 	if ok and carry == nil then
-		carry = { limit = math.max(before, FlightConfig.Walk.Speed), fast = false }
+		carry = { limit = math.max(before, SpeedScale.WalkSpeed()), fast = false }
 	end
 	return ok
 end
@@ -185,7 +188,7 @@ local function triggerDescent(): boolean
 	-- Haken-Tempo ist kein Schub-Tempo (T-007, M1): Waehrend eines Hakens/Auslaufs gilt hoechstens das Tempo ohne Haken.
 	current = math.min(current, FlightController.GetDashHeldSpeed() or math.huge)
 	-- Der T-004-Deckel (MaxDiveSpeed + MomentumBonus gesamt) gilt unabhaengig vom Ist-Tempo.
-	local horizontalSpeed = math.min(math.max(math.min(config.GroundSpeed, capped), current), capped)
+	local horizontalSpeed = math.min(math.max(math.min(config.GroundSpeed * SpeedScale.Get(), capped), current), capped)
 	local boosted = direction * horizontalSpeed + Vector3.yAxis * sink
 	-- Gespeicherter Schwung = Ueberschuss VOR dem Stoss: beim Ausklinken mitten im Schub gilt nur er (nicht das Schub-Tempo).
 	local held = FlightController.GetHeldMomentum()
@@ -255,7 +258,7 @@ function Boost.NoteDashGround(before: number, holdSeconds: number)
 	endBoost(now)
 	local existing = carry
 	if existing == nil then
-		carry = { limit = math.max(before, FlightConfig.Walk.Speed), fast = true }
+		carry = { limit = math.max(before, SpeedScale.WalkSpeed()), fast = true }
 	else
 		existing.fast = true
 	end
@@ -368,14 +371,14 @@ local function onStateChanged(newState: string, oldState: string)
 	local now = os.clock()
 	local rate: number? = nil
 	if newState == "Flight" then
-		rate = FlightConfig.Move.BaseSpeed / FlightConfig.Move.AccelTime
+		rate = SpeedScale.BaseSpeed() / FlightConfig.Move.AccelTime
 	elseif newState == "Descent" then
 		rate = FlightConfig.Dive.RecoverRate
 	end
 	if newState == "Ground" then
 		if oldState ~= "Ground" and (boosting or now < tailUntil) then
 			local landedFromDash = now < dashTailUntil
-			local landingLimit = math.max(FlightConfig.Move.BaseSpeed + lastStored, FlightConfig.Walk.Speed)
+			local landingLimit = math.max(SpeedScale.BaseSpeed() + lastStored, SpeedScale.WalkSpeed())
 			carry = { limit = landingLimit, fast = landedFromDash }
 			-- Landen waehrend eines Luft-Hakens (T-007, M2/R2-1): Das Tempo bleibt (kein Sprung, F22) und baut ab hier stetig mit
 			-- Dash.EndDecel ab, nicht mit Walk.OverspeedDecel (kein "Haken-Rutschen"). Ein Schub dort startet von carry.limit (M1).
@@ -394,7 +397,7 @@ local function onStateChanged(newState: string, oldState: string)
 				local horizontalSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
 				if horizontalSpeed > pendingCarry.limit + CARRY_SPEED_EPSILON then
 					local exitRate = if pendingCarry.fast then math.max(rate, FlightConfig.Dash.EndDecel) else rate
-					FlightController.StartBoostExit(exitRate, math.max(pendingCarry.limit - FlightConfig.Move.BaseSpeed, 0))
+					FlightController.StartBoostExit(exitRate, math.max(pendingCarry.limit - SpeedScale.BaseSpeed(), 0))
 				end
 			end
 		else

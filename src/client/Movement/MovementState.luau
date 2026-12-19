@@ -33,6 +33,7 @@ local FlightController = require(script.Parent.FlightController)
 local FlightDebugOverlay = require(script.Parent.FlightDebugOverlay)
 local FlightInput = require(script.Parent.FlightInput)
 local GroundMovement = require(script.Parent.GroundMovement)
+local SpeedScale = require(script.Parent.SpeedScale)
 
 local GROUND_MOVE_BINDING = "KickAscendantsGroundMove"
 -- Sprung-Eingabe am Boden (T-105: Laufrichtung steuert GroundMovement).
@@ -177,7 +178,7 @@ local function applyStartState()
 	hop = nil
 	local humanoid = currentHumanoid
 	if humanoid then
-		humanoid.WalkSpeed = FlightConfig.Walk.Speed
+		humanoid.WalkSpeed = SpeedScale.WalkSpeed()
 		humanoid.UseJumpPower = false
 		humanoid.JumpHeight = FlightConfig.Walk.JumpHeight
 	end

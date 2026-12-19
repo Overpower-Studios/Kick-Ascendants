@@ -17,6 +17,7 @@ local FlightController = require(script.Parent.FlightController)
 local FlightInput = require(script.Parent.FlightInput)
 local GroundMovement = require(script.Parent.GroundMovement)
 local MovementState = require(script.Parent.MovementState)
+local SpeedScale = require(script.Parent.SpeedScale)
 
 local player = Players.LocalPlayer
 
@@ -88,9 +89,9 @@ local function finishMeasurement(m: { samples: { Sample }, label: string, ground
 		end
 	end
 	-- Am Boden (T-105) gelten Walk.Speed und die engere Stopp-Schwelle, im Flug Grundtempo.
-	local reachSpeed = if m.ground then FlightConfig.Walk.Speed - REACH_TOLERANCE_GROUND else FlightConfig.Move.BaseSpeed - REACH_TOLERANCE
+	local reachSpeed = if m.ground then SpeedScale.WalkSpeed() - REACH_TOLERANCE_GROUND else SpeedScale.BaseSpeed() - REACH_TOLERANCE
 	local stopSpeed = if m.ground then STOP_SPEED_GROUND else STOP_SPEED
-	local settleSpeed = FlightConfig.Walk.Speed + REACH_TOLERANCE_GROUND
+	local settleSpeed = SpeedScale.WalkSpeed() + REACH_TOLERANCE_GROUND
 	local tSettle: number? = nil -- Boden: erster Zeitpunkt mit Tempo <= Walk.Speed + Toleranz (Ueberschuss-Abbau)
 	local tReach: number? = nil
 	local tStop: number? = nil
@@ -276,10 +277,10 @@ local function finishTransition(rec: { label: string, t0: number, y0: number, be
 	local nextLog = 0
 	for _, sample in samples do
 		local h = Vector3.new(sample.soll.X, 0, sample.soll.Z).Magnitude
-		if tSegel == nil and math.abs(h - config.HorizontalSpeed) <= tol and math.abs(sample.soll.Y + config.SinkSpeed) <= tol then
+		if tSegel == nil and math.abs(h - config.HorizontalSpeed * SpeedScale.Get()) <= tol and math.abs(sample.soll.Y + config.SinkSpeed) <= tol then
 			tSegel = sample.t
 		end
-		if rec.toGround and tWalk == nil and h <= FlightConfig.Walk.Speed + REACH_TOLERANCE_GROUND then
+		if rec.toGround and tWalk == nil and h <= SpeedScale.WalkSpeed() + REACH_TOLERANCE_GROUND then
 			tWalk = sample.t
 		end
 		if tStop == nil and (if rec.toGround then h else sample.soll.Magnitude) < stopSpeed then
@@ -327,7 +328,7 @@ local function finishTransition(rec: { label: string, t0: number, y0: number, be
 		table.insert(
 			lines,
 			("  Boden: Zeit bis waagr. Soll <= %g (Lauftempo + Toleranz): %s; Zeit bis < %g: %s (jeweils ab Wechsel)"):format(
-				FlightConfig.Walk.Speed + REACH_TOLERANCE_GROUND,
+				SpeedScale.WalkSpeed() + REACH_TOLERANCE_GROUND,
 				if tWalk then ("%.2f s"):format(tWalk) else "nie",
 				stopSpeed,
 				if tStop then ("%.2f s"):format(tStop) else "nie"
@@ -526,7 +527,7 @@ local function onMomentumHeartbeat(dt: number)
 	if speed > rec.maxSpeed then
 		rec.maxSpeed, rec.maxSpeedT, rec.maxSpeedDy = speed, t, dy
 	end
-	if rec.tNoExcess == nil and excess <= 0 and rec.startSpeed > FlightConfig.Move.BaseSpeed then
+	if rec.tNoExcess == nil and excess <= 0 and rec.startSpeed > SpeedScale.BaseSpeed() then
 		rec.tNoExcess, rec.dyNoExcess, rec.distNoExcess = t, dy, rec.distance
 	end
 	if rec.tStop == nil and speed < STOP_SPEED then
