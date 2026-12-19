@@ -1,6 +1,6 @@
 # T-125: Schneller stoppen, weniger gleiten (Flug-Tuning)
 
-- **Status:** in-arbeit
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-125-schneller-stoppen
 - **Abhängig von:** T-106 (Schwung-Modell), T-004 (Schub), T-007 (Haken)
@@ -334,3 +334,68 @@ Eigene 1D-Simulation (Reviewer-Scratchpad `r3.awk`, Verfall 120/60/50 je nach Te
 Ohne Befund: `--!strict`, keine deprecated APIs, keine Magic Numbers, keine neuen Connections, Remotes/Server unberührt
 (FlightValidator nur `AbsoluteMaxSpeed`), Ownership (Movement = Patrick; `src/shared/Data` im PR erwähnen), keine IP-Inhalte,
 Scope: Logik nur für die Arena-Rückdrift, im Task dokumentiert.
+
+## Review (2026-12-19, Runde 4)
+Urteil: FREIGEGEBEN
+
+Geprüft statisch (kein Studio-MCP): `git diff 45b7681..HEAD`, `git diff origin/main...HEAD`, FlightController `step()` (alle
+Zweige zwischen `pendingInstant` und `ArenaBounds.Apply`, alle Setzer von `pendingInstant`), `Momentum.StepExcess`, ArenaBounds
+`pushStep`/`Apply`. `rojo build` ohne Fehler. Neue 3D-Simulation (Reviewer-Scratchpad `r4_2d.awk`: Radial, Tangential, Höhe;
+Seite, oben, Ecke; Ausgleiten, Leertaste, Impuls; 30/60/144 FPS; Vergleich ohne Gutschrift `r4_nocred.awk`).
+
+### Runde-3-Punkte
+| Punkt | Ergebnis |
+|---|---|
+| R3-W1 obere Randzone | Behoben. Ohne Eingabe geht der ganze Verlust-Vektor (inkl. Y) an `Apply`. Simulation oben Tiefe 35: Zone verlassen nach 4,4 s bei allen FPS (vorher nie). |
+| R3-K1 waagrechte Gutschrift oben senkrecht | Behoben. Leertaste: `coastLoss.Y = 0`, Projektion auf die rein senkrechte Rückdruckrichtung = 0. Simulation oben Tiefe 35 mit Leertaste (auch mit 85 waagrecht): Gutschrift-Summe 0, Verhalten = T-011. |
+| R3-K2 Gutschrift für Richtungsänderung | Weitgehend behoben, Rest harmlos (s. u., K1). |
+| R3-K3 Zahl 73,5 | Behoben (103,9). |
+
+### Analyse der Projektion
+- Bei `pending == nil` ist `velocity == previous`, also `sourceInward = −coastLoss·d`. Damit ist die wirksame Gutschrift in
+  `pushStep` genau `max(−sourceInward, 0)` (ohne Eingabe) bzw. höchstens der waagrechte Anteil davon (Leertaste/Strg). Folge:
+  Einwärtsänderung entlang `d` pro Frame = `sourceInward + push ≤ max(sourceInward, A·Anteil·dt)` und `push ≤ ReturnSpeed − inwardSpeed`.
+  Die Gutschrift kann den Rückdruck also nie über T-011-Stärke netto hinaus treiben, nie auswärts schieben, und der Schwung-Deckel
+  verhindert Tempo-Gewinn. In der Simulation 0 Verletzungen dieser Grenze in allen Fällen.
+- **Ohne Eingabe, reine Richtungsänderung:** unmöglich. Ohne Eingabe ändern `StepExcess` (kein Drehen, `heightRate ≤ 0`), die
+  CoastDecel-Rampe und ein Blend auf Ziel 0 nur den Betrag, `loss ∥ v`. Gutschrift > 0 nur, wenn `v` einwärts zeigt, und dann genau
+  der echte Verlust der Einwärtsfahrt (gewollt).
+- **Kehre/Impuls/Debug-Sprung/Override-Start:** alle über `pendingInstant` (Zeilen 846–1121) oder Override-Zweig → `coastLoss = 0`.
+  Folgeframe nach Auswärts-Impuls: Verlust zeigt auswärts → Projektion negativ → 0. Simulation Ecke 20/20, Impuls 100 diagonal:
+  max. Tiefe 30,1–30,8, Zone verlassen 5,6–5,7 s; Seite 20, Impuls 100 schräg nach oben: max. 34,3–34,9, verlassen 4,6–4,7 s.
+- **Kollision:** `coastLoss` rechnet mit Soll-Tempo (`currentVelocity`), nicht mit der Physik → keine Gutschrift aus Kollisionen.
+- **Ecke Seite+oben ohne Eingabe:** aus 35/35 verlassen nach 6,2 s (ohne Gutschrift nie); aus 3/3 nach 0,6 s. Seite 35 mit 85
+  tangential: 4,4 s. Steigflug 85 losgelassen in Seite 30: 3,8 s.
+- **Ecke mit Leertaste gehalten:** max. Tiefe oben identisch mit T-011 (37,3/36,9/36,8), Gleichgewicht wie T-011 (Eingabe gehalten).
+- **Sprung-Zähler:** max. Nicht-Impuls-Änderung 120–391 Studs/s² (Ecke ohne Gutschrift schon 445 bei Start in Tiefe 35/35, das ist
+  der T-011-Eckschritt `A·√2·Anteil`, nicht neu; Maximum an der Grenze 509). Alles < 600.
+
+### Akzeptanzkriterien
+| # | Kriterium | Ergebnis |
+|---|---|---|
+| 1 | Aus 60 loslassen: 0,5 s / 15 Studs | Rechnerisch erfüllt (CoastDecel 120). Playtest offen. |
+| 2 | Aus 85 loslassen: ≈ 0,9 s / ≈ 45 Studs | Rechnerisch erfüllt. Playtest offen. |
+| 3 | Mit W 85 → 60 in ≈ 2,5 s, 100 → 85 in ≈ 0,3 s | Rechnerisch erfüllt. |
+| 4 | Kein Sprung-Zähler-Ausschlag | Rechnerisch erfüllt (< 600, s. o.). Playtest offen. |
+| 5 | Unverändert: Segelabstieg, Ausklinken, Vollbremse, Haken-Auslauf, Schub-Rückkehr, Boden | Erfüllt (Code: Gutschrift nur im Schwung-Modus ohne Provider/Auslauf/Bremse/Override). |
+| 6 | Arenarand loslassen: driftet nach innen | Rechnerisch erfüllt: Seite, oben und Ecke (Simulation). Playtest offen. |
+| 7 | Keine Errors/Warnings | Nicht prüfbar (kein Playtest); einziger Aufrufer von `Apply` passt zur Signatur, `rojo build` ok. |
+
+Die Playtest-Kriterien müssen vor dem Merge im Cross-Review bzw. von Patrick in Studio bestätigt werden.
+
+### Mängel
+**kritisch:** keine. **wichtig:** keine.
+
+**klein**
+- **R4-K1 – `src/client/Movement/ArenaBounds.luau:113` – Kommentar „nie > 0 für reine Richtungsänderungen“ stimmt nicht ganz.**
+  Bei Leertaste/Strg mit scharfem Blend dreht die Richtung nach oben; schrumpft dabei eine einwärts gerichtete waagrechte Fahrt,
+  ist die Projektion positiv, obwohl der Betrag gleich bleibt. Wirkung nur: der Rückdruck gleicht den Verlust an Einwärtsfahrt aus
+  (netto ≤ A·dt, ≤ ReturnSpeed 8), kein Entkommen. Vorschlag: „nur Verlust an Einwärtsfahrt zählt; ohne Eingabe gibt es keine
+  Richtungsänderung“.
+- **R4-K2 – `src/client/Movement/FlightController.luau:315-317` – Kommentar veraltet** („waagrechte Tempoverlust (Rate * dt)“).
+  Jetzt Verlust-Vektor, ohne Eingabe inkl. Y. Anpassen.
+- **R4-K3 – `src/client/Movement/ArenaBounds.luau:80-85` – `pushStep`-Parameter heisst weiter `coastCredit` „Ausgleit-Verlust“**,
+  ist aber jetzt die projizierte Gutschrift. Umbenennen/umschreiben (`credit` = Anteil des Verlusts entlang der Rückdruckrichtung).
+
+Ohne Befund: `--!strict`, keine deprecated APIs, keine Magic Numbers, keine neuen Connections, Remotes/Server unberührt,
+kein Scope-Zuwachs gegenüber Runde 3, keine Original-Namen/-Inhalte. `src/shared/Data/FlightConfig.luau` geändert → im PR-Text erwähnen.
