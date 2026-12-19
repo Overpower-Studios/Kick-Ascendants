@@ -137,9 +137,8 @@ local function updateBillboards(presence: PresenceApi)
 			if shown and info then
 				local accepted = character:GetAttribute(FlightConfig.Attributes.FxDebugAccepted)
 				local posePlayer = presence.GetPosePlayer(character)
-				local ground = GroundPoses.GetDebug(character)
 				shown.label.Text = string.format(
-					"%s%s | %s\nTempo %.0f (H %.0f V %+.0f) | grounded %s\nx%.2f | Ueberschuss %.0f | PosePlayer %d\nPose %s | Doppelschritte/s %.2f | LandSoft %d\nServer-Meldungen: %s",
+					"%s%s | %s\nTempo %.0f (H %.0f V %+.0f) | grounded %s\nx%.2f | Ueberschuss %.0f | PosePlayer %d\nPose %s | LOD %s\nServer-Meldungen: %s",
 					info.state,
 					if info.subState then "/" .. info.subState else "",
 					info.lastEvent or "-",
@@ -151,10 +150,13 @@ local function updateBillboards(presence: PresenceApi)
 					info.excessSpeed,
 					presence.GetPosePlayerCount(character),
 					if posePlayer then posePlayer:GetShownPose() else "-",
-					if ground then ground.strideRate else 0,
-					if ground then ground.landSoftCount else 0,
+					info.lodTier,
 					tostring(accepted or 0)
 				)
+				local poseDebug = GroundPoses.DescribeDebug(character)
+				if poseDebug then
+					shown.label.Text ..= "\n" .. poseDebug
+				end
 			end
 		end
 	end

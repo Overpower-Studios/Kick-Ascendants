@@ -1,6 +1,6 @@
 # T-126: Flüssige, athletische Posen (Feder-Modell, stetiger Lauf-Zyklus, Athletik-Schicht)
 
-- **Status:** geplant
+- **Status:** review
 - **Owner:** Patrick
 - **Branch:** feature/T-126-fluessige-posen
 - **Abhängig von:** T-109 (bringt T-107 und T-108 mit; Branch ist darauf gestapelt, PR-Reihenfolge T-107 → T-108 →
@@ -231,9 +231,49 @@ um 90° über eine kritisch gedämpfte Feder mit 4,5 Hz hat die höchste Geschwi
 
 ---
 ## Umsetzung
-<!-- implementer: geänderte Dateien, Testvorgehen, Ergebnis pro Kriterium -->
+**Stand:** Teil A und Teil B komplett umgesetzt (statisch geprüft und simuliert, **kein Playtest**: kein Studio-MCP, kein luau-analyze – Typfehler/Laufzeitfehler sind nicht ausgeschlossen; erster Schritt für Patrick: Rojo verbinden, Console prüfen).
 
-**Prüfanleitung-Hinweise (vom Planner, vom implementer zu vervollständigen):**
+**Geänderte Dateien** (`PosesEnabled` bleibt im Commit `false`):
+- `src/client/Animation/PosePlayer.luau` (neu geschrieben: Ziel + Feder pro Frame, neue API), `PoseClock.luau` (`OnFrame(listener, priority?)`, `GetFrameCount`), `PoseMath.luau` (**neu**: Feder in geschlossener Form, Catmull-Rom-Gewichte, Atem/Phasen-Hilfen), `Athletic.luau` (**neu**, Teil B)
+- `src/client/Animation/States/GroundPoses.luau` (stetig, Frame-Rückruf), `MovementPresence.luau` (Frame-Abtastung Nahbereich, `forwardAccel`/`lateralAccel`/`airTime`/`lastAirVerticalSpeed`/`lodTier`, `GetMotion`, LOD), `AnimationDebug.luau`, `PresenceDebug.luau`
+- **shared:** `src/shared/Data/AnimationConfig.luau` (neue Blöcke `Smoothing`, `Athletic`, `Lod`, `FramePriority`, `TorsoJointMaxOffset`, `SmearSeconds/Overshoot`, `ImpactHoldSeconds`, `PoseBudgetMs`, `Ground` umgebaut, alte Schlüssel entfernt, Asserts), `src/shared/Data/Poses.luau` (athletische Bodenposen, 8 Lauf-Schlüssel aus einer Wertereihe, `RunDownL/UpL`, `LandSoft` additiv). `init.luau` blieb unverändert.
+
+**Entscheidungen / Abweichungen**
+- Feder: geschlossene Lösung der gedämpften Feder (alle Dämpfungsbereiche), pro Gruppe einmal pro Update berechnet; Hitch-Deckel `Smoothing.MaxStepSeconds`. Rechnen in Euler-Grad (Posen < 150°, kein Slerp nötig).
+- `SetBlend(…, 0)` während einer laufenden Blende ändert nur das Ziel (die Blende läuft weiter): so überlebt die Eintritts-Blende (`StateBlend`) die Frame-Aufrufe der Zustandsmodule. Gewichte dürfen negativ sein (Catmull-Rom als Gewichte der 4 Nachbar-Schlüssel).
+- Zusätzliche API `SetAdditive(pose, gewicht)` (für `LandSoft`, additiv über Stand/Lauf) und `GetJointRotation/GetJointOffset` (Kopf-Stabilisierung, Debug).
+- **AV-12:** `TorsoJointMaxOffset` = 0 für Root/Waist/Neck (Kommentar: nach T-124 Root auf ca. 0,4 heben). Folge: `HipBobStuds` und `Land.RootDrop` sind angefordert, aber geklemmt (Root-Y bleibt 0). Ersatz bis T-124: Wippen über Knie/Hüfte (`Athletic.HipBobKneeDeg`), Einfedern über LandSoft (Hüfte/Knie/Rumpf). **Das Teil-B-Kriterium „Root senkt sich 2× pro Doppelschritt um 0,15 Studs“ ist damit bis T-124 nicht erfüllbar**; das Overlay zeigt „Wippen (angef.)“ und „Root-Y“ (= 0), die Wipp-Bewegung zeigt sich an den Knien.
+- Lauf-Schlüssel haben keine Waist-Neigung (Vorneigung kommt komplett aus der Athletik-Schicht, damit „Vorneigung 8°“ = `RunLeanDeg`).
+- `AccelLeanDegPerStudsPerS2` von 0,12 auf **0,15** gehoben: bei 0,12 erreichte die Vorneigung 12° nur knapp (0,25–0,27 s, bei 30 FPS nicht).
+- Frame-Abtastung in `MovementPresence` nur bei `PosesEnabled = true` (sonst bleibt es beim Takt, keine neue Verbindung). LOD: `Lod.OffscreenMargin` (neu, 0,15) = Toleranz am Bildrand. Hohe Stufe (Far) = ausserhalb des Bilds oder > `MidDistance`, ohne Athletik-Schicht.
+- Debug-Tasten (Keypad, `InputConfig.Debug`): `PoseNext` (.) schaltet TestA → TestB → TestSmear → Neutral → frei durch und **übersteuert** die Bodenposen (sonst überschreibt GroundPoses jedes Frame); `PoseAutoCycle` (+), `PoseResetTest` (−, Teleport-Test). Max. Gelenkschritt = Euler-Abstand zum Vor-Update, 1-s-Fenster, Teleport-Frame ausgenommen; Fenster läuft von selbst (neu messen: 1 s warten). Overlay/Billboard zeigen alle Messwerte der Kriterien (Phase, Gewichte, Lande-x, Vorneigung, Kopf-Neigung, Updates/s, Transform/s, Posen ms/Frame, FPS).
+- Teleport N2 (T-109-Review): `pendingReset` wird im ersten Ground-Frame eingelöst.
+
+**Test (statisch + awk-Simulation, `scratchpad/sim.awk`, `sim2.awk`; Rojo-Build `rojo build default.project.json` läuft ohne Fehler)**
+Simulation mit den echten Werten (Schlüsselreihen aus Poses.luau, Catmull-Rom, Feder Beine 7 Hz/1,0, Arme 4,5 Hz/0,7, 2 Doppelschritte/s):
+| | 30 FPS | 60 FPS | 144 FPS |
+|---|---|---|---|
+| max. Schritt Hüfte / Knie / Fuss °/Frame | 14,9 / 17,6 / 9,5 | 7,6 / 8,9 / 5,0 | 3,2 / 3,8 / 2,1 |
+| max. Schritt Schulter / Ellbogen | 18,3 / 3,1 | 9,2 / 1,6 | 3,9 / 0,7 |
+Das Kriterium „≤ 12°/Frame bei 60 FPS“ ist erfüllt (max. 9,2 + kleine Athletik-Anteile < 1); bei 30 FPS ist der Schritt pro Frame entsprechend doppelt (die Kriterien gelten bei 60 FPS, bei 30 FPS gilt die Winkelgeschwindigkeit). Ohne Feder wäre der Zielschritt 9,5 / 11,4 / 6,0 / 9,3 (60 FPS), die Feder glättet.
+- Doppelschritte/s: `min(v, 2,5×8)/8` → 16 Studs/s = 2,0, 8 Studs/s = 1,0 (rechnerisch, bildrate-unabhängig, Phasenschritt 0,033 bei 60 FPS < 0,05).
+- TestA (Arme 90°, StateBlend 0,15 s + Arm-Feder): 90 % nach 0,18–0,20 s (30/60/144 FPS), Überschwingen 2,2–2,5 % (< 10 %), ±1 % ruhig nach 0,30–0,32 s. Zeiten bei den drei Bildraten innerhalb ±0,02 s.
+- Lande-Feder (4 Hz / 0,5, Aufprall 53 Studs/s → Ziel 0,88): Höchstwert 0,88 nach 0,05 s (60/144 FPS; bei 30 FPS zeigt die Abtastung 0,82, die Feder ist exakt), Zurückfedern −0,14, nach 0,6 s 0,0005; kleiner Hüpfer (15 Studs/s) 0,25 ≤ 0,35.
+- Vorneigung (Beschleunigung 64 Studs/s² für 0,25 s, dann konstant, Loslassen mit 80 Studs/s²; Werte mit 0,15): ≥ 12° nach 0,20–0,23 s, Höchstwert 13,1–13,6°, eingeschwungen 7,8° (Ziel 8 ± 1,5), Rücklage −7,3…−8,4° (≤ −3°), 0,6 s nach Loslassen −0,5°.
+- Sprung: Apex-Gewicht im Scheitel ≥ 1 − g·dt/(2·25): 0,97 (144), 0,93 (60), 0,87 (30 FPS; bei 30 FPS knapp unter 0,9, nur im ungünstigsten Frame).
+- Rumpf-Grenzen (Rechnung): Waist maximal ca. 0,7 × 13,6 + 2 (Atem, im Stand nicht gleichzeitig) + Twist 8 ≈ 17° (< 35), Root ≈ 4 + Rolle 4 + 2 ≈ 10° (< 15): die harte Begrenzung greift nicht.
+
+**Ergebnis pro Kriterium:** Alles unten mit „Playtest offen“ ist **nicht im Spiel geprüft**; „Rechnung“ = awk/Code-Prüfung.
+- Teil A: Stand-Bewegung jedes Frame (Atem; Code-Prüfung, Playtest offen); Fremde Transform-Änderungen = 0 (Debug-Zähler vorhanden, Playtest offen); Lauf 12°/Frame, Doppelschritte/s, Phase (Rechnung erfüllt, Playtest offen); Übergänge ≤ 20°/Frame und ≤ 0,3 s (Rechnung: TestA 0,3 s, Playtest offen); TestA 90 %/Überschwingen/Ruhe (Rechnung erfüllt); Sprung-Gewichte (Rechnung, Playtest offen); Lande-Feder (Rechnung erfüllt); Standhöhe (Rechnung: Root-Versatz 0 = Standhöhe unverändert, Playtest offen); Rampe/Kante (Entprellung `AirDelay` im Code, Playtest offen); Bildrate-Unabhängigkeit (geschlossene Feder, Rechnung erfüllt, Playtest offen); Teleport/Respawn/B sieht A/`PosesEnabled=false` (Code-Prüfung, Playtest offen).
+- Teil B: Vorneigung (Rechnung erfüllt); Root-Wippen 0,15 Studs (**nicht erfüllbar bis T-124**, siehe oben); Kopf ≤ 30 % (Kompensation 70 % + Nachlauf, Playtest offen); Atem-Periode/Phase/Waist ±2° (Code, Playtest offen); keine Torso-Warnung (Rechnung); LOD-Raten (Rechnung: Intervall-Schwelle `interval − dt/2` ergibt 30 FPS→30/s, 60→30/s, 144→28,8/s bei Mid; 10,3/s bei Far; Playtest offen); Performance ms/Frame (Playtest offen; Frame-Pfad ohne Tabellen-Neuanlage ausser Vector3/CFrame); Bodengang-Messwerte unverändert (Posen ändern weder Tempo noch Kollision, Playtest offen).
+
+**Prüfanleitung für Patrick (ergänzt):**
+- Lokal `AnimationConfig.PosesEnabled = true` (nicht committen), Rojo verbinden, „Start Server“ mit 2 Clients; Console auf Errors/Warnings prüfen (erster Lauf nach so grossem Umbau).
+- Messwerte stehen im Overlay (eigener Charakter, F-Overlay wie bisher) und im Billboard über Fremden (inkl. Lauf-Phase, Gewichte, Lande-x, Vorneigung, Kopf-Neigung, Updates/s, Transform/s, Max. Gelenkschritt, LOD-Stufe).
+- Gelenkschritt zurücksetzen: 1 s warten (gleitendes 1-s-Fenster); einzelne Spitzen bei Übergängen werden dort sichtbar.
+- Debug-Posen: Keypad „.“ (`PoseNext`) – erst bis „Neutral“ durchschalten, dann „TestA“ zum Messen der Arm-Zeit, nach „Neutral“ ein weiterer Druck gibt die Zustandsmodule frei.
+
+**Ursprüngliche Prüfanleitung-Hinweise (Planner):**
 - Vorher lokal `AnimationConfig.PosesEnabled = true` (nicht committen), Rojo verbinden, „Start Server“ mit 2 Clients.
 - Bildrate: Studio → Datei → Studio-Einstellungen → Rendering → „Maximale Bildrate“ (bzw. Client-Einstellung im Spielmenü)
   auf 30 / 60 / 144; Overlay zeigt FPS mit.
@@ -245,7 +285,9 @@ um 90° über eine kritisch gedämpfte Feder mit 4,5 Hz hat die höchste Geschwi
 - LOD: B entfernt sich per Flug auf 100 / 200 / 300 Studs (Abstand im Billboard), einmal hinter die Kamera von A.
 
 ## Notizen für Planner
-<!-- implementer: entdeckte Zusatzarbeit -->
+- AV-12/T-124: Root-Versatz ist bis T-124 geklemmt (0). Nach T-124 `TorsoJointMaxOffset.Root` auf ca. 0,4 heben; dann greifen `HipBobStuds` und `Land.RootDrop` ohne weiteren Code, und `Athletic.HipBobKneeDeg` kann reduziert werden. Das Teil-B-Kriterium „Root senkt sich 0,15 Studs“ gilt erst dann.
+- Tuning im Playtest: `AccelLeanDegPerStudsPerS2` (0,12 war knapp, jetzt 0,15), Lauf-Schlüssel in `Poses.luau` (`runSeries`), Feder-Gruppen.
+- Offen: Teil B ist im selben Branch/PR (kein Abspalten nötig); Playtest steht komplett aus.
 
 ## Review
 <!-- reviewer -->

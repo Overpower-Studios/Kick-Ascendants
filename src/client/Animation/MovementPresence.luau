@@ -1,5 +1,5 @@
 --!strict
--- Bewegungs-Praesenz (T-108): fuer JEDEN Charakter (eigener und fremde) ein einheitlicher Blick auf Zustand, letztes Manoever und
+-- Bewegungs-Praesenz (T-108, T-126): fuer JEDEN Charakter (eigener und fremde) ein einheitlicher Blick auf Zustand, letztes Manoever und
 -- aus der Physik abgeleitete Werte. Posen- und Effekt-Tasks (T-109ff) lesen NUR hier, damit sie fuer alle Spieler gleich arbeiten.
 --
 --   MovementPresence.Get(character) -> Info?   (nil, wenn der Charakter nicht verfolgt wird)
@@ -8,11 +8,20 @@
 --     lastEvent / lastEventTime   letztes Ereignis (inkl. Teleport) und seine Serverzeit (0 = keins)
 --     velocity, horizontalSpeed, verticalSpeed (mit Vorzeichen)
 --     turnRate       Gierrate in rad/s (nach Teleport 0)
---     grounded, groundDistance   Bodenkontakt per kurzem Strahl im Pose-Takt (AnimationConfig.GroundProbeLength)
+--     forwardAccel / lateralAccel   Beschleunigung entlang / quer zur Blickrichtung (Studs/s^2, geglaettet mit Athletic.AccelSmoothTime,
+--                    nach Teleport 0; fremde aus der replizierten Geschwindigkeit, nie aus Positions-Differenzen)
+--     grounded, groundDistance   Bodenkontakt per kurzem Strahl (AnimationConfig.GroundProbeLength)
+--     airTime        Sekunden ohne Bodenkontakt (0 am Boden)
+--     lastAirVerticalSpeed   Vertikaltempo im letzten Abtast-Schritt vor dem Aufsetzen (bleibt bis zum naechsten Abheben stehen)
 --     speedMultiplier   Attribut FlightSpeedMultiplier am Spieler, Standard 1 (T-014 liefert es; kein require darauf)
 --     excessSpeed    max(0, Tempo - Move.BaseSpeed * speedMultiplier)
 --     lastTeleportTime  Serverzeit des letzten Teleports/der letzten Korrektur (0 = keine)
+--     lodTier        "Near" | "Mid" | "Far" (Pose-LOD, AnimationConfig.Lod)
+--   MovementPresence.GetMotion(character) -> Info?  wie Get, aber ohne Neuanlage der Tabelle (derselbe Tabellen-Inhalt wird jedes
+--     Abtast-Schritt ueberschrieben; nur fuer den Frame-Pfad der Posen, nicht aufbewahren)
 --
+-- Abtastung (T-126): der eigene Charakter und fremde Charaktere bis Lod.NearDistance (und im Bild) jedes Frame (FramePriority.Presence),
+-- alle anderen im Takt (PoseRate). Dasselbe LOD stellt PosePlayer:SetUpdateInterval ein.
 -- Eigener Charakter: Zustand aus MovementState, Tempo aus dem FlightController (Flug/Segelabstieg) -- ohne Netz-Umweg.
 -- Fremde: Zustand aus FxState (MovementSignals), Tempo aus der replizierten AssemblyLinearVelocity, NIE aus der
 -- Positions-Differenz (sonst entsteht beim Teleport eine riesige Tempo-Spitze).
@@ -42,11 +51,34 @@ export type Info = {
 	horizontalSpeed: number,
 	verticalSpeed: number,
 	turnRate: number,
+	forwardAccel: number,
+	lateralAccel: number,
 	grounded: boolean,
 	groundDistance: number?,
+	airTime: number,
+	lastAirVerticalSpeed: number,
 	speedMultiplier: number,
 	excessSpeed: number,
 	lastTeleportTime: number,
+	lodTier: string,
+}
+
+-- Schmaler Frame-Pfad: derselbe Inhalt wie Info, aber persistent pro Charakter (wird ueberschrieben, nicht kopieren).
+export type Motion = {
+	state: string,
+	subState: string?,
+	velocity: Vector3,
+	horizontalSpeed: number,
+	verticalSpeed: number,
+	turnRate: number,
+	forwardAccel: number,
+	lateralAccel: number,
+	grounded: boolean,
+	groundDistance: number?,
+	airTime: number,
+	lastAirVerticalSpeed: number,
+	speedMultiplier: number,
+	lodTier: string,
 }
 
 type Record = {
@@ -54,16 +86,18 @@ type Record = {
 	player: Player,
 	isLocal: boolean,
 	alive: boolean,
-	velocity: Vector3,
-	turnRate: number,
-	grounded: boolean,
-	groundDistance: number?,
+	motion: Motion,
+	lastVelocity: Vector3?,
 	lastYaw: number?,
 	lastTime: number,
 	seenTeleport: number,
 	posePlayer: PosePlayer.PosePlayer?,
 	animatorConnection: RBXScriptConnection?,
 }
+
+local TIER_NEAR = "Near"
+local TIER_MID = "Mid"
+local TIER_FAR = "Far"
 
 local records: { [Model]: Record } = {}
 local rayParams = RaycastParams.new()
@@ -72,6 +106,7 @@ rayParams.RespectCanCollide = true
 local filterList: { Instance } = {}
 local started = false
 local warnedR6 = false
+local frameSampling = false -- true, sobald der Frame-Pfad (Nahbereich) angemeldet ist
 
 local STATE_SUFFIX: { [string]: { state: string, sub: string? } } = {
 	Ground = { state = "Ground", sub = nil },
@@ -86,7 +121,22 @@ local function getTeleportTime(character: Model): number
 	return if last then last.time else 0
 end
 
--- Pro Pose-Takt: Tempo, Gierrate, Bodenkontakt.
+-- Filterliste des Bodenstrahls: alle verfolgten Charaktere (aendert sich nur bei Anmelden/Abmelden und im Takt).
+local function refreshFilter()
+	table.clear(filterList)
+	for character in records do
+		table.insert(filterList, character)
+	end
+	for _, other in Players:GetPlayers() do
+		local otherCharacter = other.Character
+		if otherCharacter and not table.find(filterList, otherCharacter) then
+			table.insert(filterList, otherCharacter)
+		end
+	end
+	rayParams.FilterDescendantsInstances = filterList
+end
+
+-- Eine Abtastung: Tempo, Gierrate, Beschleunigung, Bodenkontakt (jedes Frame im Nahbereich, sonst im Takt).
 local function sample(record: Record, now: number)
 	local character = record.character
 	local root = character:FindFirstChild("HumanoidRootPart")
@@ -94,55 +144,119 @@ local function sample(record: Record, now: number)
 	if root == nil or not root:IsA("BasePart") or humanoid == nil then
 		return
 	end
+	local motion = record.motion
 
 	local velocity = root.AssemblyLinearVelocity
 	if record.isLocal and MovementState.Get() ~= "Ground" then
 		velocity = FlightController.GetVelocity()
 	end
-	record.velocity = velocity
+	motion.velocity = velocity
+	motion.horizontalSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
+	motion.verticalSpeed = velocity.Y
 
-	-- Gierrate; nach einem Teleport/einer Korrektur neu ansetzen (kein Sprung im Winkel)
+	-- Gierrate und Beschleunigung; nach einem Teleport/einer Korrektur neu ansetzen (kein Sprung im Winkel, keine Spitze)
 	local look = root.CFrame.LookVector
 	local yaw = math.atan2(-look.X, -look.Z)
 	local teleportTime = getTeleportTime(character)
 	local previous = record.lastYaw
+	local previousVelocity = record.lastVelocity
 	local dt = now - record.lastTime
 	if previous == nil or teleportTime ~= record.seenTeleport or dt <= 0 then
-		record.turnRate = 0
+		motion.turnRate = 0
+		motion.forwardAccel = 0
+		motion.lateralAccel = 0
 	else
 		local delta = yaw - previous
 		delta = (delta + math.pi) % (2 * math.pi) - math.pi
-		record.turnRate = delta / dt
+		motion.turnRate = delta / dt
+		if previousVelocity and dt <= AnimationConfig.Smoothing.MaxStepSeconds * 5 then
+			local raw = (velocity - previousVelocity) / dt
+			local forward = Vector3.new(look.X, 0, look.Z)
+			if forward.Magnitude > 1e-3 then
+				forward = forward.Unit
+				local right = forward:Cross(Vector3.yAxis)
+				local alpha = 1 - math.exp(-dt / AnimationConfig.Athletic.AccelSmoothTime)
+				motion.forwardAccel += (raw:Dot(forward) - motion.forwardAccel) * alpha
+				motion.lateralAccel += (raw:Dot(right) - motion.lateralAccel) * alpha
+			end
+		end
 	end
 	record.seenTeleport = teleportTime
 	record.lastYaw = yaw
+	record.lastVelocity = velocity
 	record.lastTime = now
 
-	-- Bodenkontakt: kurzer Strahl unter den Fuessen; Filterliste (alle Spielercharaktere) baut tick() einmal pro Takt
+	-- Bodenkontakt: kurzer Strahl unter den Fuessen
 	local footOffset = humanoid.HipHeight + root.Size.Y / 2
 	local result = workspace:Raycast(root.Position, Vector3.new(0, -(footOffset + AnimationConfig.GroundProbeLength), 0), rayParams)
 	if result then
 		local distance = math.max(0, result.Distance - footOffset)
-		record.groundDistance = distance
-		record.grounded = distance <= AnimationConfig.GroundContactDistance
+		motion.groundDistance = distance
+		motion.grounded = distance <= AnimationConfig.GroundContactDistance
 	else
-		record.groundDistance = nil
-		record.grounded = false
+		motion.groundDistance = nil
+		motion.grounded = false
+	end
+	if motion.grounded then
+		motion.airTime = 0
+	else
+		motion.airTime += math.max(0, dt)
+		motion.lastAirVerticalSpeed = velocity.Y
 	end
 end
 
-local function tick()
-	table.clear(filterList)
-	for _, other in Players:GetPlayers() do
-		local otherCharacter = other.Character
-		if otherCharacter then
-			table.insert(filterList, otherCharacter)
+-- Pose-LOD: Stufe aus Abstand und Sichtbarkeit; stellt das Update-Intervall des PosePlayers ein.
+local function updateLod(record: Record)
+	local lod = AnimationConfig.Lod
+	local tier = TIER_NEAR
+	local camera = workspace.CurrentCamera
+	local root = record.character:FindFirstChild("HumanoidRootPart")
+	if not record.isLocal and camera and root and root:IsA("BasePart") then
+		local position = root.Position
+		local distance = (position - camera.CFrame.Position).Magnitude
+		local screen = camera:WorldToViewportPoint(position)
+		local size = camera.ViewportSize
+		local marginX = size.X * lod.OffscreenMargin
+		local marginY = size.Y * lod.OffscreenMargin
+		local visible = screen.Z > 0 and screen.X > -marginX and screen.X < size.X + marginX and screen.Y > -marginY and screen.Y < size.Y + marginY
+		if distance > lod.MidDistance or not visible then
+			tier = TIER_FAR
+		elseif distance > lod.NearDistance then
+			tier = TIER_MID
 		end
 	end
-	rayParams.FilterDescendantsInstances = filterList
+	record.motion.lodTier = tier
+	local posePlayer = record.posePlayer
+	if posePlayer then
+		local interval = 0
+		if tier == TIER_MID then
+			interval = 1 / lod.MidRate
+		elseif tier == TIER_FAR then
+			interval = 1 / lod.FarRate
+		end
+		posePlayer:SetUpdateInterval(interval)
+	end
+end
+
+-- Takt (PoseRate): LOD-Stufen neu bestimmen, alle nicht im Nahbereich liegenden Charaktere abtasten.
+local function tick()
+	refreshFilter()
 	local now = os.clock()
 	for _, record in records do
-		sample(record, now)
+		if not frameSampling or record.motion.lodTier ~= TIER_NEAR then
+			sample(record, now)
+		end
+		updateLod(record)
+	end
+end
+
+-- Jedes Frame: Nahbereich (eigener Charakter und Fremde der Stufe Near) abtasten.
+local function frame()
+	local now = os.clock()
+	for _, record in records do
+		if record.motion.lodTier == TIER_NEAR then
+			sample(record, now)
+		end
 	end
 end
 
@@ -178,6 +292,7 @@ local function setupPosePlayer(record: Record)
 			return
 		end
 		record.posePlayer = created
+		updateLod(record)
 
 		local animator = humanoid:FindFirstChildOfClass("Animator") or humanoid:WaitForChild("Animator", AnimationConfig.AnimatorWaitTimeout)
 		if animator and animator:IsA("Animator") and record.alive then
@@ -204,6 +319,7 @@ local function release(record: Record)
 		record.posePlayer = nil
 		posePlayer:Destroy()
 	end
+	refreshFilter()
 end
 
 local function onAttach(character: Model, player: Player, isLocal: boolean): () -> ()
@@ -212,10 +328,23 @@ local function onAttach(character: Model, player: Player, isLocal: boolean): () 
 		player = player,
 		isLocal = isLocal,
 		alive = true,
-		velocity = Vector3.zero,
-		turnRate = 0,
-		grounded = false,
-		groundDistance = nil,
+		motion = {
+			state = "Ground",
+			subState = nil,
+			velocity = Vector3.zero,
+			horizontalSpeed = 0,
+			verticalSpeed = 0,
+			turnRate = 0,
+			forwardAccel = 0,
+			lateralAccel = 0,
+			grounded = false,
+			groundDistance = nil,
+			airTime = 0,
+			lastAirVerticalSpeed = 0,
+			speedMultiplier = 1,
+			lodTier = TIER_NEAR,
+		},
+		lastVelocity = nil,
 		lastYaw = nil,
 		lastTime = os.clock(),
 		seenTeleport = getTeleportTime(character),
@@ -223,10 +352,37 @@ local function onAttach(character: Model, player: Player, isLocal: boolean): () 
 		animatorConnection = nil,
 	}
 	records[character] = record
+	refreshFilter()
+	updateLod(record)
 	setupPosePlayer(record)
 	return function()
 		release(record)
 	end
+end
+
+-- Zustand und Tempo-Multiplikator des Charakters in die Motion-Tabelle schreiben (billig, jedes Frame).
+local function refreshState(record: Record)
+	local motion = record.motion
+	if record.isLocal then
+		motion.state = MovementState.Get()
+		motion.subState = nil
+	else
+		local mapped = STATE_SUFFIX[MovementSignals.GetState(record.character) or "Ground"]
+		motion.state = if mapped then mapped.state else "Ground"
+		motion.subState = if mapped then mapped.sub else nil
+	end
+	local multiplier = record.player:GetAttribute(FlightConfig.Attributes.FlightSpeedMultiplier)
+	motion.speedMultiplier = if typeof(multiplier) == "number" and multiplier > 0 then multiplier else 1
+end
+
+-- Frame-Pfad der Posen: persistente Tabelle, nicht aufbewahren und nicht veraendern (siehe Kopfkommentar).
+function MovementPresence.GetMotion(character: Model): Motion?
+	local record = records[character]
+	if record == nil then
+		return nil
+	end
+	refreshState(record)
+	return record.motion
 end
 
 function MovementPresence.Get(character: Model): Info?
@@ -235,16 +391,8 @@ function MovementPresence.Get(character: Model): Info?
 		return nil
 	end
 	local net = FlightConfig.Effects.Net
-
-	local state: string
-	local subState: string? = nil
-	if record.isLocal then
-		state = MovementState.Get()
-	else
-		local mapped = STATE_SUFFIX[MovementSignals.GetState(character) or "Ground"]
-		state = if mapped then mapped.state else "Ground"
-		subState = if mapped then mapped.sub else nil
-	end
+	refreshState(record)
+	local motion = record.motion
 
 	local lastEvent: string? = nil
 	local lastEventTime = 0
@@ -260,25 +408,26 @@ function MovementPresence.Get(character: Model): Info?
 	end
 	consider(net.KindTeleport)
 
-	local multiplier = record.player:GetAttribute(FlightConfig.Attributes.FlightSpeedMultiplier)
-	local speedMultiplier = if typeof(multiplier) == "number" and multiplier > 0 then multiplier else 1
-	local velocity = record.velocity
-	local speed = velocity.Magnitude
-
+	local velocity = motion.velocity
 	return {
-		state = state,
-		subState = subState,
+		state = motion.state,
+		subState = motion.subState,
 		lastEvent = lastEvent,
 		lastEventTime = lastEventTime,
 		velocity = velocity,
-		horizontalSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude,
-		verticalSpeed = velocity.Y,
-		turnRate = record.turnRate,
-		grounded = record.grounded,
-		groundDistance = record.groundDistance,
-		speedMultiplier = speedMultiplier,
-		excessSpeed = math.max(0, speed - FlightConfig.Move.BaseSpeed * speedMultiplier),
+		horizontalSpeed = motion.horizontalSpeed,
+		verticalSpeed = motion.verticalSpeed,
+		turnRate = motion.turnRate,
+		forwardAccel = motion.forwardAccel,
+		lateralAccel = motion.lateralAccel,
+		grounded = motion.grounded,
+		groundDistance = motion.groundDistance,
+		airTime = motion.airTime,
+		lastAirVerticalSpeed = motion.lastAirVerticalSpeed,
+		speedMultiplier = motion.speedMultiplier,
+		excessSpeed = math.max(0, velocity.Magnitude - FlightConfig.Move.BaseSpeed * motion.speedMultiplier),
 		lastTeleportTime = getTeleportTime(character),
+		lodTier = motion.lodTier,
 	}
 end
 
@@ -301,7 +450,12 @@ function MovementPresence.Start()
 	started = true
 	MovementSignals.OnAttach(onAttach)
 	-- Bewusst immer angemeldet (auch bei PosesEnabled = false): die abgetasteten Presence-Daten (Tempo, grounded, ...) brauchen
-	-- das Debug-Billboard und die Folge-Tasks (T-109ff.) unabhaengig vom Hauptschalter; Kosten: ein Strahl pro Charakter und Takt.
+	-- das Debug-Billboard und die Folge-Tasks unabhaengig vom Hauptschalter. Bei PosesEnabled = false bleibt es beim Takt
+	-- (kein Frame-Rueckruf, alles im Takt abgetastet); mit Posen kommt der Frame-Pfad fuer den Nahbereich dazu.
+	if AnimationConfig.PosesEnabled then
+		frameSampling = true
+		PoseClock.OnFrame(frame, AnimationConfig.FramePriority.Presence)
+	end
 	PoseClock.OnTick(tick)
 	require(script.Parent.PresenceDebug).Start(MovementPresence)
 end

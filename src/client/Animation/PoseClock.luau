@@ -1,9 +1,11 @@
 --!strict
--- Takt-Uhr der Posen (T-107). Eine einzige PreSimulation-Verbindung (laeuft nur, solange jemand zuhoert).
--- Pro Frame: erst Takt-Rueckrufe (hoechstens einer pro Frame), dann Frame-Rueckrufe. So steht fest, dass die Posen
--- im Frame eines Takts neu berechnet UND im selben Frame geschrieben werden. PreSimulation laeuft nach dem Animator-Schritt.
--- Reihenfolge der Takt-Hoerer ist fest: aufsteigend nach Prioritaet (AnimationConfig.TickPriority), bei gleicher Prioritaet
--- nach Anmelde-Reihenfolge. Zustandslogik (setzt im Takt eine Pose) laeuft damit vor dem PosePlayer-Takt desselben Takts.
+-- Takt-/Frame-Uhr der Posen (T-107, T-126). Eine einzige PreSimulation-Verbindung (laeuft nur, solange jemand zuhoert).
+-- Pro Frame: erst Takt-Rueckrufe (hoechstens einer pro Frame), dann Frame-Rueckrufe. PreSimulation laeuft nach dem Animator-Schritt.
+-- PoseRate ist seit T-126 der Effekt-/Abtast-Takt (OnTick), NICHT mehr der Posen-Takt: Posen werden jedes Frame (OnFrame)
+-- berechnet und interpoliert.
+-- Reihenfolge der Takt-Hoerer: aufsteigend nach AnimationConfig.TickPriority, der Frame-Hoerer: aufsteigend nach
+-- AnimationConfig.FramePriority (Presence 0 < States 50 < Debug 75 < PosePlayer 100); bei gleicher Prioritaet nach
+-- Anmelde-Reihenfolge. So laeuft erst die Abtastung, dann die Zustandslogik, dann der PosePlayer desselben Frames.
 -- Wird spaeter auch von src/client/Vfx/ benutzt (OnTick).
 
 local RunService = game:GetService("RunService")
@@ -23,9 +25,11 @@ local listenerCount = 0
 local nextId = 0
 local accumulator = 0
 local tickCount = 0
+local frameCount = 0
 local connection: RBXScriptConnection? = nil
 
 local function step(dt: number)
+	frameCount += 1
 	accumulator += dt
 	local interval = 1 / AnimationConfig.PoseRate
 	if accumulator >= interval then
@@ -103,9 +107,15 @@ function PoseClock.OnTick(listener: (tickCount: number) -> (), priority: number?
 	return add(tickEntries, listener, priority or AnimationConfig.TickPriority.Default)
 end
 
--- Meldet sich fuer jeden Frame an (nach den Takt-Rueckrufen desselben Frames, Reihenfolge = Anmeldung). Rueckgabe: Funktion zum Abmelden.
-function PoseClock.OnFrame(listener: (dt: number) -> ()): () -> ()
-	return add(frameEntries, listener, AnimationConfig.TickPriority.Default)
+-- Meldet sich fuer jeden Frame an (nach den Takt-Rueckrufen desselben Frames). priority (Standard AnimationConfig.FramePriority.Presence):
+-- niedrigere Werte laufen im selben Frame zuerst; gleiche Prioritaet = Anmelde-Reihenfolge. Rueckgabe: Funktion zum Abmelden.
+function PoseClock.OnFrame(listener: (dt: number) -> (), priority: number?): () -> ()
+	return add(frameEntries, listener, priority or AnimationConfig.FramePriority.Presence)
+end
+
+-- Anzahl der Frames seit Start der Uhr (Debug: Posen ms pro Frame).
+function PoseClock.GetFrameCount(): number
+	return frameCount
 end
 
 function PoseClock.GetTickCount(): number
