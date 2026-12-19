@@ -1,6 +1,6 @@
 # T-125: Schneller stoppen, weniger gleiten (Flug-Tuning)
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-125-schneller-stoppen
 - **Abhängig von:** T-106 (Schwung-Modell), T-004 (Schub), T-007 (Haken)
@@ -69,5 +69,83 @@ Rechnung (Auslauf aus Tempo v0, Strecke = v²/2a bzw. Mittel):
 - **Arena-Rückdruck (T-011):** `ArenaBounds` kommentiert, das Ausgleiten fresse die Rückdrift. Mit Coast 120 (2 Studs/s pro Frame bei 60 FPS) erreicht eine Ruhe-Drift nach innen `ReturnSpeed` (8) nur noch bei Randtiefe > 1/3 der Zone; weiter aussen ist die Drift klein (a·Anteil·dt, einige Studs/s) und etwas framerate-abhängig. Man bleibt nicht draussen hängen (Auswärts-Tempo wird immer gebremst), aber im Playtest prüfen; ggf. `ReturnSpeed` oder Rückdruck anpassen.
 - Onboarding-Hinweis zur Vollbremse (F29) ist durch den schnellen Auslauf weniger dringlich.
 
-## Review
-<!-- reviewer -->
+## Review (2026-12-19, Runde 1)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft statisch (kein Studio-MCP): `git diff origin/main...HEAD` (FlightConfig 4 Werte, GDD, Task), Wirkorte
+Momentum (`StepExcess`, `DiveSpeed`), FlightController (Schwung-Modus, Rampe, Nur-Leertaste/Strg-Zweig, Blend, exitRate,
+Bremse), ArenaBounds, Boost, MovementState (Abheb-Blend), FlightValidator. `rojo build` ohne Fehler. Arena-Rückdrift per
+awk-Simulation (dt 1/30, 1/60, 1/144; Skript `arena125.awk` im Scratchpad des Reviewers).
+
+### Akzeptanzkriterien
+| # | Kriterium | Ergebnis |
+|---|---|---|
+| 1 | Aus 60 loslassen: 0,5 s / 15 Studs | Rechnerisch erfüllt (60/120, 60²/240). Playtest offen. |
+| 2 | Aus 85 loslassen: ≈ 0,9 s / ≈ 45 Studs | Rechnerisch erfüllt (0,42 s mit 60, dann 0,5 s mit 120). Playtest offen. |
+| 3 | Mit W: 85 → 60 in ≈ 1,7 s, 100 → 85 in ≈ 0,3 s | Rechnerisch erfüllt. Nebenwirkung auf Balance siehe W2. |
+| 4 | Kein Sprung-Zähler-Ausschlag | Rechnerisch erfüllt: grösste neue Rate 120 (Coast), Übergang Überschuss 60 → Rampe 120, Nur-Leertaste-Zweig vektoriell ≈ √(120² + 171²) ≈ 209; alles < 600. |
+| 5 | Unverändert: Segelabstieg, Ausklinken-Blend, Vollbremse, Haken-Auslauf, Schub-Rückkehr, Boden | Erfüllt (Code): Descent läuft als Provider (kein Coast), `DiveSpeed` nutzt `FastExcessDecay` nur > 100; Blend-/exitRate-Raten haben Vorrang vor Coast; Bremse 240 > Coast 120; Boost-Auslauf über exitRate + Hold; Walk unberührt. |
+| 6 | Arenarand loslassen: nicht hängen, driftet nach innen | **Nicht erfüllt** (siehe K1). Man wird aus dem äusseren Drittel herausgedrückt, bleibt dann aber dauerhaft in der Randzone stehen. Regression von T-011 Kriterium 7. |
+| 7 | Keine Errors/Warnings | Nicht prüfbar (kein Playtest); Asserts bleiben wahr (`CoastDecel > 0`; ArenaBounds-Assert verwendet keine geänderten Werte). |
+
+Zusatzfragen des Orchestrators:
+- **Sprung-Zähler, Asserts, FlightValidator (T-012):** unberührt. FlightValidator und CrystalField nutzen nur
+  `Momentum.AbsoluteMaxSpeed` (unverändert); `Debug.MaxSmoothAcceleration` 600 wird nirgends erreicht.
+- **FastExcessDecay ≥ IdleExcessDecay (z. B. 70)?** **Nicht empfohlen.** `FastExcessDecay` wirkt nicht nur ohne Eingabe,
+  sondern mit Eingabe im Gefälle zwischen 85 und 100 als `Fast · (1 − down)` gegen den Höhengewinn `40 · down`.
+  Netto-Gewinn > 0 erst ab: alt (25) 22,6°, neu (50) 33,7°, mit 70 39,5°. Bei 40° Neigung bräuchte man mit 70 von 85 auf
+  100 ≈ 21 s (Netto +0,7 Studs/s²), mit 50 ≈ 1,9 s. 70 würde den Sturz über 85 im normalen Flug praktisch abschaffen
+  (senkrecht nach unten bleibt erreichbar). Die Umkehrung 50 < 60 kostet ohne Eingabe nur ≈ 0,05 s auf 15 Studs/s
+  Überschuss – vernachlässigbar. Schub über 100 (T-004-Hold) und Segelabstieg-Sturz (`DiveSpeed`) brechen mit keinem
+  der Werte. Siehe K4.
+
+### Mängel
+**wichtig**
+- **K1 – `src/client/Movement/ArenaBounds.luau:76-81` (+ FlightController:368-375) – Rückdrift in der Randzone stirbt
+  (Regression T-011 Kriterium 7: „treibt zurück, bis er die Zone verlassen hat“).** Ohne Eingabe nimmt das Ausgleiten
+  pro Frame `CoastDecel · dt` von der Einwärtsdrift, der Rückdruck gibt `360 · Anteil · dt` zurück. Netto positiv nur bei
+  Anteil > 120/360 = 1/3, also Tiefe > 13,3 Studs (vorher > 2,2 Studs). Darunter oszilliert die Drift pro Frame um
+  `360 · Anteil · dt` und ist damit **framerate-abhängig**. Simulation (Start Tiefe 35, loslassen):
+  alt (Coast 20) verlässt die Zone bei allen Frameraten nach 4,4 s (Restschwung trägt ≈ 0,5 Studs hinaus);
+  neu (Coast 120) **verlässt die Zone nie**: nach 10 s Tiefe 1,3 (30 FPS) / 3,8 (60 FPS) / 7,0 (144 FPS), nach 30 s
+  bei 144 FPS noch 2,0. Man hängt also nicht „aussen“, aber dauerhaft in der Randzone (exponentielles Kriechen, τ ≈ 6,7 s
+  bei 60 FPS, ≈ 16 s bei 144 FPS). Der Assert `ReturnSpeed >= MIN_RETURN_SPEED` (6) schützt davor nicht mehr; seine
+  Herleitung (Kommentar Z. 25-26) galt für Coast 20.
+  **Vorschlag (Logik, Patricks Bereich, Task-Umfang erweitern):** Den Verlust, den das Ausgleiten **ohne Eingabe** in
+  diesem Frame an der Einwärtskomponente verursacht, beim Rückdruck wieder gutschreiben (nur bis `ReturnSpeed`).
+  Z. B. `ArenaBounds.Apply(..., dt, coasting: boolean)`; FlightController übergibt `coasting = momentumMode and not
+  hasInput` (bzw. auch im Nur-Leertaste/Strg-Zweig für die Waagrechte). In `pushStep`: wenn `coasting`, dann
+  `shortened = step - sourceInward` statt `step - max(sourceInward, 0)` (negatives sourceInward = Coast-Verlust zählt als
+  Zusatzraum), weiter begrenzt durch `ReturnSpeed - inwardSpeed`. Simuliert: verlässt die Zone aus Tiefe 35 nach 4,4 s,
+  aus Tiefe 3 nach 0,5 s, bei 30/60/144 FPS gleich, Frame-Änderung ≤ 315 Studs/s² (< 600). **Nicht** ohne
+  `coasting`-Flag: sonst hebt der Rückdruck eine Auswärts-Eingabe (W nach aussen) bis `ReturnSpeed` auf.
+  Assert ergänzen, dass die Rückdrift das Ausgleiten nicht mehr braucht (bzw. Kommentar zu MIN_RETURN_SPEED anpassen).
+  Alternative ohne Logik gibt es nicht sinnvoll (`PushbackAcceleration` müsste für die alte 2,2-Studs-Grenze ≈ 2200 sein).
+- **W2 – `src/shared/Data/FlightConfig.luau:247` `SlowExcessDecay` 5 → 15 verletzt das GDD-Balanceziel und eine
+  Patrick-Entscheidung, ohne dass es dokumentiert ist.** Das ist kein „Gleiten“ (W gehalten), sondern das Kern-Schwung-Modell:
+  - Profi-Rechnung (GDD Z. 106-112, Ziel 15–30 %): 85t − 7,5t² = 150 → 2,19 s → **12,5 %** Zeitgewinn, unter dem Ziel
+    (vorher 25 %).
+  - Mindest-Sinkwinkel, ab dem man mit W Schwung aufbaut: unter dem Deckel 7,2° → **22,0°** (40·sin > 15), zwischen 85 und
+    100 22,6° → **33,7°**. Bei 40° Neigung dauert 60 → 85 nun ≈ 2,3 s statt 1,2 s. „Sturz macht schnell“ wird deutlich zäher.
+  - F27 (Patrick, „80 Studs Sturz → ca. 5 s mit 85 → 60“) gilt nicht mehr (jetzt ≈ 1,7 s).
+  Vorschlag: Patrick explizit fragen. Wenn „schneller stoppen“ nur das Loslassen meint: `SlowExcessDecay` bei **10**
+  lassen (85t − 5t² = 150 → 2,0 s, 20 % im Zielband; 85 → 60 in 2,5 s) oder bei 5. Wenn 15 gewollt ist: Balance-Ziel,
+  F27 und T-106-Folgewerte im GDD bewusst neu entscheiden lassen und dokumentieren.
+- **W3 – `docs/design/GDD.md:99, 108-112, 1547` – veraltete Stellen nicht nachgezogen.** Z. 99 „fällt … in ≈ 0,6 s auf 85“
+  (jetzt 0,3 s); Z. 108 „Verfall 5 Studs/s² … 25 %“; Z. 109 „100 → 85 in 0,6 s … 30 %“; Z. 112 „nach ≈ 5 s verbraucht“;
+  Z. 1547 (F27) „ca. 5 s lang mit 85 → 60“. Mit „geändert auf Wunsch Patrick, T-125“ aktualisieren (abhängig von W2).
+
+**klein**
+- **K4 – `FlightConfig.luau:248` FastExcessDecay 50 < IdleExcessDecay 60:** belassen (siehe Zusatzfrage oben). Falls die
+  Umkehrung stört, höchstens auf 60 angleichen (Schwelle 36,9°, bei 40° 85 → 100 in ≈ 3,5 s), **nicht** 70. Planner-Notiz
+  im Task entsprechend korrigieren (keine Logikänderung nötig).
+- **K5 – `FlightController.luau:353-364` Nur-Leertaste/Strg-Zweig nutzt `CoastDecel` waagrecht:** Wer im Flug nur
+  Leertaste/Strg hält, verliert die Waagrecht-Fahrt jetzt in 0,5 s (aus 85 in 0,7 s) statt in 3–4 s. Folgerichtig zum
+  Wunsch, aber weder in „Prüfung der Wirkorte“ noch im GDD erwähnt. In Task und GDD (F29/Steigen) ergänzen, im Playtest
+  prüfen lassen.
+- **K6 – Task „Notizen für Planner“, Arena-Punkt:** Aussage „man bleibt nicht draussen hängen“ ist unvollständig: man
+  verlässt die Zone nicht mehr (K1). Nach Behebung von K1 anpassen.
+
+Ohne Befund: `--!strict`/APIs (keine Codeänderung ausser Daten), keine Magic Numbers, Remotes/Sicherheit unberührt
+(Server-Plausibilität nur über `AbsoluteMaxSpeed`), Ownership (nur `src/shared/Data`, im PR erwähnen), keine IP-Inhalte,
+Scope (nur Werte + GDD) eingehalten.
