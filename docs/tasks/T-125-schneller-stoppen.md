@@ -242,3 +242,87 @@ Geprüft statisch (kein Studio-MCP): `git diff 3fbf98c..HEAD` und `git diff orig
 Ohne Befund: `--!strict`, keine deprecated APIs, keine Magic Numbers (nur Config-Werte), Remotes/Server unberührt
 (FlightValidator nur `AbsoluteMaxSpeed`), Ownership (Movement = Patrick, Task-Owner Patrick; `src/shared` im PR erwähnen),
 keine IP-Inhalte, keine neuen Connections.
+
+## Review (2026-12-19, Runde 3)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Geprüft statisch (kein Studio-MCP): `git diff ba4333c..HEAD` und `git diff origin/main...HEAD`, FlightController `step()` (alle
+Zweige zwischen `pendingInstant` und `ArenaBounds.Apply`), ArenaBounds `pushStep`/`Apply`. `rojo build` ohne Fehler.
+Eigene 1D-Simulation (Reviewer-Scratchpad `r3.awk`, Verfall 120/60/50 je nach Tempo, dt 1/30, 1/60, 1/144).
+
+### Runde-2-Punkte
+| Punkt | Ergebnis |
+|---|---|
+| R2-W1 Gutschrift zu breit | Behoben. `pending == nil` schliesst ApplyImpulse, Debug-Impuls/-Sprung und Kehre aus; Override, Provider, Bremse, Auslauf (`exitRate`) und W/A/S/D liefern 0; `pushStep` schreibt höchstens `min(Auswärtsänderung, coastCredit)` gut. |
+| R2-K2 Nur Leertaste/Strg, Seite | Behoben (waagrechter Verlust wird gutgeschrieben). Nebenwirkung oben siehe R3-K1. |
+| R2-K3 Kommentare | Behoben (Kopf, `pushStep`, Apply). |
+| R2-K4 Task-Umfang | Behoben. |
+
+### Zusatzfragen
+- **Kann `coastCredit` positiv sein ohne echten Verlust?** Kollision: nein, `coastCredit` rechnet mit dem Soll-Tempo
+  (`currentVelocity`), nicht mit der Physik. Kurve (`TurnExcessLoss`, `MaxLateralAccel`): ohne waagrechte Eingabe nur über
+  zwei Wege: (a) `StepExcess` bei Leertaste/Strg allein mit **scharfem Blend** (`blendArmed`, z. B. nach Abheb-Sprung oder
+  Segeln → Flug) und Überschuss, (b) Rampenzweig bei Leertaste/Strg + scharfem Blend (`moveToward` auf das senkrechte Ziel).
+  In beiden dreht die Richtung nach oben, `|v_xz|` sinkt, auch wenn der Betrag gleich bleibt → Gutschrift für eine reine
+  Richtungsänderung. Folge klein: der Rückdruck bleibt durch `ReturnSpeed − inwardSpeed` auf 8 Studs/s Einwärtsdrift
+  gedeckelt, kein Hinausschieben, kein Tempo-Gewinn (Schwung-Deckel). Siehe R3-K2.
+- **Gutschrift bei Leertaste/Strg nur waagrecht?** Nur der *Betrag* stammt aus der Waagrechten; angewandt wird er entlang der
+  Gesamt-Rückdruckrichtung, also in der oberen Randzone auch senkrecht. Siehe R3-K1.
+- **Impuls 100 nach aussen, Tiefe 20 (60 FPS):** Impuls-Frame `pending ≠ nil` → Gutschrift 0, Schritt 3 → 97 nach aussen,
+  Ausflug-Deckel greift nicht (`outwardLimit(20)` = √(360·1200/40) ≈ 103,9; die Angabe „73,5“ im Umsetzungsbericht stimmt
+  nicht, ist aber folgenlos). Danach `sourceInward > 0` (Verfall verringert die Auswärtsfahrt) → Gutschrift 0, wie T-011.
+  Simulation: max. Tiefe 38,0 / 38,4 / 38,7 (< 40, Grenze nicht erreicht), danach Rückdrift, Zone verlassen nach 5,1–5,2 s.
+- **Ausgleiten aus Tiefe 35, Seite:** verlässt die Zone nach 4,4 s bei 30/60/144 FPS; max. Frame-Änderung 240/315/315.
+- **Sprung-Zähler:** grösste Nicht-Impuls-Änderung 315–348 Studs/s² (Simulation inkl. Impuls-Nachlauf), Netto entlang der
+  Rückdruckrichtung ≤ A·dt, da `pushStep − Gutschrift ≤ step`. < 600.
+
+### Akzeptanzkriterien
+| # | Kriterium | Ergebnis |
+|---|---|---|
+| 1 | Aus 60 loslassen: 0,5 s / 15 Studs | Rechnerisch erfüllt. Playtest offen. |
+| 2 | Aus 85 loslassen: ≈ 0,9 s / ≈ 45 Studs | Rechnerisch erfüllt. Playtest offen. |
+| 3 | Mit W 85 → 60 in ≈ 2,5 s, 100 → 85 in ≈ 0,3 s | Rechnerisch erfüllt. |
+| 4 | Kein Sprung-Zähler-Ausschlag | Rechnerisch erfüllt (s. o.). |
+| 5 | Unverändert: Segelabstieg, Ausklinken, Vollbremse, Haken-Auslauf, Schub-Rückkehr, Boden | Erfüllt (Code; Gutschrift nur im Schwung-Modus). |
+| 6 | Arenarand loslassen: driftet nach innen | **Seitlich erfüllt, oben nicht erfüllt** (R3-W1, Regression gegenüber Runde 2). |
+| 7 | Keine Errors/Warnings | Nicht prüfbar (kein Playtest); einziger Aufrufer von `Apply` passt zur Signatur, `rojo build` ok. |
+
+### Mängel
+**wichtig**
+- **R3-W1 – `src/client/Movement/FlightController.luau:406-411` – obere Randzone: Rückdrift stirbt wieder (Regression zu
+  Runde 2, T-011 Kriterium 7 / T-125 Kriterium 6).** `coastCredit` ist jetzt immer nur `|v_xz|` vorher − nachher, auch ohne
+  jede Eingabe. In der oberen Randzone wirkt der Rückdruck senkrecht; die Einwärts-(Abwärts-)Drift verliert durch
+  `CoastDecel` 120 pro Frame `120·dt`, die waagrechte Fahrt ist nach ≤ 0,5–0,9 s weg → Gutschrift 0 → gleicher Zustand wie
+  Review Runde 1 K1. Simulation (Tiefe 35, ohne Gutschrift): Zone **nie** verlassen, nach 10 s Tiefe 1,3 (30 FPS) / 3,8 (60) /
+  7,0 (144), framerate-abhängig; aus Tiefe 3 ebenfalls nie (0,2 / 0,7 / 1,6 nach 10 s). In Runde 2 (`coasting` für den
+  ganzen Vektor) war das gelöst. Der Kommentar „nie die Vertikale“ war nur für Leertaste/Strg verlangt (R2-K2), nicht für
+  „alle Tasten los“.
+  **Vorschlag:** ohne Eingabe den ganzen Verlust gutschreiben, nur bei Leertaste/Strg allein den waagrechten:
+  ```lua
+  if momentumMode and not planarInput and pending == nil then
+      if hasInput then -- nur Leertaste/Strg: nur waagrecht
+          coastCredit = math.max(flatBefore - flatAfter, 0)
+      else
+          coastCredit = math.max(velocity.Magnitude - current.currentVelocity.Magnitude, 0)
+      end
+  end
+  ```
+  Mit voller Gutschrift (= Simulation Modus 1) verlässt man auch oben die Zone nach 4,4 s bei allen Frameraten.
+
+**klein**
+- **R3-K1 – `ArenaBounds.luau:85-86` + `FlightController.luau:406-411` – waagrechte Gutschrift wird oben senkrecht angewandt.**
+  Leertaste in der oberen Randzone mit Restfahrt waagrecht: `sourceInward = −Δv_y < 0`, Gutschrift `min(Δv_y, 120·dt)` → der
+  Rückdruck nimmt bis zu 120 Studs/s² der Steig-Eingabe (171) zusätzlich weg, solange noch waagrechte Fahrt da ist (≤ 0,7 s).
+  Nur restriktiv (kein Entkommen), widerspricht aber dem Task-Text „in der oberen Randzone hebt der Rückdruck die Eingabe
+  nicht auf“. Vorschlag: statt eines Betrags den Verlust-Vektor übergeben (`coastLoss = vorher − nachher`, bei Leertaste/Strg
+  mit Y = 0) und in `pushStep` `credit = min(max(−sourceInward, 0), max(coastLoss:Dot(direction), 0))` rechnen; das löst
+  zugleich R3-K2 (Richtungsänderung liefert entlang der Rückdruckrichtung keinen Verlust). Alternativ in Task/Kommentar
+  korrekt beschreiben.
+- **R3-K2 – `FlightController.luau:406-411` – Gutschrift für reine Richtungsänderung** bei Leertaste/Strg + scharfem Blend
+  (s. o.). Durch `ReturnSpeed` gedeckelt; mit dem Vektor-Vorschlag aus R3-K1 erledigt.
+- **R3-K3 – Task „Umsetzung Runde 3“, R2-W1-Rechnung:** „Ausflug-Deckel auf 73,5 … 180 Studs/s²“ stimmt nicht (Grenze ≈ 103,9,
+  greift bei 97 nicht; Abbau mit max(Verfall, 360·Anteil)). Korrigieren.
+
+Ohne Befund: `--!strict`, keine deprecated APIs, keine Magic Numbers, keine neuen Connections, Remotes/Server unberührt
+(FlightValidator nur `AbsoluteMaxSpeed`), Ownership (Movement = Patrick; `src/shared/Data` im PR erwähnen), keine IP-Inhalte,
+Scope: Logik nur für die Arena-Rückdrift, im Task dokumentiert.
