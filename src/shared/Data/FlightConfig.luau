@@ -76,6 +76,8 @@ export type DashConfig = {
 
 export type SpeedModifierConfig = {
 	MinMultiplier: number,
+	ClampDecay: number,
+	TransitionTime: number,
 }
 
 export type ValidationConfig = {
@@ -298,7 +300,9 @@ local config: FlightConfig = {
 	}),
 
 	SpeedModifier = table.freeze({
-		MinMultiplier = 0.3, -- Faktor; Untergrenze des Tempo-Multiplikators -- Tuning (P)
+		MinMultiplier = 0.3, -- Faktor; Untergrenze des Tempo-Multiplikators ueber alle Quellen -- Tuning (P)
+		ClampDecay = 300, -- Studs/s^2; so schnell darf die Gesamtklemme (AbsoluteMaxSpeed x Multiplikator) beim Senken fallen: kein Tempo-Sprung (unter dem Sprung-Zaehler-Pruefwert), aber zuegig regelkonform (T-014) -- Tuning (P)
+		TransitionTime = 1.5, -- s; Server (FlightValidator): nach dem Senken des Multiplikators gilt so lange noch die alte, hoehere Grenze (Replikations-Verzoegerung + Abbau mit ClampDecay + Pruefintervall) (T-014) -- Tuning (P)
 	}),
 
 	Validation = table.freeze({
@@ -515,6 +519,17 @@ assert(
 		and config.Dash.EnergyCost >= 0
 		and config.Dash.EnergyCost <= config.Boost.MaxEnergy,
 	"FlightConfig: Dash.Speed/Duration/EndDecel > 0, Dash.GroundSpeed > Walk.Speed, beide Tempi <= Momentum.AbsoluteMaxSpeed, Dash.Cooldown >= Dash.Duration, Dash.EndDecel <= Debug.MaxSmoothAcceleration (sonst zaehlt der Sprung-Zaehler den Auslauf), Dash.ExcessLoss in [0, 1), Dash.ForwardFactor genau 0 oder 1, Dash.InputDeadzone in (0, 1), Walk.ExitForceHeadroom >= 1, Dash.EnergyCost in [0, Boost.MaxEnergy] erwartet"
+)
+
+assert(
+	config.SpeedModifier.MinMultiplier > 0
+		and config.SpeedModifier.MinMultiplier <= 1
+		and config.SpeedModifier.ClampDecay > 0
+		and config.SpeedModifier.ClampDecay <= config.Debug.MaxSmoothAcceleration / 2
+		and config.SpeedModifier.TransitionTime
+			> config.Momentum.AbsoluteMaxSpeed * (1 - config.SpeedModifier.MinMultiplier) / config.SpeedModifier.ClampDecay
+				+ 2 * config.Validation.CheckInterval,
+	"FlightConfig: SpeedModifier.MinMultiplier in (0, 1], ClampDecay in (0, Debug.MaxSmoothAcceleration / 2] (sonst zaehlt der Sprung-Zaehler den Abbau) und TransitionTime > Abbauzeit der Klemme + 2 x Validation.CheckInterval erwartet"
 )
 
 assert(
