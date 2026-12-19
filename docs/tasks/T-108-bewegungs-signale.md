@@ -1,6 +1,6 @@
 # T-108: Bewegungs-Signale für andere Spieler (Ausbau des Effekt-Kanals aus T-013)
 
-- **Status:** review (Runde 2 nach Review-Runde 1 umgesetzt)
+- **Status:** freigegeben (Review Runde 2; Playtest nach Prüfanleitung vor dem Merge)
 - **Owner:** Patrick
 - **Branch:** feature/T-108-bewegungs-signale
 - **Abhängig von:** T-107 (PosePlayer); **T-012 (PR #65, offen)** – Pflicht für den Teleport-Teil
@@ -290,3 +290,59 @@ Zusätzliche Prüfpunkte:
 ### Für Runde 2
 - Mangel 1 beheben; 2–3 gern mit erledigen, 4–8 optional.
 - Danach Playtest nach Prüfanleitung (mind. Schritte 1, 3, 5, 6, 8, 9, 10, 13) durch einen Menschen oder per Studio-MCP vor dem Merge.
+
+## Review (2026-12-19, Runde 2)
+Urteil: FREIGEGEBEN
+
+Geprüft: `git diff d518cf0..HEAD` (Commit 947aaf6), statisch gegen die Mängel aus Runde 1 und CLAUDE.md. `rojo build` läuft durch.
+Kein Studio-MCP (Vorgabe) → kein Kriterium im Playtest geprüft. **Bedingung vor dem Merge bleibt:** Playtest nach Prüfanleitung
+(mind. Schritte 1, 3, 5, 6, 8, 9, 10, 13, dazu ein Seiten-, ein Rückwärts- und ein Boden-Haken mit Blick auf `FxDashDir`) durch
+einen Menschen oder per Studio-MCP.
+
+### Akzeptanzkriterien
+Bewertung aus Runde 1 unverändert (statisch plausibel/erfüllt, im Playtest nicht geprüft). Kriterium 10 (T-013-Verhalten des Hakens)
+und die Vorgabe „payload.dir = Haken-Richtung“ jetzt statisch erfüllt (siehe Mangel 1).
+
+### Nachprüfung der Mängel aus Runde 1
+1. **Haken-Richtung (wichtig) – behoben.** `Dash.luau` setzt `lastDirection` in allen drei Zweigen nur bei Erfolg und vor
+   `setDashing(true)` (Dash.luau:175, 197, 235 → 268):
+   - Flug: `direction` aus `FlightController.GetInputDirection()` (kamerarelativ in Weltkoordinaten, über `computeTarget`), nach
+     `applyForwardFactor`; ohne Eingabe `-camera.CFrame.LookVector`. Seiten-/Rückwärtshaken liefern damit die gewählte
+     Richtung, nicht mehr die alte Flugrichtung. `.Unit` normiert auch den Fall, dass `applyForwardFactor` die Eingabe
+     unverändert durchreicht.
+   - Boden: `horizontalDirection` (waagrecht, Einheitslänge, kamerarelativ) – `dir` ist jetzt auch am Boden gesetzt.
+   - Segelabstieg: `dashVelocity.Unit` (waagrechte Haken-Richtung plus Sinkrate, also die tatsächliche Stoss-Richtung); nie Null,
+     da `direction` ≠ 0 und `GroundSpeed`/Sinkrate > 0.
+   - Einheitslänge besteht die Server-Prüfung (`DirMaxLength` 1,01).
+   - `MovementSignals` liest `Dash.GetLastDirection()` synchron im `IsDashing`-Handler. Auch bei verzögerten Signalen
+     (Deferred) bleibt der Wert bis zum nächsten Haken stabil (Abklingzeit 1,0 s ≫ Signalverzögerung).
+   - Kein require-Kreis: `Dash` → Boost, BrakeAndTurn, FlightController, FlightDebugOverlay, FlightInput, GroundMovement
+     (→ FlightController, FlightInput, Momentum), MovementState; keines davon requirt `MovementSignals`, `FlightEffects` oder
+     `Animation/*`. Der alte `FlightController`-require in `MovementSignals` ist entfernt, keine Restnutzung.
+2. Burst-Art – behoben (`AnimationConfig.Debug.SignalBurstKind`).
+3. Magic Numbers – behoben (`LateObserverSeconds`, `PresenceBillboardInterval`, Hintergrund-Transparenz/-Farbe).
+4. Yield-Hinweis in der API-Doku – behoben.
+5. Filterliste einmal pro `tick()` – behoben.
+6. PoseClock immer angemeldet – Begründung tragfähig. Kosten bei `PosesEnabled = false`: eine `PreSimulation`-Verbindung
+   (Akkumulator pro Frame), pro Takt (`PoseRate`) einmal die Filterliste und ein Raycast pro verfolgtem Charakter – bei 8 Spielern
+   vernachlässigbar. Ausserhalb von Studio hat die Abtastung bis T-109ff. keinen Abnehmer; bewusst so akzeptiert.
+7. Respawn-Doppelmeldung – behoben. Ablauf geprüft: `CharacterRemoving` → `FlightController.cleanup` → `MovementState.onSession(false)`
+   → ggf. `OnChanged("Ground")` (gilt noch dem alten Character); `CharacterAdded` → `MovementSignals.attach` (vor FlightController
+   verbunden) setzt `lastReportedState = nil` und meldet genau einmal `Ground`; `applyStartState` → `setState("Ground")` löst kein
+   `OnChanged` aus. Ergebnis: genau eine Zustandsmeldung pro neuem Character. Bei `StartState = "Flight"` zwei verschiedene
+   Meldungen (korrekt).
+8. Streaming-Lücke `FlightEffects` – als bekannte Lücke bis T-117 notiert, ok.
+
+Keine neuen Fehler gefunden. Ownership: nur Patrick-Bereiche (`src/client/Movement/Dash.luau` jetzt in „Betroffene Dateien“) und
+shared `AnimationConfig` (im PR erwähnen). `--!strict` erhalten, keine deprecated APIs. IP: keine Original-Namen/-Inhalte.
+
+### Mängel (nach Schwere)
+**kritisch** – keine
+**wichtig** – keine
+**klein**
+1. `docs/tasks/T-108-bewegungs-signale.md`, „Entscheidungen“ (Haken-Richtung über `FlightController.GetVelocity()`, Dash.luau nicht
+   angefasst) und „Notizen für Planner“, erster Punkt – nach Runde 2 veraltet. Beim nächsten Anfassen auf `Dash.GetLastDirection()`
+   umschreiben bzw. streichen.
+2. `src/client/Movement/MovementSignals.luau:92-98` – `reportState` entdoppelt gegen die letzte *gesendete* Meldung. Verwirft der Server
+   sie (Rate-Limit), wird derselbe Zustand nicht erneut gesendet; praktisch nur beim Respawn relevant, genauso wie vorher. Nur
+   notieren; falls es im Playtest auffällt: Server-Stand nicht entdoppeln, sondern beim Respawn immer senden (ist schon so).
