@@ -1,6 +1,6 @@
 # T-124: Physik-Körper unabhängig von Posen (Massless + eigene Kollisionsgruppe)
 
-- **Status:** in-arbeit
+- **Status:** freigegeben
 - **Owner:** Patrick
 - **Branch:** feature/T-124-physik-koerper
 - **Abhängig von:** T-107 (Pose-Grundgerüst, `AnimationConfig.TorsoJointMaxAngle`, Debug-Posenwechsel).
@@ -348,3 +348,44 @@ Vor dem Einschalten von `PhysicsConfig.Enabled` im Repo: menschlicher Playtest a
 2. Tod setzt auch `Massless = false` (`restorePart`). 3. Player-Verbindungen werden bei `PlayerRemoving` getrennt.
 4. `PosePlayer`: Begrenzungs-Warnung nur bei `PhysicsConfig.Enabled`. 5. `DescendantRemoving` setzt Teile auf Default/`Massless=false`.
 6. Fehlender Humanoid: einmalige Warnung. Geprueft nur statisch (`rojo build`), kein Studio.
+
+## Review (2026-12-19, Runde 2)
+Urteil: FREIGEGEBEN (statisch; Playtest aller Kriterien vor dem Einschalten von `PhysicsConfig.Enabled` bleibt Pflicht)
+
+Geprüft: `git diff b760655..HEAD` (Server, `PhysicsConfig`, GDD, Task) und Gesamtdiff
+`git diff origin/feature/T-107-pose-grundgeruest...HEAD` (9 Dateien). `rojo build` fehlerfrei. Kein Studio-MCP.
+
+### Akzeptanzkriterien
+Unverändert gegenüber Runde 1: alle Playtest-Kriterien **nicht prüfbar** (statisch plausibel), `TorsoJointMaxAngle`
+angehoben **erfüllt**. Mit `Enabled = false` (Repo-Standard) bleibt das Spiel wie vor T-124 (`start()` kehrt sofort zurück,
+Client nutzt `TorsoJointMaxAngleCoupled`, keine Begrenzungs-Warnung mehr).
+
+### Punkte aus Runde 1
+1. **behoben.** `isolateBodyGroup()` beim Start und am Anfang jedes `setupCharacter` (idempotent, ≤ 32 Gruppen, billig);
+   öffentliche `isolateGroup(name)`; Hinweis in `PhysicsConfig.luau` und GDD „Technik“ (für Fabian). Lücke nur für Gruppen,
+   die nach dem Spawn mitten im Leben registriert werden – dafür ist `isolateGroup` da.
+2. **behoben.** `restorePart` setzt `Default` und `Massless = false`.
+3. **behoben.** Player-Verbindungen in `PlayerRemoving` getrennt; zusätzliches `cleanup(player.Character)` ist idempotent,
+   doppelter Aufruf mit `CharacterRemoving`/`AncestryChanged` unschädlich (nil-Prüfung).
+4. **behoben** (Variante: Warnung nur bei `PhysicsConfig.Enabled`, Kappung bei `false` bleibt still und gewollt).
+5. **behoben.** `DescendantRemoving` setzt verlassende Teile zurück. Tod/Destroy geprüft: Beim Tod trennt `cleanup` zuerst
+   alle Verbindungen, `BreakJointsOnDeath` entfernt nur Gelenke (keine `BasePart`s); beim Respawn trennt `CharacterRemoving`
+   vorher. Feuert es bei einem direkten `Destroy()` doch noch, setzt es nur Werte an Teilen, die gleich zerstört werden –
+   harmlos. Umhängen innerhalb des Charakters: falls Removing+Added feuern, gewinnt Added (richtige Endwerte).
+6. **behoben.** Einmalige Warnung ohne Humanoid.
+
+Gesamtdiff ohne neue Fehler: `--!strict`, Services oben, keine Magic Numbers, keine Remotes, keine deprecated APIs,
+Ownership eingehalten (`init.server.luau` eine Zeile und `src/shared/Data/*` im PR-Text für Fabian erwähnen), kein IP-Bezug.
+
+### Mängel
+**kritisch:** keine. **wichtig:** keine.
+
+**klein** (nicht freigabe-relevant)
+- `CharacterPhysicsService.luau:52` – `isolateGroup` mit unregistriertem Namen (Tippfehler, Aufruf vor dem Registrieren) ist
+  ein stiller No-op. Vorschlag: `warn` im `else`-Zweig. Abgemildert durch `isolateBodyGroup()` beim nächsten Spawn.
+- Task-Abschnitt „Nachmessen mit AnimationConstraint-Gelenken“ passt zur Umsetzung (Dienst fasst nur `BasePart`s an,
+  BallSocket-/AnimationConstraints bleiben unberührt). Ergänzen: `Massless` wirkt nur, wenn das Teil **nicht** Wurzel
+  seiner Baugruppe ist. Sind die AnimationConstraints `IsKinematic = false`, ist jedes Glied eine eigene Baugruppe,
+  `Massless` dort wirkungslos und die Entkopplung beruht allein auf der Kollisionsgruppe – an `AssemblyMass` des HRP
+  (erwartet ~HRP-Masse) sofort erkennbar. Beim Tod mit aktiven BallSockets prüfen, ob die auf `Default` zurückgesetzten
+  Glieder untereinander/mit dem HRP zittern (Schritt 12).
