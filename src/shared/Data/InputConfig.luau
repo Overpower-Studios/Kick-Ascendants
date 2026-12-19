@@ -45,6 +45,9 @@ export type DebugBindings = {
 	TestBoostOnMomentum: Enum.KeyCode,
 	TestBoostOnDive: Enum.KeyCode,
 	RefillBoostEnergy: Enum.KeyCode,
+	PoseNext: Enum.KeyCode,
+	PoseAutoCycle: Enum.KeyCode,
+	PoseResetTest: Enum.KeyCode,
 }
 
 -- Ein Touch-Button im Cluster rechts unten (T-010). Alle Masse in "Einheiten" u: 1 u = Kantenlaenge eines normalen Buttons.
@@ -127,6 +130,9 @@ local config: InputConfig = {
 		TestBoostOnMomentum = Enum.KeyCode.KeypadEight, -- Impuls Debug.TestMomentumSpeed in Blickrichtung + sofortiger Schub (T-004)
 		TestBoostOnDive = Enum.KeyCode.KeypadNine, -- Impuls Debug.TestDiveSpeed in Blickrichtung + sofortiger Schub (T-004)
 		RefillBoostEnergy = Enum.KeyCode.KeypadZero, -- Schubenergie voll auffuellen (T-004)
+		PoseNext = Enum.KeyCode.KeypadPeriod, -- Testposen durchschalten: Neutral > TestA > TestB > TestSmear (T-107)
+		PoseAutoCycle = Enum.KeyCode.KeypadPlus, -- Testposen in jedem Takt automatisch wechseln, an/aus (T-107)
+		PoseResetTest = Enum.KeyCode.KeypadMinus, -- TestSmear als One-Shot, dann Reset() nach 1 Takt (T-107)
 	}),
 
 	StickDeadzone = 0.15, -- Anteil 0..1 des Stick-Ausschlags -- Tuning (P)

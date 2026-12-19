@@ -3,7 +3,9 @@
 - **Status:** geplant (Plan freigegeben: Patrick, 2026-12-17)
 - **Owner:** Patrick
 - **Branch:** feature/T-110-posen-flug
-- **Abhängig von:** T-108 (bringt T-107 und T-012 mit); T-014 (PR #66, offen) für das Multiplikator-Kriterium.
+- **Abhängig von:** T-108 (bringt T-107 und T-012 mit); **T-124** (Physik-Körper unabhängig von Posen – ohne ihn
+  begrenzt T-107 das Wurzelgelenk auf 15°, Vorneigung 35°/70° und Seitenneigung 35° wären nicht erreichbar);
+  T-014 (PR #66, offen) für das Multiplikator-Kriterium.
   T-101, T-106 (Ausgleiten) und T-011 (Randzone) sind gemerged.
 - **GDD-Abschnitt:** docs/design/GDD.md#posen-und-effekte-pro-zustand
 
