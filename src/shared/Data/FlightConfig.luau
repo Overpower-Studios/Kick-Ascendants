@@ -95,6 +95,18 @@ export type AttributesConfig = {
 	LastDashTime: string,
 	FxBoosting: string,
 	FxDashAt: string,
+	FxState: string,
+	FxBraking: string,
+	FxDashDir: string,
+	FxLandSpeed: string,
+	FxTakeoffAt: string,
+	FxFoldAt: string,
+	FxReleaseAt: string,
+	FxCatchAt: string,
+	FxLandAt: string,
+	FxTurnAt: string,
+	FxTeleportAt: string,
+	FxDebugAccepted: string,
 	FlightSpeedMultiplier: string,
 	MovementState: string,
 }
@@ -103,9 +115,20 @@ export type AttributesConfig = {
 export type EffectsNetConfig = {
 	KindBoost: string,
 	KindDash: string,
+	KindBrake: string,
+	KindLand: string,
+	KindTeleport: string,
+	StateKinds: { string },
+	SwitchKinds: { string },
+	EventKinds: { string },
+	Kinds: { string },
+	EventAttributes: { [string]: string },
 	BucketSize: number,
 	RefillPerSecond: number,
 	BoostMaxSeconds: number,
+	BrakeMaxSeconds: number,
+	WarnIntervalSeconds: number,
+	DirMaxLength: number,
 	WaitTimeout: number,
 }
 
@@ -318,6 +341,18 @@ local config: FlightConfig = {
 		LastDashTime = "LastDashTime", -- Attribut-Name (String); lokaler Zeitstempel (workspace:GetServerTimeNow()) des letzten Haken-Starts, fuer den Konter-Haken (Kampf-Feature)
 		FxBoosting = "FxBoosting", -- Attribut-Name (String); AM CHARACTER, vom Server gesetzt (T-013): Schub-Zustand fuer alle Clients
 		FxDashAt = "FxDashAt", -- Attribut-Name (String); AM CHARACTER, vom Server gesetzt (T-013): workspace:GetServerTimeNow() des letzten Haken-Starts
+		FxState = "FxState", -- Attribut-Name (String); AM CHARACTER, vom Server gesetzt (T-108): aktueller Zustand (Ground/Flight/Descent/DescentDive/DescentSlow)
+		FxBraking = "FxBraking", -- Attribut-Name (String); AM CHARACTER (T-108): Vollbremsung an/aus
+		FxDashDir = "FxDashDir", -- Attribut-Name (String); AM CHARACTER (T-108): Haken-Richtung (Vector3, Einheitsvektor), vor FxDashAt gesetzt
+		FxLandSpeed = "FxLandSpeed", -- Attribut-Name (String); AM CHARACTER (T-108): Aufprall-Tempo der letzten Landung, vor FxLandAt gesetzt
+		FxTakeoffAt = "FxTakeoffAt", -- Attribut-Name (String); AM CHARACTER (T-108): Serverzeit des letzten Abhebens
+		FxFoldAt = "FxFoldAt", -- Attribut-Name (String); AM CHARACTER (T-108): Serverzeit des letzten Einklappens
+		FxReleaseAt = "FxReleaseAt", -- Attribut-Name (String); AM CHARACTER (T-108): Serverzeit des letzten Ausklinkens
+		FxCatchAt = "FxCatchAt", -- Attribut-Name (String); AM CHARACTER (T-108): Serverzeit des letzten Auffangens
+		FxLandAt = "FxLandAt", -- Attribut-Name (String); AM CHARACTER (T-108): Serverzeit der letzten Landung
+		FxTurnAt = "FxTurnAt", -- Attribut-Name (String); AM CHARACTER (T-108): Serverzeit der letzten Kehre
+		FxTeleportAt = "FxTeleportAt", -- Attribut-Name (String); AM CHARACTER (T-108): Serverzeit der letzten Server-Versetzung/-Korrektur (T-012)
+		FxDebugAccepted = "FxDebugAccepted", -- Attribut-Name (String); AM CHARACTER, nur Studio (T-108): Zaehler der vom Server angenommenen Meldungen
 		FlightSpeedMultiplier = "FlightSpeedMultiplier", -- Attribut-Name (String)
 		MovementState = "MovementState", -- Attribut-Name (String); lokales LocalPlayer-Attribut mit der Code-ID des Bewegungszustands
 	}),
@@ -326,9 +361,34 @@ local config: FlightConfig = {
 		Net = table.freeze({
 			KindBoost = "Boost", -- Art-Wert im Remote (String-Enum) -- fest
 			KindDash = "Dash", -- Art-Wert im Remote (String-Enum) -- fest
-			BucketSize = 6, -- Meldungen; Burst-Groesse des Rate-Limits pro Spieler -- Tuning (P)
-			RefillPerSecond = 4, -- Meldungen/s; Nachfuellrate des Rate-Limits (Schub an/aus + Haken liegen im Normalbetrieb darunter) -- Tuning (P)
+			KindBrake = "Brake", -- Art-Wert im Remote (String-Enum) -- fest
+			KindLand = "Land", -- Art-Wert im Remote (String-Enum); Nutzdaten speed -- fest
+			KindTeleport = "Teleport", -- NUR lokal (nie im Remote): Server-Versetzung/-Korrektur, T-012/T-108 -- fest
+			-- Zustaende (genau einer aktiv), Schalter (an/aus mit Sicherheits-Rueckstellung), Ereignisse (einmalig). Kinds = alle gueltigen Arten im Remote.
+			StateKinds = table.freeze({ "Ground", "Flight", "Descent", "DescentDive", "DescentSlow" }),
+			SwitchKinds = table.freeze({ "Boost", "Brake" }),
+			EventKinds = table.freeze({ "Dash", "Takeoff", "Fold", "Release", "Catch", "Land", "Turn" }),
+			Kinds = table.freeze({
+				"Ground", "Flight", "Descent", "DescentDive", "DescentSlow",
+				"Boost", "Brake",
+				"Dash", "Takeoff", "Fold", "Release", "Catch", "Land", "Turn",
+			}),
+			-- Ereignis-Art -> Zeitstempel-Attribut am Character (Namen wie in Attributes)
+			EventAttributes = table.freeze({
+				Dash = "FxDashAt",
+				Takeoff = "FxTakeoffAt",
+				Fold = "FxFoldAt",
+				Release = "FxReleaseAt",
+				Catch = "FxCatchAt",
+				Land = "FxLandAt",
+				Turn = "FxTurnAt",
+			}),
+			BucketSize = 12, -- Meldungen; Burst-Groesse des Rate-Limits pro Spieler (T-108: mehr Arten, bisher 6) -- Tuning (P)
+			RefillPerSecond = 10, -- Meldungen/s; Nachfuellrate des Rate-Limits (bisher 4) -- Tuning (P)
 			BoostMaxSeconds = 2, -- s; Server setzt FxBoosting spaetestens danach zurueck (verlorenes "Aus", Rate-Limit) -- Tuning (P)
+			BrakeMaxSeconds = 2, -- s; Server setzt FxBraking spaetestens danach zurueck -- Tuning (P)
+			WarnIntervalSeconds = 60, -- s; hoechstens eine Warnung (nur Studio) pro Spieler und Intervall bei verworfenen Meldungen -- Tuning (P)
+			DirMaxLength = 1.01, -- Laenge der Haken-Richtung (Einheitsvektor plus Rundung) -- fest
 			WaitTimeout = 5, -- s; max. Wartezeit auf HumanoidRootPart eines Charakters -- Tuning (P)
 		}),
 		Assets = table.freeze({
@@ -523,6 +583,9 @@ assert(
 		and config.Effects.Net.BoostMaxSeconds > config.Boost.Duration
 		and config.Effects.Net.WaitTimeout > 0
 		and config.Effects.Net.KindBoost ~= config.Effects.Net.KindDash
+		and config.Effects.Net.BrakeMaxSeconds > 0
+		and config.Effects.Net.WarnIntervalSeconds > 0
+		and config.Effects.Net.DirMaxLength >= 1
 		and config.Effects.Boost.Rate > 0
 		and config.Effects.Boost.Lifetime > 0
 		and config.Effects.Boost.Transparency >= 0

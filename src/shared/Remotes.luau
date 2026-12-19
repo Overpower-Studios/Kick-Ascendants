@@ -10,7 +10,8 @@
 --   CrystalFeedback Server -> Client: Art (Pickup/Deposit/Dropped/Released) + Menge + Position
 --   VaultAlert      Server -> Team-Clients: eigener Hort nimmt Schaden
 --   MovementCorrection Server -> Client: Ziel-CFrame + Grund "Correction" (Verstoss, Zustand bleibt) / "Teleport" (Server-Versetzung, Zustand Ground, Tempo 0), T-012
---   MovementFxState Client -> Server: rein kosmetische Zustandsmeldung (Art "Boost"/"Dash" + bool), Server setzt Fx-Attribute am Character (T-013)
+--   MovementFxState Client -> Server: rein kosmetische Meldung FireServer(kind: string, active: boolean, payload: { dir: Vector3?, speed: number? }?).
+--                   Arten: FlightConfig.Effects.Net.Kinds (Zustaende, Schalter Boost/Brake, Ereignisse). Server prueft und setzt Fx-Attribute am Character (T-013, T-108)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
