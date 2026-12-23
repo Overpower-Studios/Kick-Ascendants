@@ -444,7 +444,15 @@ local function update(self: PosePlayer, dt: number)
 			if state.tPos ~= pos or posV ~= Vector3.zero then
 				pos, posV = PoseMath.stepVector(pos, posV, state.tPos, c)
 			end
-			state.rot, state.pos = limitTorso(state, rot, pos)
+			local limitedRot, limitedPos = limitTorso(state, rot, pos)
+			if limitedRot ~= rot then
+				-- an der Grenze: Federgeschwindigkeit mitskalieren, damit das Gelenk nicht klebt
+				rotV = rotV * (limitedRot.Magnitude / math.max(rot.Magnitude, 1e-6))
+			end
+			if limitedPos ~= pos then
+				posV = Vector3.zero
+			end
+			state.rot, state.pos = limitedRot, limitedPos
 			state.rotV, state.posV = rotV, posV
 		end
 	end

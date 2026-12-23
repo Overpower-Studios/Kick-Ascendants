@@ -88,6 +88,7 @@ type Record = {
 	alive: boolean,
 	motion: Motion,
 	lastVelocity: Vector3?,
+	flightSource: boolean, -- Tempo kommt vom FlightController statt von der Physik
 	lastYaw: number?,
 	lastTime: number,
 	seenTeleport: number,
@@ -147,8 +148,14 @@ local function sample(record: Record, now: number)
 	local motion = record.motion
 
 	local velocity = root.AssemblyLinearVelocity
+	local flightSource = false
 	if record.isLocal and MovementState.Get() ~= "Ground" then
 		velocity = FlightController.GetVelocity()
+		flightSource = true
+	end
+	if flightSource ~= record.flightSource then
+		record.lastVelocity = nil -- Tempo-Quelle gewechselt: keine Beschleunigungsspitze aus dem Quellensprung
+		record.flightSource = flightSource
 	end
 	motion.velocity = velocity
 	motion.horizontalSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
@@ -345,6 +352,7 @@ local function onAttach(character: Model, player: Player, isLocal: boolean): () 
 			lodTier = TIER_NEAR,
 		},
 		lastVelocity = nil,
+		flightSource = false,
 		lastYaw = nil,
 		lastTime = os.clock(),
 		seenTeleport = getTeleportTime(character),

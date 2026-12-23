@@ -112,7 +112,7 @@ function Athletic.Update(
 
 	-- Stand: Atem und Gewichtsverlagerung
 	local breath = PoseMath.breath(now, cfg.BreathPeriod, state.offset) * stand
-	local shift = cfg.WeightShiftRootRollDeg * math.sin(TWO_PI * (now / cfg.WeightShiftPeriod + (state.offset + 0.37) % 1)) * stand
+	local shift = cfg.WeightShiftRootRollDeg * math.sin(TWO_PI * (now / cfg.WeightShiftPeriod + (state.offset + cfg.WeightShiftPhaseOffset) % 1)) * stand
 
 	-- Rumpf-Gegendrehung (rechte Schulter vorn, wenn das linke Bein vorn ist: Kontakt links bei Phase 0)
 	local twist = cfg.TorsoTwistDeg * math.cos(TWO_PI * phase) * run
@@ -134,8 +134,8 @@ function Athletic.Update(
 	local kneeBob = cfg.HipBobKneeDeg * bob
 	layer.LeftKnee.rot = Vector3.new(-kneeBob, 0, 0)
 	layer.RightKnee.rot = Vector3.new(-kneeBob, 0, 0)
-	layer.LeftHip.rot = Vector3.new(kneeBob * 0.5, 0, 0)
-	layer.RightHip.rot = Vector3.new(kneeBob * 0.5, 0, 0)
+	layer.LeftHip.rot = Vector3.new(kneeBob * cfg.HipBobHipShare, 0, 0)
+	layer.RightHip.rot = Vector3.new(kneeBob * cfg.HipBobHipShare, 0, 0)
 
 	-- Kopf: Neigung und Rolle von Root + Waist (gefederter Ist-Wert des letzten Updates) zu HeadStabilize ausgleichen
 	local rootRot = posePlayer:GetJointRotation("Root") or Vector3.zero

@@ -725,20 +725,25 @@ und dürfen dabei nicht flackern (T-110).
 | `Ground.AirDelay` | 0,05 s | erst so lange ohne Bodenkontakt gilt „in der Luft“ (Entprellung an Kanten/Rampen) |
 | `SmearSeconds` / `SmearStretch` / `SmearOvershoot` | 0,06 s / 0,6 Studs Versatz in Bewegungsrichtung / 15 % über das Ziel | ersetzt `SmearHoldTicks` |
 | `ImpactHoldSeconds` | 0,17 s | ersetzt `ImpactHoldTicks` |
-| `TorsoJointMaxOffset` | `Root` 0,4 Studs (nur senkrecht), `Waist`/`Neck` 0 | Absenkung beim Einfedern/Hüft-Wippen, bis T-124 |
+| `TorsoJointMaxOffset` | `Root` 0 bis T-124, danach ca. 0,4 Studs (nur senkrecht, nach unten), `Waist`/`Neck` 0 | AV-12 (Patrick, 2026-12-19): bis T-124 federt nur Knie/Hüfte/Rumpf |
 | `StrideLength` | 8 Studs pro Doppelschritt (bei 16 Studs/s = 2 Doppelschritte/s) | Phase 0..1 |
 | `Ground.MaxStrideRate` | 2,5 Doppelschritte/s | ersetzt `Ground.MaxCycleRate` (10 Posen/s) |
 | `Ground.RunFullSpeed` | 8 Studs/s | darunter wird zwischen Stand und Lauf gemischt |
 | `Ground.JumpBlendSpeed` | 25 Studs/s | Vertikaltempo, ab dem Steigen bzw. Fallen voll gilt (0 = Scheitel) |
-| `Ground.Land` (Frequenz / Dämpfung / `FullSpeed` / `RootDrop`) | 4 Hz / 0,5 / 60 Studs/s / 0,35 Studs | Lande-Feder (Einfedern) |
+| `Ground.Land` (Frequenz / Dämpfung / `FullSpeed` / `RootDrop` / `MinValue`) | 4 Hz / 0,5 / 60 Studs/s / 0,35 Studs / −0,2 | Lande-Feder (Einfedern); `RootDrop` wirkt erst ab T-124 (AV-12); `MinValue` = Untergrenze (Zurückfedern) |
 | `Athletic.BreathPeriod` / `BreathWaistDeg` / `BreathShoulderDeg` | 3,5 s / 2° / 2° | Atmen im Stand |
 | `Athletic.WeightShiftPeriod` / `WeightShiftRootRollDeg` | 7 s / 2° | Gewichtsverlagerung im Stand |
 | `Athletic.RunLeanDeg` | 8° bei `Walk.Speed` | Vorneigung nach Tempo |
-| `Athletic.AccelLeanDegPerStudsPerS2` / `AccelLeanMaxDeg` / `AccelSmoothTime` | 0,12 / 12° / 0,12 s | Vorneigung nach Beschleunigung (negativ = Rücklage) |
+| `Athletic.AccelLeanDegPerStudsPerS2` / `AccelLeanMaxDeg` / `AccelSmoothTime` | 0,15 / 12° / 0,12 s | Vorneigung nach Beschleunigung (negativ = Rücklage) |
 | `Athletic.HipBobStuds` / `HipRollDeg` / `TorsoTwistDeg` | 0,15 Studs / 4° / 8° | Hüft-Wippen, Hüft-Kippen, Rumpf-Gegendrehung |
+| `Athletic.HipBobKneeDeg` / `HipBobHipShare` / `HipBobPhase` | 9° / 0,5 / π/2 | Ersatz-Wippen über Knie und Hüfte bis T-124 (Hüft-Anteil = Share × Knie-Winkel; Phase = tiefster Punkt an den Tiefpunkt-Schlüsseln) |
+| `Athletic.LeanSoftMaxDeg` / `WaistLeanShare` | 30° / 0,7 | weiche Obergrenze der Gesamt-Vorneigung (tanh) / Anteil davon auf Waist, Rest Root |
+| `Athletic.WeightShiftPhaseOffset` | 0,37 | Phasenversatz der Gewichtsverlagerung gegen den Atem |
 | `Athletic.ArmSwingScaleMin` | 0,5 (bei `RunFullSpeed`) → 1,0 (bei `Walk.Speed`) | Arm-Gegenschwung nach Tempo |
 | `Athletic.HeadStabilize` | 0,7 | Anteil der Rumpf-Neigung/-Rolle, den der Hals ausgleicht |
 | `Lod.NearDistance` / `MidDistance` / `MidRate` / `FarRate` | 120 / 250 Studs / 30 /s / 10 /s | Posen-LOD (ersetzt `FullRateDistance` / `HalfRateDistance`) |
+| `Lod.OffscreenMargin` | 0,15 (Anteil der Bildschirmgröße) | so weit außerhalb des Bilds gilt ein Charakter noch als sichtbar (sonst Stufe Far) |
+| `FramePriority` | `Presence` 0 / `States` 50 / `Debug` 75 / `PosePlayer` 100 | Reihenfolge der Frame-Hörer (`PoseClock.OnFrame`) |
 | `PoseBudgetMs` | 0,6 ms pro Frame (alle Charaktere) | Teil von `PerfBudgetMs` |
 | `Flight.HoverPeriod` (statt `HoverSwapTime`) | 2,0 s | Wiegen im Schweben/Segeln (T-110/T-111) |
 | `LeanCurve` (statt `LeanSteps`) | 0° / 35° / 70° bei ≤ 5 / 30 / ≥ 50 Studs/s, linear dazwischen (× Tempo-Multiplikator) | Vorneigung im Flug (T-110) |
@@ -821,12 +826,11 @@ eines Menschen (Studio-Einstellung bzw. `CLAUDE.md`).
       Effekte ab sofort flüssig (weiches Wachsen und Ausblenden), dann ändern sich Brief-Vorgaben („kein weiches
       Ausblenden“, Flipbook im Takt) und die Kriterien „VFX-Updates/s 12 ±1“. Beispiel: Ein Schub-Stoss wächst entweder
       in 3–4 sichtbaren Sprüngen (gezeichneter Look, Kontrast zum weichen Körper) oder gleitend.
-- [ ] **AV-12 Rumpf-Absenkung vor T-124.** T-126 senkt beim Einfedern und Hüft-Wippen das Wurzelgelenk um bis zu
-      0,4 Studs (`TorsoJointMaxOffset`). Bisher galt bis T-124 „kein Versatz an Rumpf-Gelenken“ (T-107, K6). *Vorschlag:*
-      erlauben, weil 0,4 Studs weit unter dem Abstand Unterkörper–Boden (≈ 2 Studs) liegen; T-126 prüft im Playtest,
-      dass die Standhöhe des HumanoidRootPart gleich bleibt. Alternative: Wert 0 bis T-124, dann federt nur über Knie und
-      Hüfte (sieht weniger nach Gewicht aus). Beispiel: Bei einer Sprung-Landung sinkt der Oberkörper kurz sichtbar ab
-      und federt zurück, die Füsse bleiben auf dem Boden.
+- [x] **AV-12 Rumpf-Absenkung vor T-124 – entschieden (Patrick, 2026-12-19): Root-Versatz 0 bis T-124, danach ca. 0,4.**
+      Bis T-124 federt der Körper nur über Knie, Hüfte und Oberkörper (`TorsoJointMaxOffset.Root` = 0; `Athletic.HipBobStuds`
+      und `Ground.Land.RootDrop` bleiben als angeforderte Werte stehen, wirken aber erst nach T-124). Danach kommt das Absenken
+      per Config (`TorsoJointMaxOffset.Root` ca. 0,4; Standhöhe des HumanoidRootPart dann im Playtest prüfen). Bisher galt bis
+      T-124 „kein Versatz an Rumpf-Gelenken“ (T-107, K6).
 
 ## Kristall-Modus
 Arbeitsname des Modus: **Kristallhatz**. Eigene Begriffe:

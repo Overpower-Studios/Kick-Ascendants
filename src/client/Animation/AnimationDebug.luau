@@ -153,11 +153,11 @@ local function overlayText(): string
 		changedRate = (stats.changedFrames - lastChanged) / elapsed
 		foreignRate = (stats.foreignFrames - lastForeign) / elapsed
 		fps = (frames - lastFrames) / elapsed
-		msPerFrame = if frames > lastFrames then (stats.seconds - lastSeconds) / (frames - lastFrames) * 1000 else 0
+		msPerFrame = if frames > lastFrames then (PoseClock.GetDispatchSeconds() - lastSeconds) / (frames - lastFrames) * 1000 else 0
 		lastUpdates = stats.updates
 		lastChanged = stats.changedFrames
 		lastForeign = stats.foreignFrames
-		lastSeconds = stats.seconds
+		lastSeconds = PoseClock.GetDispatchSeconds()
 		lastFrames = frames
 		rateWindowStart = now
 	end

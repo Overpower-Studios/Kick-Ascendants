@@ -85,6 +85,8 @@ export type AthleticConfig = {
 	HipBobStuds: number,
 	HipBobKneeDeg: number,
 	HipBobPhase: number,
+	HipBobHipShare: number,
+	WeightShiftPhaseOffset: number,
 	HipRollDeg: number,
 	TorsoTwistDeg: number,
 	ArmSwingScaleMin: number,
@@ -146,7 +148,7 @@ local config: AnimationConfig = {
 	-- den Physik-Koerper nicht merklich veraendern). Groessere Winkel erst nach Massless/Kollisionsgruppe-Umbau (T-124).
 	TorsoJointMaxAngle = table.freeze({ Root = 15, Waist = 35, Neck = 45 }),
 	-- Studs; maximaler Versatz der Rumpf-Gelenke NACH UNTEN (Y negativ; andere Achsen und nach oben immer 0). Bis T-124 = 0
-	-- (Orchestrator-Entscheidung, GDD AV-12: Einfedern nur ueber Knie/Huefte/Rumpfneigung). Nach T-124 fuer Root auf ca. 0,4 heben.
+	-- (Patrick, 2026-12-19, GDD AV-12 entschieden: Einfedern nur ueber Knie/Huefte/Rumpfneigung). Nach T-124 fuer Root auf ca. 0,4 heben.
 	TorsoJointMaxOffset = table.freeze({ Root = 0, Waist = 0, Neck = 0 }),
 	-- Takt-Reihenfolge fuer PoseClock.OnTick: niedrig zuerst.
 	TickPriority = table.freeze({ Default = 0 }),
@@ -183,6 +185,8 @@ local config: AnimationConfig = {
 		AccelSmoothTime = 0.12, -- s; Glaettung der Beschleunigung (Presence)
 		HipBobStuds = 0.15, -- Studs; senkrechtes Huefte-Wippen (wirkt nur, soweit TorsoJointMaxOffset es zulaesst)
 		HipBobKneeDeg = 9, -- Grad; Ersatz bis T-124: gleiche Wippbewegung ueber Knie (Huefte +Haelfte)
+		HipBobHipShare = 0.5, -- 0..1; Anteil von HipBobKneeDeg, der als Hueft-Beugung mitgeht
+		WeightShiftPhaseOffset = 0.37, -- 0..1; Phasenversatz der Gewichtsverlagerung gegen den Atem
 		HipBobPhase = math.pi / 2, -- rad; tiefster Punkt an den Tiefpunkt-Schluesseln (Phase 0,125 und 0,625)
 		HipRollDeg = 4, -- Grad; Becken-Rolle im Lauf (sinkt zur Schwungbein-Seite)
 		TorsoTwistDeg = 8, -- Grad; Waist-Gierung gegen die Huefte

@@ -1,6 +1,6 @@
 # T-126: Flüssige, athletische Posen (Feder-Modell, stetiger Lauf-Zyklus, Athletik-Schicht)
 
-- **Status:** in-arbeit
+- **Status:** review
 - **Owner:** Patrick
 - **Branch:** feature/T-126-fluessige-posen
 - **Abhängig von:** T-109 (bringt T-107 und T-108 mit; Branch ist darauf gestapelt, PR-Reihenfolge T-107 → T-108 →
@@ -180,7 +180,7 @@ Teil A
 Teil B
 - [ ] A läuft aus dem Stand los (W): Vorneigung (Overlay) erreicht innerhalb von 0,3 s ≥ 12° und pendelt sich bei
       konstantem Tempo auf 8 ±1,5° ein; A lässt W los: kurz Rücklage (Vorneigung ≤ −3°), nach 0,6 s 0 ±1,5°.
-- [ ] Laufen: Root senkt sich 2× pro Doppelschritt um 0,15 ±0,03 Studs (Overlay); Kopf-Neigung relativ zum HRP
+- [ ] Laufen: **ab T-124** senkt sich Root 2× pro Doppelschritt um 0,15 ±0,03 Studs (Overlay; bis dahin ist der Root-Versatz 0, GDD AV-12). **Ersatz bis T-124:** Die Knie beugen sich 2× pro Doppelschritt um 9 ±2° zusätzlich (`Athletic.HipBobKneeDeg`, Overlay Gelenkwerte; Gelenk-Anteil der Hüfte 0,5 × Knie). Kopf-Neigung relativ zum HRP
       ≤ 30 % der Rumpf-Neigung (Overlay); bei Kontakt links ist die rechte Schulter vorn (Vorzeichen-Prüfung im Overlay).
 - [ ] Stand: Atem-Periode 3,5 ±0,3 s, Waist-Ausschlag 2 ±0,5°; A und B stehen nebeneinander: ihre Atem-Phasen
       unterscheiden sich (Overlay/Billboard zeigen die Phase).
@@ -203,7 +203,7 @@ In `src/shared/Data/AnimationConfig.luau` (alle Tuning-Startwerte des Planners; 
 | Smoothing.ManeuverBlendIn / ManeuverBlendOut | 0,04 s / 0,12 s (erst ab T-113 genutzt) | Planner |
 | SmearSeconds / SmearOvershoot / SmearStretch | 0,06 s / 0,15 / 0,6 Studs | Planner (ersetzt SmearHoldTicks) |
 | ImpactHoldSeconds | 0,17 s | Planner (ersetzt ImpactHoldTicks) |
-| TorsoJointMaxOffset | Root 0,4 Studs (nur nach unten), Waist 0, Neck 0 | Planner (GDD AV-12) |
+| TorsoJointMaxOffset | Root 0 bis T-124, danach ca. 0,4 Studs (nur nach unten), Waist 0, Neck 0 | Patrick, 2026-12-19 (GDD AV-12, entschieden) |
 | FramePriority | Presence 0, States 50, PosePlayer 100 | Planner |
 | Ground.IdleSpeed / StrideLength | 1 Stud/s / 8 Studs (unverändert) | T-109 |
 | Ground.MaxStrideRate | 2,5 Doppelschritte/s | Planner (ersetzt MaxCycleRate 10 Posen/s) |
@@ -242,12 +242,12 @@ um 90° über eine kritisch gedämpfte Feder mit 4,5 Hz hat die höchste Geschwi
 - Feder: geschlossene Lösung der gedämpften Feder (alle Dämpfungsbereiche), pro Gruppe einmal pro Update berechnet; Hitch-Deckel `Smoothing.MaxStepSeconds`. Rechnen in Euler-Grad (Posen < 150°, kein Slerp nötig).
 - `SetBlend(…, 0)` während einer laufenden Blende ändert nur das Ziel (die Blende läuft weiter): so überlebt die Eintritts-Blende (`StateBlend`) die Frame-Aufrufe der Zustandsmodule. Gewichte dürfen negativ sein (Catmull-Rom als Gewichte der 4 Nachbar-Schlüssel).
 - Zusätzliche API `SetAdditive(pose, gewicht)` (für `LandSoft`, additiv über Stand/Lauf) und `GetJointRotation/GetJointOffset` (Kopf-Stabilisierung, Debug).
-- **AV-12:** `TorsoJointMaxOffset` = 0 für Root/Waist/Neck (Kommentar: nach T-124 Root auf ca. 0,4 heben). Folge: `HipBobStuds` und `Land.RootDrop` sind angefordert, aber geklemmt (Root-Y bleibt 0). Ersatz bis T-124: Wippen über Knie/Hüfte (`Athletic.HipBobKneeDeg`), Einfedern über LandSoft (Hüfte/Knie/Rumpf). **Das Teil-B-Kriterium „Root senkt sich 2× pro Doppelschritt um 0,15 Studs“ ist damit bis T-124 nicht erfüllbar**; das Overlay zeigt „Wippen (angef.)“ und „Root-Y“ (= 0), die Wipp-Bewegung zeigt sich an den Knien.
+- **AV-12 (entschieden: Patrick, 2026-12-19, im GDD eingetragen):** `TorsoJointMaxOffset` = 0 für Root/Waist/Neck (Kommentar: nach T-124 Root auf ca. 0,4 heben). Folge: `HipBobStuds` und `Land.RootDrop` sind angefordert, aber geklemmt (Root-Y bleibt 0). Ersatz bis T-124: Wippen über Knie/Hüfte (`Athletic.HipBobKneeDeg`), Einfedern über LandSoft (Hüfte/Knie/Rumpf). **Das Teil-B-Kriterium „Root senkt sich 2× pro Doppelschritt um 0,15 Studs“ ist damit bis T-124 nicht erfüllbar**; das Overlay zeigt „Wippen (angef.)“ und „Root-Y“ (= 0), die Wipp-Bewegung zeigt sich an den Knien.
 - Lauf-Schlüssel haben keine Waist-Neigung (Vorneigung kommt komplett aus der Athletik-Schicht, damit „Vorneigung 8°“ = `RunLeanDeg`).
 - `AccelLeanDegPerStudsPerS2` von 0,12 auf **0,15** gehoben: bei 0,12 erreichte die Vorneigung 12° nur knapp (0,25–0,27 s, bei 30 FPS nicht).
 - Frame-Abtastung in `MovementPresence` nur bei `PosesEnabled = true` (sonst bleibt es beim Takt, keine neue Verbindung). LOD: `Lod.OffscreenMargin` (neu, 0,15) = Toleranz am Bildrand. Hohe Stufe (Far) = ausserhalb des Bilds oder > `MidDistance`, ohne Athletik-Schicht.
 - Debug-Tasten (Keypad, `InputConfig.Debug`): `PoseNext` (.) schaltet TestA → TestB → TestSmear → Neutral → frei durch und **übersteuert** die Bodenposen (sonst überschreibt GroundPoses jedes Frame); `PoseAutoCycle` (+), `PoseResetTest` (−, Teleport-Test). Max. Gelenkschritt = Euler-Abstand zum Vor-Update, 1-s-Fenster, Teleport-Frame ausgenommen; Fenster läuft von selbst (neu messen: 1 s warten). Overlay/Billboard zeigen alle Messwerte der Kriterien (Phase, Gewichte, Lande-x, Vorneigung, Kopf-Neigung, Updates/s, Transform/s, Posen ms/Frame, FPS).
-- Teleport N2 (T-109-Review): `pendingReset` wird im ersten Ground-Frame eingelöst.
+- Teleport N2 (T-109-Review): `pendingReset` wird im ersten Ground-Frame eingelöst, verfällt aber nach `TeleportQuietMaxSeconds` (Runde 2, K1).
 
 **Test (statisch + awk-Simulation, `scratchpad/sim.awk`, `sim2.awk`; Rojo-Build `rojo build default.project.json` läuft ohne Fehler)**
 Simulation mit den echten Werten (Schlüsselreihen aus Poses.luau, Catmull-Rom, Feder Beine 7 Hz/1,0, Arme 4,5 Hz/0,7, 2 Doppelschritte/s):
@@ -404,3 +404,35 @@ Teil B
   `lastVelocity = nil` setzen.
 - K7 Scope: Die zusätzliche API (`SetAdditive`, `GetJointRotation/Offset`, `FramePriority.Debug`) steht nicht im Task,
   ist aber begründet und dokumentiert. Zur Kenntnis, kein Mangel.
+
+## Umsetzung Runde 2 (2026-12-23)
+Statisch umgesetzt, **nicht im Spiel getestet** (kein Studio-MCP in dieser Runde). `rojo build default.project.json` läuft
+ohne Fehler. `PosesEnabled` bleibt `false`.
+
+Geänderte Dateien
+- `docs/design/GDD.md`, `docs/tasks/T-126-fluessige-posen.md` (W1, K4)
+- `src/shared/Data/AnimationConfig.luau` (K3, W1-Kommentar), `src/client/Animation/Athletic.luau` (K3)
+- `src/client/Animation/States/GroundPoses.luau` (K1), `src/client/Animation/PoseClock.luau`, `AnimationDebug.luau` (K2)
+- `src/client/Animation/PosePlayer.luau` (K5), `src/client/Animation/MovementPresence.luau` (K6)
+
+Pro Punkt
+- **W1:** GDD AV-12 als entschieden eingetragen („Root-Versatz 0 bis T-124, danach ca. 0,4 (Patrick, 2026-12-19)“), Startwerte-Tabelle
+  angeglichen. Task-Kriterium „Root senkt sich 0,15 Studs“ gilt „ab T-124“; Ersatz-Prüfung über das Knie-Einfedern (Knie 9 ±2°
+  zusätzlich, 2× pro Doppelschritt). Der Kommentar bei `TorsoJointMaxOffset` nennt die Entscheidung (Patrick, GDD AV-12).
+- **K1:** `pendingReset` verfällt, sobald `now >= quietUntil` (`TeleportQuietMaxSeconds` = 1 s), auch außerhalb des Zustands Ground.
+- **K2:** `PoseClock` misst die Rechenzeit der gesamten Verteilung (Takt-Rückrufe = Abtastung/Presence-Tick, Frame-Rückrufe =
+  Presence, GroundPoses, Athletic, Debug, PosePlayer) mit `os.clock`, nur bei `Debug.Enabled`; `GetDispatchSeconds()`. Das Overlay
+  „Posen ms/Frame“ nutzt diese Summe statt nur `PosePlayer.update`. Messwert steht weiter aus (Playtest).
+- **K3:** `Athletic.WeightShiftPhaseOffset` (0,37) und `Athletic.HipBobHipShare` (0,5) in der Config; Werte unverändert, Rechnung
+  unverändert.
+- **K4:** GDD-Startwerte nachgezogen: `AccelLeanDegPerStudsPerS2` 0,15; neu `HipBobKneeDeg`/`HipBobHipShare`/`HipBobPhase`,
+  `LeanSoftMaxDeg`/`WaistLeanShare`, `WeightShiftPhaseOffset`, `Lod.OffscreenMargin`, `FramePriority` (inkl. `Debug` 75),
+  `Ground.Land.MinValue`.
+- **K5:** An der Rumpf-Grenze wird `rotV` im Verhältnis Grenzbetrag/Betrag skaliert, bei geklemmtem Versatz `posV` = 0.
+- **K6:** `MovementPresence.sample` merkt die Tempo-Quelle (`flightSource`) und setzt bei Wechsel `lastVelocity = nil`.
+
+Nachgerechnet (awk): K5-Skalierung bei Betrag 20° gegen Grenze 15° und rotV 40°/s ergibt 30°/s (Richtung bleibt, Betrag im
+Verhältnis); bei Betrag ≤ Grenze bleibt rotV unverändert. K3/K4 ändern keine Zahlen.
+
+Playtest weiter offen (Patrick): alle Kriterien aus „Prüfanleitung“, zusätzlich Teleport aus dem Sinkflug (K1) und Aufsetzen nach
+Flug (K6).

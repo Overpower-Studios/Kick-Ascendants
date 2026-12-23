@@ -116,6 +116,10 @@ local function update(record: Record, now: number)
 	local names = ground.PoseNames
 	local smoothing = AnimationConfig.Smoothing
 
+	if record.pendingReset and now >= record.quietUntil then
+		record.pendingReset = false -- vorgemerkter Reset verfaellt nach TeleportQuietMaxSeconds (kein spaeter Sprung beim Aufsetzen)
+	end
+
 	if motion.state ~= STATE_GROUND then
 		if record.active then
 			record.active = false

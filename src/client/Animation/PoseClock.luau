@@ -26,9 +26,11 @@ local nextId = 0
 local accumulator = 0
 local tickCount = 0
 local frameCount = 0
+local dispatchSeconds = 0 -- Debug: Rechenzeit aller Takt- und Frame-Rueckrufe (Abtastung, Zustaende, PosePlayer)
 local connection: RBXScriptConnection? = nil
 
 local function step(dt: number)
+	local startedAt = if AnimationConfig.Debug.Enabled then os.clock() else 0
 	frameCount += 1
 	accumulator += dt
 	local interval = 1 / AnimationConfig.PoseRate
@@ -48,6 +50,9 @@ local function step(dt: number)
 		if entry.active then
 			entry.listener(dt)
 		end
+	end
+	if startedAt ~= 0 then
+		dispatchSeconds += os.clock() - startedAt
 	end
 end
 
@@ -116,6 +121,11 @@ end
 -- Anzahl der Frames seit Start der Uhr (Debug: Posen ms pro Frame).
 function PoseClock.GetFrameCount(): number
 	return frameCount
+end
+
+-- Debug: aufsummierte Rechenzeit aller Rueckrufe (nur mit Debug.Enabled): gesamter Posen-Pfad inkl. Abtastung.
+function PoseClock.GetDispatchSeconds(): number
+	return dispatchSeconds
 end
 
 function PoseClock.GetTickCount(): number
