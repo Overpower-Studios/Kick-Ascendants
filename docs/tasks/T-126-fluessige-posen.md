@@ -291,3 +291,116 @@ Das Kriterium „≤ 12°/Frame bei 60 FPS“ ist erfüllt (max. 9,2 + kleine At
 
 ## Review
 <!-- reviewer -->
+
+## Review Runde 1 (2026-12-23)
+Urteil: ÄNDERUNGEN NÖTIG
+
+Statisch geprüft (Diff `origin/feature/T-109-posen-bodengang...c7a6198`, 10 Dateien in `src/`). Kein Studio-MCP, kein
+luau-analyze. `rojo build` läuft ohne Fehler. Nachgerechnet mit awk: Feder, Catmull-Rom, Lande-Feder, LOD, Sprung-Blend
+und Gelenkschritt. **Keines der Akzeptanzkriterien ist im Spiel geprüft.** Alles, was unten „Playtest“ heisst, muss
+Patrick vor dem Merge abnehmen.
+
+### Nachgerechnet (statisch, erfüllt)
+- **Feder (`PoseMath.springCoefficients`):** In allen drei Bereichen (kritisch, unterkritisch, überkritisch) ist die
+  geschlossene Form korrekt hergeleitet. Gegenprobe: ein Schritt mit 0,25 s ergibt dasselbe wie 1000 Teilschritte, bis
+  auf 6 Stellen (z = 1,0 / 0,7 / 1,3). Die Lösung ist exakt, also bei jedem dt stabil (auch bei einem Ruckler von
+  0,25 s) und unabhängig von der Bildrate. Der Hitch-Deckel `MaxStepSeconds` = 0,1 bremst nur. Bei dt = 0 kommt die
+  Einheitsmatrix heraus, kein NaN.
+- **`impulsePeakFactor`:** Die Formel stimmt. Sie gilt nur für z < 1, und genau das sichert ein Assert für
+  `Ground.Land` ab. Lande-Feder bei 53 Studs/s: Höchstwert 0,882 nach 0,05 s (60 und 144 FPS) bzw. 0,815 bei 30 FPS
+  (Abtastung, Δ 0,07 ≤ 0,1). Zurückfedern −0,14, nach 0,6 s 0,0005. Hüpfer mit < 20 Studs/s: ≤ 0,33.
+- **Catmull-Rom:** Die Gewichte stimmen mit der Standardform überein, ihre Summe ist 1, an den Stützstellen sind sie exakt.
+  Die zyklische Indizierung stimmt (Luau-`%` rundet ab). Die vier Nachbarn sind immer verschieden (8 Schlüssel). Die
+  Spiegel-Schlüssel decken sich mit der um 4 verschobenen `runSeries`.
+- **Gelenkschritt im Lauf (16 Studs/s):** Ohne Feder kommt der Zielschritt bei 60 FPS auf Hüfte 9,5°, Knie 11,4° und
+  Schulter 9,3° pro Frame. Mit Bein-Feder 7 Hz und Knie-Wippen sind es Knie 8,8° und Hüfte 7,2° (≤ 12).
+  Phasenschritt 0,033 pro Frame (< 0,05). 16 Studs/s → 2,0 Doppelschritte/s, 8 Studs/s → 1,0.
+- **Sprung-Blend:** Rise/Apex/Fall summieren sich zu 1 und sind bei v = 0 stetig. Schlechtestes Apex-Gewicht im Frame
+  nächst dem Scheitel (Schwerkraft 196,2): 0,935 bei 60 FPS, 0,97 bei 144 FPS, 0,87 bei 30 FPS (das Kriterium gilt bei
+  60 FPS). Die Basis-Summe aus Stand, Lauf und Luft ist schon 1, die Normierung greift nicht.
+- **LOD (`interval − dt/2`):** Mid: 30,0 / 30,0 / 28,8 Updates/s bei 30 / 60 / 144 FPS. Far: 10,0 / 10,0 / 10,2 Updates/s.
+  Die aufgelaufene Zeit geht an Blende und Feder.
+- **Rumpf-Grenzen (Rechnung):** Waist im ungünstigsten Fall: LandSoft −16, Neigung ≈ 12, Atem 2, Twist 8 → ≈ 31°
+  (< 35). Root ≈ 8° (< 15). Neck ≈ 21° (< 45).
+- **Laufzeitfehler:** Keine nil-Zugriffe gefunden. Alle Posennamen sichert ein Assert in `Poses.luau` ab, und
+  `GROUP_OF`/`_coef` decken alle Gelenke ab. NaN-Fälle sind abgesichert: `forward.Unit` (Magnitude-Prüfung),
+  `walkSpeed − RunFullSpeed` (max 1e-3), `limitTorso` (nur bei Betrag > max > 0) und Beschleunigung (dt > 0). Es gibt
+  keine Quaternion-/CFrame-Interpolation, die Feder rechnet auf Euler-Vector3 (Posen < 150°).
+- **Allokationen im Frame-Pfad:** `_to`, `_from`, `_mixed`, `record.weights` und die Athletik-Ebene werden
+  wiederverwendet (`table.clear`). Pro Gelenk entsteht nur das CFrame, Vector3 ist ein Werttyp.
+- **Aufräumen:** `PosePlayer.Destroy` trennt den Frame-Rückruf und setzt Transform auf identity. GroundPoses und
+  Presence entfernen den Record über das Cleanup von `OnAttach`. `refreshFilter` läuft bei release. PoseClock arbeitet
+  mit Snapshot und Zähler.
+- **`PosesEnabled = false`:** `Animation.Start` bricht ab. Presence meldet keinen Frame-Rückruf an und tastet wie bisher
+  im Takt ab. Das Verhalten bleibt gleich, es kommt nur Mehrarbeit im Takt dazu (`updateLod`, Beschleunigung). Der
+  Schalter steht im Commit auf `false`.
+- **CLAUDE.md / IP:** `--!strict` überall. Keine deprecated APIs. Keine Remotes. Ownership: Patricks Bereich, die
+  geänderten shared-Dateien sind genannt. Eigene Posen-Daten, keine Original-Namen.
+
+### Akzeptanzkriterien
+Teil A
+- Stand: Transform/s ≥ 0,9 × FPS, Fremde = 0, Schritt ≤ 1°: **nicht prüfbar** (Playtest). Der Code bewegt jedes Frame.
+- Lauf: ≤ 12°/Frame, 2,0 Doppelschritte/s, Phase gleichmässig: **statisch erfüllt** (8,8° / 2,0 / 0,033), Playtest offen.
+- Halbes Tempo 1,0 Doppelschritte/s: **statisch erfüllt**, Playtest offen.
+- Übergänge ≤ 20°/Frame, ≤ 0,3 s: **nicht prüfbar** (Playtest).
+- TestA 90 % / Überschwingen / Ruhe: **statisch plausibel** (Implementer-Simulation), Playtest offen.
+- Sprung Apex ≥ 0,9, Summe 1: **statisch erfüllt** (60 FPS: 0,935), Playtest offen.
+- Lande-Feder: **statisch erfüllt**. Das Absinken geht nur über Waist/Knie (Root-Versatz 0, W1). Playtest offen.
+- Standhöhe ±0,05: **trivial erfüllt**, weil der Root-Versatz auf 0 geklemmt ist. Playtest offen.
+- Rampe/Kante: **nicht prüfbar** (Playtest). Die Entprellung über `AirDelay` ist korrekt aufgebaut.
+- Bildrate 30/60/144: **statisch erfüllt**, Playtest offen.
+- Teleport: **nicht prüfbar** (Playtest). Code korrekt, siehe K1.
+- B sieht A flüssig / Lauf-Gewicht < 0,05 nach 0,4 s: **nicht prüfbar** (Playtest).
+- `PosesEnabled = false`: **statisch erfüllt**.
+- 10× Respawn: **statisch erfüllt** (Aufräumpfade vollständig), Playtest offen.
+
+Teil B
+- Vorneigung: **statisch plausibel** (Implementer-Simulation mit 0,15), Playtest offen.
+- Root senkt sich 0,15 Studs: **nicht erfüllt** (W1). Kopf ≤ 30 % und Schulter-Vorzeichen: **statisch erfüllt**. Die
+  Vorzeichen habe ich nachgerechnet: Waist +Y bringt die rechte Schulter nach −Z (vorn), Phase 0 = Kontakt L.
+- Atem 3,5 s / ±2° / Phasen A ≠ B: **statisch erfüllt** (UserId-Versatz, auch bei negativen Studio-Ids).
+- Keine Torso-Warnung: **statisch erfüllt** (≈ 31° < 35°), Playtest offen.
+- LOD: **statisch erfüllt** (30 / 10 Updates/s), Playtest offen.
+- Performance ≤ 0,3 ms: **nicht prüfbar**, und die Messung ist unvollständig (K2).
+- Bodengang-Messwerte unverändert: **statisch erfüllt** (keine Änderung an Tempo oder C0/C1), Playtest offen.
+- Keine Errors/Warnings: **nicht prüfbar** (kein luau-analyze, kein Playtest).
+
+### Mängel
+**kritisch**
+- keine
+
+**wichtig**
+- W1 `src/shared/Data/AnimationConfig.luau` (`TorsoJointMaxOffset`): Task (Rumpf-Grenzen, Startwerte) und GDD
+  (Startwerte-Tabelle, AV-12-Vorschlag) verlangen Root 0,4. Umgesetzt ist 0 mit dem Kommentar
+  „Orchestrator-Entscheidung“. Diese Entscheidung ist nirgends festgehalten: AV-12 ist im GDD weiter offen. Folgen:
+  Das Teil-B-Kriterium ist nicht erfüllbar, `HipBobStuds`/`Land.RootDrop` sind toter Wert, und das Einfedern wirkt
+  schwächer. **Lösung:** Patrick entscheidet AV-12. Entweder (a) 0,4 eintragen und die Standhöhe im Playtest prüfen.
+  Oder (b) 0 bleibt: dann AV-12 im GDD als entschieden markieren (Datum, Person), die Startwerte-Tabelle anpassen und
+  das Teil-B-Kriterium im Task als „ab T-124“ kennzeichnen.
+- W2 Alle Kriterien sind ungeprüft, und es gab keinen luau-analyze-Lauf. Bei rund 1600 geänderten Zeilen sind
+  Typfehler unter `--!strict` möglich. **Lösung:** Playtest nach der Prüfanleitung (2 Clients, `PosesEnabled` lokal
+  true), Console sichten, Messwerte unter „Umsetzung“ nachtragen.
+
+**klein**
+- K1 `src/client/Animation/States/GroundPoses.luau:303` / `:135`: `pendingReset` läuft nie ab. Ein Teleport bzw. eine
+  Korrektur im Flug wird erst bei der nächsten **normalen** Landung eingelöst, unter Umständen Minuten später. Heute
+  unauffällig, weil alle Nicht-Boden-Zustände auf `Neutral` blenden. Ab T-110 wird daraus ein sichtbarer Sprung beim
+  Aufsetzen. **Lösung:** An `quietUntil` (`TeleportQuietMaxSeconds`) binden und nach Ablauf verwerfen.
+- K2 `src/client/Animation/PosePlayer.luau:429/456`, `AnimationDebug.luau:156`: „Posen ms/Frame“ misst nur
+  `PosePlayer.update`. GroundPoses/Athletic und der Presence-Frame-Pfad (Strahl, `GetAttribute` pro Frame) fehlen, das
+  Performance-Kriterium fällt zu günstig aus. **Lösung:** Dieselbe Messung um `GroundPoses.frame` und
+  `MovementPresence.frame` legen.
+- K3 `src/client/Animation/Athletic.luau:115` (`+ 0.37`) und `:137-138` (`kneeBob * 0.5`): Magic Numbers.
+  **Lösung:** `Athletic.WeightShiftPhaseOffset` und `Athletic.HipBobHipShare` in `AnimationConfig`.
+- K4 `docs/design/GDD.md:737`: `AccelLeanDegPerStudsPerS2` steht im GDD auf 0,12, im Code auf 0,15. Dazu fehlen neue
+  Schlüssel im GDD (`HipBobKneeDeg`, `LeanSoftMaxDeg`, `WaistLeanShare`, `Lod.OffscreenMargin`,
+  `FramePriority.Debug`, `Land.MinValue`). **Lösung:** GDD-Startwerte nachziehen.
+- K5 `src/client/Animation/PosePlayer.luau:447`: Nach der Feder klemmt `limitTorso` nur den Wert, nicht `rotV`. Das
+  Gelenk kann kurz an der Grenze kleben. Geringes Risiko (Rumpf kritisch gedämpft). **Lösung:** Bei einer Klemmung
+  `rotV` mitskalieren.
+- K6 `src/client/Animation/MovementPresence.luau` (`sample`): Beim eigenen Charakter wechselt die Tempo-Quelle zwischen
+  FlightController und `AssemblyLinearVelocity`, wenn er von Flug auf Ground geht. Das kann eine Beschleunigungsspitze
+  und damit einen Neigungsruck beim Aufsetzen erzeugen (begrenzt auf 12°). **Lösung:** Beim Zustandswechsel
+  `lastVelocity = nil` setzen.
+- K7 Scope: Die zusätzliche API (`SetAdditive`, `GetJointRotation/Offset`, `FramePriority.Debug`) steht nicht im Task,
+  ist aber begründet und dokumentiert. Zur Kenntnis, kein Mangel.
