@@ -1,6 +1,6 @@
 # T-126: Flüssige, athletische Posen (Feder-Modell, stetiger Lauf-Zyklus, Athletik-Schicht)
 
-- **Status:** review
+- **Status:** in-arbeit
 - **Owner:** Patrick
 - **Branch:** feature/T-126-fluessige-posen
 - **Abhängig von:** T-109 (bringt T-107 und T-108 mit; Branch ist darauf gestapelt, PR-Reihenfolge T-107 → T-108 →
